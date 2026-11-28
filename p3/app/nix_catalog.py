@@ -744,6 +744,21 @@ def _nvidia_module_path() -> Path:
     return home_module_path().parent / "linuxtoys-nvidia.nix"
 
 
+# Releases before the module-shape fix joined the generated values with
+# `} // lib.optionalAttrs (options ? ...)`. Home Manager then forces the option
+# set while collecting the module result and aborts with infinite recursion.
+_GPU_MODULE_LEGACY = "lib.optionalAttrs (options ?"
+
+
+def _gpu_module_legacy(path: Path) -> bool:
+    """Whether a generated GPU module still has the recursive join shape."""
+    try:
+        content = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return _GPU_MODULE_LEGACY in content
+
+
 def _nvidia_module_version() -> str:
     try:
         content = _nvidia_module_path().read_text(encoding="utf-8", errors="replace")
@@ -1148,6 +1163,10 @@ def gpu_setup_ready():
     if not gpu_setup_required():
         return True
     if not (gpu_configured() and os.path.exists("/run/opengl-driver")):
+        return False
+    if _gpu_module_legacy(_nvidia_module_path()) or _gpu_module_legacy(
+        gpu_offload_module_path()
+    ):
         return False
     if nix_gpu_env_polluted():
         return False
