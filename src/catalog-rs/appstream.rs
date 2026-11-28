@@ -324,6 +324,57 @@ fn source_option_key_rs(item: &serde_json::Map<String, Value>) -> String {
 fn component_identity_rs(item:&serde_json::Map<String,Value>)->(String,String){
     (normalize_id(item.get("id").and_then(Value::as_str).unwrap_or("")), item.get("name").and_then(Value::as_str).unwrap_or("").trim().to_lowercase())
 }
+// Flatpak app ids are globally unique across remotes and Snap names are unique
+// in the Snap Store, so two entries inside one of those families that carry
+// different identities are different applications unless product identity
+// evidence proves a republished variant (the Flathub QR-code generator
+// "Tessera" versus the FlatPark certificate manager "Tessera" stays split; a
+// FlatPark repack of the same upstream app still coalesces). Other sources may
+// legitimately use a different id for the same product (native
+// ``firefox.desktop`` versus Flatpak ``org.mozilla.firefox``), so their ids are
+// positive evidence only when equal.
+fn store_family_identity_rs(item:&serde_json::Map<String,Value>,family:&str)->Option<String>{
+    let source=item.get("source").and_then(Value::as_str).unwrap_or("native");
+    match family{
+        "flatpak" if source=="flatpak"=>{
+            let id=item.get("id").and_then(Value::as_str).map(normalize_id).unwrap_or_default();
+            (!id.is_empty()).then_some(id)
+        }
+        "snap" if source=="snap"=>{
+            let name=item.get("snap_name").and_then(Value::as_str).map(|value|value.trim().to_lowercase()).unwrap_or_default();
+            (!name.is_empty()).then_some(name)
+        }
+        _=>None,
+    }
+}
+fn collect_store_identities_rs(item:&serde_json::Map<String,Value>,out:&mut std::collections::HashMap<&'static str,std::collections::HashSet<String>>){
+    for family in ["flatpak","snap"]{
+        if let Some(identity)=store_family_identity_rs(item,family){out.entry(family).or_default().insert(identity);}
+    }
+    // First-pass source groups keep their alternate remotes/scopes in
+    // ``_source_alternatives``; those identities belong to the same entry.
+    if let Some(alternatives)=item.get("_source_alternatives").and_then(Value::as_array){
+        for alternative in alternatives.iter().filter_map(Value::as_object){collect_store_identities_rs(alternative,out);}
+    }
+}
+fn store_identity_sets_rs(item:&serde_json::Map<String,Value>)->std::collections::HashMap<&'static str,std::collections::HashSet<String>>{
+    let mut out=std::collections::HashMap::new();
+    collect_store_identities_rs(item,&mut out);
+    out
+}
+fn store_identity_conflict_rs(left:&serde_json::Map<String,Value>,right:&serde_json::Map<String,Value>)->bool{
+    let left_sets=store_identity_sets_rs(left);
+    let right_sets=store_identity_sets_rs(right);
+    for family in ["flatpak","snap"]{
+        if let (Some(left_ids),Some(right_ids))=(left_sets.get(family),right_sets.get(family)){
+            if !left_ids.is_empty()&&!right_ids.is_empty()&&left_ids.is_disjoint(right_ids){return true}
+        }
+    }
+    false
+}
+fn has_store_identity_rs(item:&serde_json::Map<String,Value>)->bool{
+    store_identity_sets_rs(item).values().any(|identities|!identities.is_empty())
+}
 fn normalized_app_name_rs(name:&str)->String{
     name.chars().flat_map(char::to_lowercase).filter(|ch|ch.is_alphanumeric()).collect()
 }
@@ -468,12 +519,50 @@ fn application_summary_matches_rs(left:&serde_json::Map<String,Value>,right:&ser
     let right_summary=component_summary_words_rs(right);
     component_summary_words_rs(left).iter().any(|word|word.as_str()!=group&&right_summary.contains(word))
 }
+fn application_description_shared_rs(left:&serde_json::Map<String,Value>,right:&serde_json::Map<String,Value>,group:&str)->usize{
+    let right_description=component_description_words_rs(right);
+    component_description_words_rs(left).iter().filter(|word|word.as_str()!=group&&right_description.contains(*word)).count()
+}
 fn application_description_matches_rs(left:&serde_json::Map<String,Value>,right:&serde_json::Map<String,Value>,group:&str)->bool{
     if application_summary_matches_rs(left,right,group){return true}
-    let right_description=component_description_words_rs(right);
-    component_description_words_rs(left).iter().filter(|word|word.as_str()!=group&&right_description.contains(*word)).count()>=2
+    application_description_shared_rs(left,right,group)>=2
 }
-fn same_application_entry_rs(left:&serde_json::Map<String,Value>,right:&serde_json::Map<String,Value>,group:&str)->bool{
+fn normalized_homepage_rs(value:&str)->String{
+    // A shared project page survives URL spelling differences (http/https,
+    // ``www.``, trailing slashes) and is strong product evidence for apps that
+    // stores republished under different ids.
+    let mut value=value.trim().to_lowercase();
+    for prefix in ["https://","http://"]{if let Some(rest)=value.strip_prefix(prefix){value=rest.to_string();break;}}
+    let value=value.strip_prefix("www.").unwrap_or(&value).trim_end_matches('/').to_string();
+    value
+}
+fn same_homepage_rs(left:&serde_json::Map<String,Value>,right:&serde_json::Map<String,Value>)->bool{
+    let left_url=metadata_string_field_rs(left,"homepage");
+    let right_url=metadata_string_field_rs(right,"homepage");
+    let left_url=normalized_homepage_rs(left_url);
+    let right_url=normalized_homepage_rs(right_url);
+    !left_url.is_empty()&&left_url==right_url
+}
+fn component_categories_rs(item:&serde_json::Map<String,Value>)->std::collections::HashSet<String>{
+    item.get("categories").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str)
+        .map(|value|value.trim().to_lowercase()).filter(|value|!value.is_empty()).collect()
+}
+fn categories_overlap_rs(left:&serde_json::Map<String,Value>,right:&serde_json::Map<String,Value>)->bool{
+    let left_categories=component_categories_rs(left);
+    let right_categories=component_categories_rs(right);
+    !left_categories.is_empty()&&!right_categories.is_empty()&&!left_categories.is_disjoint(&right_categories)
+}
+fn store_family_rs(item:&serde_json::Map<String,Value>)->Option<&'static str>{
+    match item.get("source").and_then(Value::as_str).unwrap_or("native"){
+        "flatpak"=>Some("flatpak"),
+        "snap"=>Some("snap"),
+        _=>None,
+    }
+}
+fn cross_store_families_rs(left:&serde_json::Map<String,Value>,right:&serde_json::Map<String,Value>)->bool{
+    match (store_family_rs(left),store_family_rs(right)){(Some(left),Some(right))=>left!=right,_=>false}
+}
+fn same_application_direct_rs(left:&serde_json::Map<String,Value>,right:&serde_json::Map<String,Value>,group:&str)->bool{
     let (left_id,left_name)=component_identity_rs(left);
     let (right_id,right_name)=component_identity_rs(right);
     if !left_id.is_empty()&&left_id==right_id{return true}
@@ -481,6 +570,10 @@ fn same_application_entry_rs(left:&serde_json::Map<String,Value>,right:&serde_js
     // identities even when they share a name: a source option can only install
     // one of them.
     if !left_id.is_empty()&&!right_id.is_empty()&&source_option_key_rs(left)==source_option_key_rs(right){return false}
+    let homepage_match=same_homepage_rs(left,right);
+    let summary_match=application_summary_matches_rs(left,right,group);
+    let description_match=application_description_matches_rs(left,right,group);
+    let description_shared=application_description_shared_rs(left,right,group);
     let left_vendors=entry_vendor_tokens_rs(left);
     let right_vendors=entry_vendor_tokens_rs(right);
     let vendor_match=left_vendors.iter().any(|token|right_vendors.contains(token));
@@ -488,23 +581,80 @@ fn same_application_entry_rs(left:&serde_json::Map<String,Value>,right:&serde_js
     let left_tokens=entry_identity_tokens_rs(left);
     let right_tokens=entry_identity_tokens_rs(right);
     let identity_match=left_tokens.iter().any(|token|right_tokens.contains(token));
-    let description_match=application_description_matches_rs(left,right,group);
+    if store_identity_conflict_rs(left,right){
+        // Different ids inside one globally unique store family. A republished
+        // app can still prove itself through its project page, vendor identity
+        // or short product statement; shared long-description vocabulary alone
+        // is not enough (unrelated same-name apps in one domain share it).
+        return homepage_match||identity_match||summary_match;
+    }
     if vendor_conflict{
-        // Different vendors usually mean different products. Long descriptions
-        // of same-domain apps share too much incidental vocabulary ("audio",
-        // "real time", "control"), so a conflicting vendor needs a matching
-        // summary — a short product statement — before coalescing (a Snap
-        // publisher such as Canonical versus the upstream developer).
-        return application_summary_matches_rs(left,right,group);
+        // Different vendors usually mean different products. A shared short
+        // summary or project page is strong enough; otherwise a cross-store
+        // package (a Snap repackaged by an unrelated publisher) may still prove
+        // itself through its long description and the same store category.
+        if summary_match||homepage_match{return true}
+        if cross_store_families_rs(left,right)&&categories_overlap_rs(left,right)&&description_shared>=3{return true}
+        return false;
     }
     let exact_name=!left_name.is_empty()&&normalized_app_name_rs(&left_name)==normalized_app_name_rs(&right_name);
     let raw_nix=item_is_raw_nix(left)||item_is_raw_nix(right);
     if raw_nix&&!identity_match&&!description_match{return false}
-    identity_match||description_match||exact_name
+    if identity_match||description_match||homepage_match{return true}
+    // Two entries that each carry a Flatpak or Snap identity but share neither
+    // identity nor product metadata are different applications; a display-name
+    // match alone is not enough (two unrelated apps can both be "Tessera").
+    if has_store_identity_rs(left)&&has_store_identity_rs(right){return false}
+    exact_name
+}
+fn same_application_entry_rs(left:&serde_json::Map<String,Value>,right:&serde_json::Map<String,Value>,group:&str)->bool{
+    // A first-pass source group keeps its alternate remotes/scopes in
+    // ``_source_alternatives``. Two groups are the same application when any
+    // provider inside either group proves it, not only the selected one.
+    if same_application_direct_rs(left,right,group){return true}
+    let left_alternatives=left.get("_source_alternatives").and_then(Value::as_array);
+    let right_alternatives=right.get("_source_alternatives").and_then(Value::as_array);
+    let left_items=std::iter::once(left).chain(left_alternatives.into_iter().flatten().filter_map(Value::as_object));
+    for left_item in left_items{
+        let right_items=std::iter::once(right).chain(right_alternatives.into_iter().flatten().filter_map(Value::as_object));
+        for right_item in right_items{
+            if same_application_direct_rs(left_item,right_item,group){return true}
+        }
+    }
+    false
 }
 fn item_is_raw_nix(item:&serde_json::Map<String,Value>)->bool{
     item.get("source").and_then(Value::as_str)==Some("nix")
         &&item.get("nix_api_name").and_then(Value::as_str).map(str::trim).filter(|value|!value.is_empty()).is_none()
+}
+fn application_conflict_rs(left:&serde_json::Map<String,Value>,right:&serde_json::Map<String,Value>,group:&str)->bool{
+    store_identity_conflict_rs(left,right)&&!same_application_entry_rs(left,right,group)
+}
+fn cluster_has_application_conflict_rs(cluster:&[serde_json::Map<String,Value>],group:&str)->bool{
+    for left in 0..cluster.len(){
+        for right in (left+1)..cluster.len(){
+            if application_conflict_rs(&cluster[left],&cluster[right],group){return true}
+        }
+    }
+    false
+}
+fn partition_conflicting_cluster_rs(entries:Vec<serde_json::Map<String,Value>>,group:&str)->Vec<Vec<serde_json::Map<String,Value>>>{
+    // A connected component can still contain two different store identities
+    // when an unrelated same-name card bridges them. Keep positive evidence
+    // clusters apart: an entry joins a bucket only when it shares application
+    // evidence with a member and conflicts with none of them.
+    let mut clusters:Vec<Vec<serde_json::Map<String,Value>>>=Vec::new();
+    for entry in entries{
+        let target=clusters.iter().position(|cluster|{
+            !cluster.iter().any(|member|application_conflict_rs(member,&entry,group))
+                &&cluster.iter().any(|member|same_application_entry_rs(member,&entry,group))
+        });
+        match target{
+            Some(index)=>clusters[index].push(entry),
+            None=>clusters.push(vec![entry]),
+        }
+    }
+    clusters
 }
 fn split_application_clusters_rs(entries:Vec<serde_json::Map<String,Value>>,group:&str)->Vec<Vec<serde_json::Map<String,Value>>>{
     // Connected components, not complete linkage: a legitimate app can carry
@@ -535,7 +685,12 @@ fn split_application_clusters_rs(entries:Vec<serde_json::Map<String,Value>>,grou
         let slot=*indexes.entry(cluster).or_insert_with(||{clusters.push(Vec::new());clusters.len()-1});
         clusters[slot].push(entry);
     }
-    clusters
+    let mut out=Vec::new();
+    for cluster in clusters{
+        if cluster.len()<2||!cluster_has_application_conflict_rs(&cluster,group){out.push(cluster);continue}
+        out.extend(partition_conflicting_cluster_rs(cluster,group));
+    }
+    out
 }
 fn raw_nix_identity_matches_rs(alias:&str,group:&str,tokens:&std::collections::HashMap<String,std::collections::HashSet<String>>)->bool{
     let alias=normalized_app_name_rs(alias);
@@ -795,6 +950,23 @@ fn source_key_collisions_rs(group:&[serde_json::Map<String,Value>],include_nix:b
     }
     ids.into_iter().filter(|(_,values)|values.len()>1).map(|(key,_)|key).collect()
 }
+fn group_needs_application_split_rs(group:&[serde_json::Map<String,Value>],name:&str)->bool{
+    if !source_key_collisions_rs(group,false).is_empty(){return true}
+    for left in 0..group.len(){
+        for right in (left+1)..group.len(){
+            // Two store-backed entries need product evidence before they may
+            // share a card. Without this a by-name group would keep merging
+            // unrelated Flatpak/Snap apps by display name alone.
+            if has_store_identity_rs(&group[left])
+                &&has_store_identity_rs(&group[right])
+                &&!same_application_entry_rs(&group[left],&group[right],name)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
 fn with_source_options_rs(selected:&serde_json::Map<String,Value>,group:&[serde_json::Map<String,Value>])->serde_json::Map<String,Value>{
     let flat:Vec<_>=group.iter().filter(|m|m.get("source").and_then(Value::as_str)==Some("flatpak")).collect();
     let native:Vec<_>=group.iter().filter(|m|m.get("source").and_then(Value::as_str).unwrap_or("native")=="native").collect();
@@ -805,6 +977,12 @@ fn with_source_options_rs(selected:&serde_json::Map<String,Value>,group:&[serde_
     // which valid sources the app page is allowed to expose. Keep every source in
     // the selector even when the currently selected Flatpak is verified.
     let mut candidates:Vec<&serde_json::Map<String,Value>>=native.into_iter().chain(flat).chain(snap).chain(appimage).chain(nix).collect();
+    // Never expose a provider that is a different application despite sharing
+    // the display name (a FlatPark remote serving another "Tessera" while the
+    // selected card is the QR-code generator). This is the last line of defence
+    // behind the by-name clustering.
+    let group_name=canonical_app_name_rs(selected.get("name").and_then(Value::as_str).unwrap_or(""));
+    candidates.retain(|item|!application_conflict_rs(selected,item,&group_name));
     // A by-name group can contain two unrelated applications that share a
     // display name and a source key (two "Vice" Flatpaks, for example). Keep
     // only the selected identity and providers whose metadata describes it, so
@@ -972,15 +1150,16 @@ fn collapse_source_groups_rs(components:Vec<serde_json::Map<String,Value>>,paths
         let mut split=std::collections::BTreeMap::new();
         for (key,raw) in groups{
             if let Some(group)=key.strip_prefix("name:"){
-                // Same-name sources normally are the same application. A
-                // store source key carrying two different component ids proves
-                // the name collides inside one catalog (two Flathub apps called
-                // "Prism"), so only then split the group by application
-                // evidence and attach the remaining sources to the matching
-                // identity. Nix keys are excluded: one nixpkgs pname can back
+                // Same-name sources normally are the same application. Split
+                // when a source key carries two component ids, when a globally
+                // unique store family (Flatpak remotes, Snap) disagrees, or
+                // when two store-backed entries have no product evidence in
+                // common; the clusters then attach the remaining sources to
+                // the matching identity. Nix keys are excluded from the
+                // same-source collision check: one nixpkgs pname can back
                 // several package variants (yt-dlp / yt-dlp-light) that the
                 // old grouping already treated as one app.
-                if source_key_collisions_rs(&raw,false).is_empty(){split.insert(key.clone(),raw);continue}
+                if !group_needs_application_split_rs(&raw,group){split.insert(key.clone(),raw);continue}
                 for (index,cluster) in split_application_clusters_rs(raw,group).into_iter().enumerate(){
                     let cluster_key=if index==0{key.clone()}else{format!("{key}#{index}")};
                     split.insert(cluster_key,cluster);
@@ -2454,7 +2633,7 @@ impl AppStreamCatalog {
     }
 }
 
-const RUNTIME_CACHE_SCHEMA: u32 = 20;
+const RUNTIME_CACHE_SCHEMA: u32 = 21;
 
 #[derive(Serialize, Deserialize)]
 struct CachedAppStreamCatalog {
@@ -3159,6 +3338,300 @@ mod appimage_source_tests {
             options[0].get("id").and_then(Value::as_str),
             Some("appimage.community.prismlauncher")
         );
+    }
+
+    #[test]
+    fn same_name_store_entries_with_different_identities_stay_separate() {
+        // Real-world collision: the Flathub QR-code generator and the FlatPark
+        // smart-card driver manager are both called "Tessera". Different
+        // Flatpak app ids inside the same globally unique namespace are hard
+        // negative evidence even though the remotes differ.
+        let entries = vec![
+            serde_json::json!({
+                "id": "fr.ethal.tessera", "name": "Tessera",
+                "summary": "Mosaic Generator (QR Code)",
+                "description_blocks": [{"type": "paragraph", "spans": [{
+                    "text": "Tessera turns images into mosaic-style QR codes."
+                }]}],
+                "packages": ["fr.ethal.tessera"], "categories": ["Utility"],
+                "source": "flatpak", "origin": "flathub", "flatpak_remote": "flathub",
+                "flatpak_scope": "system", "flatpak_installation": "default",
+                "developer": "Ethal", "verified": false
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+            serde_json::json!({
+                "id": "io.github.pedrohqb.Tessera", "name": "Tessera",
+                "summary": "Share smart card and token drivers with your other apps",
+                "description_blocks": [{"type": "paragraph", "spans": [{
+                    "text": "Tessera shares smart card and token drivers with Flatpak applications."
+                }]}],
+                "packages": ["io.github.pedrohqb.Tessera"], "categories": ["Utility", "Security"],
+                "source": "flatpak", "origin": "flatpark", "flatpak_remote": "flatpark",
+                "flatpak_scope": "system", "flatpak_installation": "default",
+                "developer": "Pedro Henrique Quitete Barreto", "verified": false
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        ];
+        let selected = collapse(entries, serde_json::json!({"default": "flatpak", "apps": {}}));
+        assert_eq!(selected.len(), 2, "{selected:?}");
+        assert!(selected.iter().all(|entry| entry.get("_source_alternatives").is_none()), "{selected:?}");
+        let qr = selected
+            .iter()
+            .find(|entry| entry.get("id").and_then(Value::as_str) == Some("fr.ethal.tessera"))
+            .expect("QR-code Tessera");
+        assert_eq!(qr.get("summary").and_then(Value::as_str), Some("Mosaic Generator (QR Code)"));
+        let drivers = selected
+            .iter()
+            .find(|entry| entry.get("id").and_then(Value::as_str) == Some("io.github.pedrohqb.Tessera"))
+            .expect("driver Tessera");
+        assert_eq!(
+            drivers.get("summary").and_then(Value::as_str),
+            Some("Share smart card and token drivers with your other apps")
+        );
+    }
+
+    #[test]
+    fn same_name_store_entries_merge_when_product_evidence_agrees() {
+        // The same app on Flathub and the Snap Store may use different store
+        // identities; matching vendor/product metadata keeps them together.
+        let entries = vec![
+            serde_json::json!({
+                "id": "fr.ethal.tessera", "name": "Tessera",
+                "summary": "Mosaic Generator (QR Code)",
+                "packages": ["fr.ethal.tessera"], "categories": ["Utility"],
+                "source": "flatpak", "origin": "flathub", "flatpak_remote": "flathub",
+                "flatpak_scope": "system", "flatpak_installation": "default",
+                "developer": "Ethal", "verified": false
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+            serde_json::json!({
+                "id": "tessera", "name": "Tessera",
+                "summary": "Mosaic Generator (QR Code)",
+                "packages": ["tessera"], "categories": ["Utility"], "source": "snap",
+                "origin": "snapcraft", "snap_name": "tessera", "developer": "Ethal"
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        ];
+        let selected = collapse(entries, serde_json::json!({"default": "flatpak", "apps": {}}));
+        assert_eq!(selected.len(), 1, "{selected:?}");
+        let options = selected[0]
+            .get("_source_alternatives")
+            .and_then(Value::as_array)
+            .expect("Snap source option");
+        assert_eq!(options[0].get("id").and_then(Value::as_str), Some("tessera"), "{options:?}");
+    }
+
+    #[test]
+    fn same_name_entries_from_different_stores_need_product_evidence() {
+        let entries = vec![
+            serde_json::json!({
+                "id": "fr.ethal.tessera", "name": "Tessera",
+                "summary": "Mosaic Generator (QR Code)",
+                "packages": ["fr.ethal.tessera"], "categories": ["Utility"],
+                "source": "flatpak", "origin": "flathub", "flatpak_remote": "flathub",
+                "flatpak_scope": "system", "flatpak_installation": "default",
+                "developer": "Ethal", "verified": false
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+            serde_json::json!({
+                "id": "tessera", "name": "Tessera",
+                "summary": "Share smart card and token drivers with your other apps",
+                "packages": ["tessera"], "categories": ["Utility"], "source": "snap",
+                "origin": "snapcraft", "snap_name": "tessera",
+                "developer": "Pedro Henrique Quitete Barreto"
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        ];
+        let selected = collapse(entries, serde_json::json!({"default": "flatpak", "apps": {}}));
+        assert_eq!(selected.len(), 2, "{selected:?}");
+        assert!(selected.iter().all(|entry| entry.get("_source_alternatives").is_none()), "{selected:?}");
+    }
+
+    #[test]
+    fn republished_app_with_a_different_store_id_merges_on_project_identity() {
+        // FlatPark republishes some upstream apps under its own Flatpak id.
+        // The project page and product summary prove they are the same app, so
+        // the id mismatch must not split them.
+        let entries = vec![
+            serde_json::json!({
+                "id": "com.github.libresprite.LibreSprite", "name": "LibreSprite",
+                "summary": "Animated sprite editor and pixel art tool",
+                "packages": ["com.github.libresprite.LibreSprite"],
+                "categories": ["Graphics", "2DGraphics"], "source": "flatpak",
+                "origin": "flathub", "flatpak_remote": "flathub",
+                "flatpak_scope": "system", "flatpak_installation": "default",
+                "developer": "LibreSprite Developers",
+                "homepage": "https://libresprite.github.io", "verified": false
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+            serde_json::json!({
+                "id": "io.github.libresprite.libresprite", "name": "LibreSprite",
+                "summary": "Animated sprite editor and pixel art tool",
+                "packages": ["io.github.libresprite.libresprite"],
+                "categories": ["Graphics"], "source": "flatpak",
+                "origin": "flatpark", "flatpak_remote": "flatpark",
+                "flatpak_scope": "system", "flatpak_installation": "default",
+                "developer": "LibreSprite Developers",
+                "homepage": "https://libresprite.github.io/", "verified": false
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        ];
+        let selected = collapse(entries, serde_json::json!({"default": "flatpak", "apps": {}}));
+        assert_eq!(selected.len(), 1, "{selected:?}");
+        let options = selected[0]
+            .get("_source_alternatives")
+            .and_then(Value::as_array)
+            .expect("FlatPark source option");
+        assert_eq!(options.len(), 1, "{options:?}");
+        assert!(options.iter().any(|option| {
+            option.get("id").and_then(Value::as_str) == Some("io.github.libresprite.libresprite")
+        }));
+    }
+
+    #[test]
+    fn cross_store_same_app_merges_on_description_and_category() {
+        // Snap repackages are often published by a third party, so the vendor
+        // differs from upstream. A description of the same product and a shared
+        // store category still prove identity.
+        let entries = vec![
+            serde_json::json!({
+                "id": "org.mamedev.MAME", "name": "MAME",
+                "summary": "MAME is a multi-purpose emulation framework.",
+                "description_blocks": [{"type": "paragraph", "spans": [{
+                    "text": "MAME preserves decades of software history by documenting arcade hardware and emulating the machines."
+                }]}],
+                "packages": ["org.mamedev.MAME"],
+                "categories": ["Game", "ArcadeGame", "Emulator"], "source": "flatpak",
+                "origin": "flathub", "flatpak_remote": "flathub",
+                "flatpak_scope": "system", "flatpak_installation": "default",
+                "developer": "MAMEDev and contributors", "homepage": "https://www.mamedev.org"
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+            serde_json::json!({
+                "id": "mame", "name": "MAME",
+                "summary": "Multiple Arcade Machine Emulator (MAME)",
+                "description_blocks": [{"type": "paragraph", "spans": [{
+                    "text": "MAME faithfully emulates arcade machines and their hardware."
+                }]}],
+                "packages": ["mame"], "categories": ["Game"], "source": "snap",
+                "origin": "snapcraft", "snap_name": "mame",
+                "developer": "Alan Pope", "homepage": "https://github.com/popey/mamesnap"
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        ];
+        let selected = collapse(entries, serde_json::json!({"default": "flatpak", "apps": {}}));
+        assert_eq!(selected.len(), 1, "{selected:?}");
+        let options = selected[0]
+            .get("_source_alternatives")
+            .and_then(Value::as_array)
+            .expect("Snap source option");
+        assert_eq!(options.len(), 1, "{options:?}");
+        assert_eq!(options[0].get("source").and_then(Value::as_str), Some("snap"));
+    }
+
+    #[test]
+    fn same_name_cross_store_apps_without_shared_category_stay_separate() {
+        let entries = vec![
+            serde_json::json!({
+                "id": "io.github.srpvpn.pulse", "name": "Pulse",
+                "summary": "Local-first burnout and energy tracking for GNOME",
+                "description_blocks": [{"type": "paragraph", "spans": [{
+                    "text": "Pulse helps you log energy levels and review recovery patterns with a private local database."
+                }]}],
+                "packages": ["io.github.srpvpn.pulse"], "categories": ["Utility"],
+                "source": "flatpak", "origin": "flathub", "flatpak_remote": "flathub",
+                "flatpak_scope": "system", "flatpak_installation": "default",
+                "developer": "srpvpn", "homepage": "https://github.com/srpvpn/pulse"
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+            serde_json::json!({
+                "id": "pulse", "name": "Pulse",
+                "summary": "Weather and news app for the Linux Desktop.",
+                "description_blocks": [{"type": "paragraph", "spans": [{
+                    "text": "A beautiful weather and news app with dynamic animated backgrounds."
+                }]}],
+                "packages": ["pulse"], "categories": ["Network", "News"], "source": "snap",
+                "origin": "snapcraft", "snap_name": "pulse",
+                "developer": "Frederik Feichtmeier", "homepage": "https://feichtmeier.org"
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        ];
+        let selected = collapse(entries, serde_json::json!({"default": "flatpak", "apps": {}}));
+        assert_eq!(selected.len(), 2, "{selected:?}");
+        assert!(selected.iter().all(|entry| entry.get("_source_alternatives").is_none()), "{selected:?}");
+    }
+
+    #[test]
+    fn conflicting_alternative_identities_never_share_source_options() {
+        let mut native = component("org.example.Tessera", "Tessera", "native", &["Utility"]);
+        native.insert("developer".into(), Value::String("Ethal".into()));
+        native.insert(
+            "_source_alternatives".into(),
+            serde_json::json!([{
+                "id": "fr.ethal.tessera", "name": "Tessera",
+                "summary": "Mosaic Generator (QR Code)",
+                "packages": ["fr.ethal.tessera"], "categories": ["Utility"],
+                "source": "flatpak", "origin": "flathub", "flatpak_remote": "flathub",
+                "flatpak_scope": "user", "flatpak_installation": "default",
+                "developer": "Ethal"
+            }]),
+        );
+        let flatpak = serde_json::json!({
+            "id": "io.github.pedrohqb.Tessera", "name": "Tessera",
+            "summary": "Share smart card and token drivers with your other apps",
+            "packages": ["io.github.pedrohqb.Tessera"], "categories": ["Utility"],
+            "source": "flatpak", "origin": "flatpark", "flatpak_remote": "flatpark",
+            "flatpak_scope": "system", "flatpak_installation": "default",
+            "developer": "Pedro Henrique Quitete Barreto"
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        let selected = collapse(
+            vec![native, flatpak],
+            serde_json::json!({"default": "flatpak", "apps": {}}),
+        );
+        assert_eq!(selected.len(), 2, "{selected:?}");
+        let qr = selected
+            .iter()
+            .find(|entry| entry.get("id").and_then(Value::as_str) == Some("fr.ethal.tessera"))
+            .expect("Flathub Tessera");
+        let option_ids: std::collections::HashSet<&str> = std::iter::once(qr)
+            .chain(
+                qr.get("_source_alternatives")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_object),
+            )
+            .filter_map(|entry| entry.get("id").and_then(Value::as_str))
+            .collect();
+        assert!(!option_ids.contains("io.github.pedrohqb.Tessera"), "{option_ids:?}");
+        assert!(selected.iter().any(|entry| entry.get("id").and_then(Value::as_str) == Some("io.github.pedrohqb.Tessera")));
     }
 
     #[test]
