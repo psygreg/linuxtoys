@@ -42,4 +42,7 @@ fi
 
 obs_pipe
 
-flatpak override --user --nosocket=wayland
+if flatpak info com.obsproject.Studio &>/dev/null; then
+    flatpak override --user --nosocket=wayland com.obsproject.Studio
+    _append_transmap "override user nosocket wayland com.obsproject.Studio"
+fi
