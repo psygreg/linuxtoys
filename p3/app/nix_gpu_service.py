@@ -6,8 +6,9 @@ Nix subsystem installs a *user* unit instead. It starts after
 ``graphical-session.target`` (the askpass password dialog needs the desktop
 session) and runs ``linuxtoys --nix-gpu-refresh``. The refresh command is a
 no-op unless the pinned Home Manager NVIDIA driver version no longer matches
-the loaded host driver, the legacy global graphics environment still exists, or
-the 32-bit graphics bundle needs a rebuild.
+the loaded host driver, the PRIME offload profile no longer matches the current
+GPU set, the legacy global graphics environment still exists, or the 32-bit
+graphics bundle needs a rebuild.
 
 The unit is installed by ``nixsys.bash`` after ``nix_subsystem_ensure`` /
 ``nix_setup`` have prepared the GPU integration. It uses the same launcher
@@ -352,11 +353,20 @@ def main(argv=None) -> int:
         return 0
     if command == "refresh":
         return refresh()
+    if command == "offload-profile":
+        profile = nix_catalog.gpu_offload_profile()
+        if profile is None:
+            print("offload_required=0")
+        else:
+            print("offload_required=1")
+            print(f"offload_install={profile['install']}")
+            print(f"offload_card={profile['card']}")
+        return 0
     if command == "status":
         print(user_unit_path())
         return 0
     print(
-        "usage: nix_gpu_service.py {install|uninstall|refresh|status}",
+        "usage: nix_gpu_service.py {install|uninstall|refresh|offload-profile|status}",
         file=sys.stderr,
     )
     return 2

@@ -170,6 +170,12 @@ _NVIDIA_LIB_PATTERNS = (
 )
 # Keep in sync with bundle_format in p3/libs/nix-gpu32.bash.
 _GPU32_BUNDLE_FORMAT = "2"
+_GPU_DRM_ROOT = Path("/sys/class/drm")
+_GPU_OFFLOAD_STATE_RE = re.compile(
+    r"^# LinuxToys GPU offload state: install=(\w+) card=(\S+)",
+    re.MULTILINE,
+)
+_PCI_ADDRESS_RE = re.compile(r"^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$")
 _LOCK = threading.RLock()
 _VALIDATED_SNAPSHOT = None
 _FILTERED_EXTENSIONS = None
@@ -880,6 +886,184 @@ def nvidia_setup_ready() -> bool:
     return host_version == configured
 
 
+def _drm_gpu_inventory():
+    """Return the DRM GPUs (one entry per PCI device), primary first.
+
+    ``/sys/class/drm/cardN/device`` is the PCI device behind a DRM card. The
+    inventory is used only for PRIME offloading: it must not count connector
+    nodes (``card0-eDP-1``) as separate GPUs.
+    """
+    cards = []
+    seen = set()
+    try:
+        entries = sorted(
+            (entry for entry in _GPU_DRM_ROOT.glob("card[0-9]*")
+             if re.fullmatch(r"card[0-9]+", entry.name)),
+            key=lambda entry: int(entry.name[4:]),
+        )
+    except OSError:
+        return cards
+    for card in entries:
+        device = card / "device"
+        try:
+            pci = device.resolve().name
+            vendor = (device / "vendor").read_text(
+                encoding="utf-8", errors="replace"
+            ).strip().lower()
+            device_id = (device / "device").read_text(
+                encoding="utf-8", errors="replace"
+            ).strip().lower()
+        except (OSError, RuntimeError):
+            continue
+        if not pci or pci in seen:
+            continue
+        connected = 0
+        try:
+            connectors = _GPU_DRM_ROOT.glob(f"{card.name}-*/status")
+            for status in connectors:
+                try:
+                    if status.read_text(
+                        encoding="utf-8", errors="replace"
+                    ).strip() == "connected":
+                        connected += 1
+                except OSError:
+                    continue
+        except OSError:
+            pass
+        seen.add(pci)
+        cards.append(
+            {
+                "name": card.name,
+                "pci": pci,
+                "vendor": vendor,
+                "device": device_id,
+                "nvidia": vendor == "0x10de",
+                "connected": connected,
+            }
+        )
+    return cards
+
+
+def gpu_offload_profile():
+    """Return the PRIME offload profile for a multi-GPU host, or ``None``.
+
+    The profile is the Home Manager ``targets.genericLinux.nixGL.prime`` pair:
+    ``install`` is ``nvidia`` (proprietary Nvidia secondary) or ``mesa``, and
+    ``card`` is the secondary PCI bus id in Mesa's ``DRI_PRIME`` format.
+    """
+    cards = _drm_gpu_inventory()
+    if len(cards) < 2:
+        return None
+
+    # The GPU with a connected connector is the one driving the session; card0
+    # is the fallback for headless/PRIME-only systems.
+    primary = next((card for card in cards if card["connected"] > 0), cards[0])
+    others = [card for card in cards if card["pci"] != primary["pci"]]
+    if not others:
+        return None
+
+    proprietary_nvidia = _host_nvidia_userspace()
+    nvidia_integration = bool(_nvidia_module_version()) or _user_nvidia_configured()
+    nvidia_others = [card for card in others if card["nvidia"]]
+    non_nvidia_others = [card for card in others if not card["nvidia"]]
+
+    secondary = None
+    install = "mesa"
+    if nvidia_others and proprietary_nvidia:
+        if nvidia_integration:
+            secondary = nvidia_others[0]
+            install = "nvidia"
+        elif non_nvidia_others:
+            secondary = non_nvidia_others[0]
+        else:
+            # The only offload target needs a Nix Nvidia driver that this Home
+            # Manager configuration does not provide; do not generate a script
+            # that would force the Nvidia vendor against a Mesa-only tree.
+            return None
+    else:
+        # Prefer a non-Nvidia secondary when Nvidia is the primary GPU; for
+        # nouveau/AMD/Intel the Mesa DRI_PRIME route is correct.
+        secondary = (non_nvidia_others or others)[0]
+        if secondary["nvidia"] and proprietary_nvidia and nvidia_integration:
+            install = "nvidia"
+
+    card = "1"
+    if _PCI_ADDRESS_RE.fullmatch(secondary["pci"]):
+        card = "pci-" + secondary["pci"].replace(":", "_").replace(".", "_")
+    return {"install": install, "card": card}
+
+
+def gpu_offload_module_path() -> Path:
+    return home_module_path().parent / "linuxtoys-gpu-offload.nix"
+
+
+def _gpu_offload_module_state():
+    try:
+        content = gpu_offload_module_path().read_text(
+            encoding="utf-8", errors="replace"
+        )
+    except OSError:
+        return ("", "")
+    match = _GPU_OFFLOAD_STATE_RE.search(content)
+    if match is None:
+        return ("", "")
+    return (match.group(1), match.group(2))
+
+
+def _user_gpu_offload_configured() -> bool:
+    """Whether a user-maintained config sets the PRIME offload script."""
+    for path in _gpu_config_paths():
+        try:
+            content = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for line in content.splitlines():
+            if line.lstrip().startswith("#"):
+                continue
+            if re.search(r"nixGL\.prime\.installScript\s*=", line):
+                return True
+        cleaned = "\n".join(
+            line for line in content.splitlines() if not line.lstrip().startswith("#")
+        )
+        if re.search(
+            r"nixGL\s*=\s*\{.*?\bprime\b.*?installScript",
+            cleaned,
+            re.DOTALL,
+        ):
+            return True
+        for block in re.finditer(r"nixGL\s*=\s*\{(.*?)\n\s*\};", cleaned, re.DOTALL):
+            body = block.group(1)
+            if "prime" in body and "installScript" in body:
+                return True
+        for block in re.finditer(
+            r"nixGL\.prime\s*=\s*\{(.*?)\n\s*\};", cleaned, re.DOTALL
+        ):
+            if "installScript" in block.group(1):
+                return True
+    return False
+
+
+def _gpu_offload_imported() -> bool:
+    try:
+        content = home_module_path().read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return "./linuxtoys-gpu-offload.nix" in content
+
+
+def gpu_offload_ready() -> bool:
+    """Whether the generated PRIME offload block matches the current GPUs."""
+    if _user_gpu_offload_configured():
+        return True
+    profile = gpu_offload_profile()
+    install, card = _gpu_offload_module_state()
+    if profile is None:
+        return not install
+    if not _gpu_offload_imported():
+        return False
+    return install == profile["install"] and card == profile["card"]
+
+
 def nix_gpu_env_polluted() -> bool:
     """Whether a legacy LinuxToys host-wide Nix graphics environment exists."""
     root = os.environ.get("LINUXTOYS_NIX_GPU_ENV_ROOT", "")
@@ -968,6 +1152,8 @@ def gpu_setup_ready():
     if nix_gpu_env_polluted():
         return False
     if not nvidia_setup_ready():
+        return False
+    if not gpu_offload_ready():
         return False
     return not gpu32_setup_required() or gpu32_setup_ready()
 
