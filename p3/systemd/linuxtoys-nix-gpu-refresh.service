@@ -1,0 +1,31 @@
+# LinuxToys Nix GPU refresh — systemd user service template.
+#
+# This file ships inside the application (p3/systemd/) and is installed as a
+# systemd --user unit by the Nix subsystem after GPU integration is prepared.
+# At install time nix_gpu_service.py fills in ExecStart for the current
+# installation kind (package, AppImage or source tree) and appends the
+# graphical-session Environment= lines so the askpass password dialog can be
+# shown when a stale NVIDIA pin needs sudo to activate.
+#
+# A system service cannot switch the desktop user's Home Manager profile, so
+# this unit is deliberately user-scoped and starts after graphical-session.target.
+
+[Unit]
+Description=LinuxToys Nix GPU driver refresh
+Documentation=https://linux.toys
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=@EXEC_START@
+# The NVIDIA .run hash prefetch and Home Manager rebuild can take several
+# minutes after a driver update.
+TimeoutStartSec=1800
+Nice=10
+# A cancelled askpass password dialog is not a unit failure; the next login or
+# the Nix setup retries.
+SuccessExitStatus=100
+@ENVIRONMENT_LINES@
+[Install]
+WantedBy=graphical-session.target

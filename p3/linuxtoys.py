@@ -132,6 +132,15 @@ def resolve_default_interface(gui_requested):
 
 if __name__ == "__main__":
     gui_requested = configure_launch_flags()
+
+    # Hidden headless entry point for the LinuxToys Nix GPU refresh user unit.
+    # It must run before the TUI/CLI/display checks: the user service executes
+    # it after graphical-session.target with no terminal attached.
+    if len(sys.argv) == 2 and sys.argv[1] == "--nix-gpu-refresh":
+        from app.nix_gpu_service import refresh
+
+        sys.exit(refresh())
+
     resolve_default_interface(gui_requested=gui_requested)
 
     # LinuxToys install URIs and supported local package files are graphical

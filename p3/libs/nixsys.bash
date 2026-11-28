@@ -25,6 +25,12 @@ _nix_state_dir() {
     printf '%s\n' "${XDG_CACHE_HOME:-$HOME/.cache}/linuxtoys/nix"
 }
 
+# Durable state (survives cache cleanup): the resolved configuration paths and
+# the NVIDIA runfile hash pinned for the current host driver version.
+_nix_durable_dir() {
+    printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/linuxtoys/nix"
+}
+
 # Resolve the active Home Manager/NixOS paths once per shell process. The
 # Python resolver is the single authority: it checks explicit overrides, the
 # durable path record, conventional locations and (when needed) a bounded
@@ -404,6 +410,416 @@ nix_generation_delete() {
     fi
 }
 
+# ---------------------------------------------------------------------------
+# Non-NixOS NVIDIA driver integration
+# ---------------------------------------------------------------------------
+
+# Home Manager's genericLinux GPU target ships Mesa by default. Proprietary
+# NVIDIA users need the nvidia block, and its version/hash must match the host
+# driver exactly:
+#   https://home-manager.dev/manual/unstable/usage/gpu-non-nixos.html
+# LinuxToys detects the host driver, pins its .run archive hash once per
+# version, and renders that block into a separate generated module. Nix
+# applications then find it through /run/opengl-driver, exactly like on NixOS,
+# without touching the host's global library search path.
+
+_nix_nvidia_arch() {
+    case "$(uname -m)" in
+        x86_64|amd64) printf '%s\n' "x86_64" ;;
+        aarch64|arm64) printf '%s\n' "aarch64" ;;
+        *) return 1 ;;
+    esac
+}
+
+_nix_nvidia_lib_dirs() {
+    local dir
+    if [ -n "${LINUXTOYS_NIX_NVIDIA_LIB_DIRS:-}" ]; then
+        local IFS=:
+        for dir in $LINUXTOYS_NIX_NVIDIA_LIB_DIRS; do
+            [ -n "$dir" ] && [ -d "$dir" ] && printf '%s\n' "$dir"
+        done
+        return 0
+    fi
+    for dir in \
+        /usr/lib/x86_64-linux-gnu /usr/lib64 /usr/lib \
+        /lib64 /lib /usr/lib/aarch64-linux-gnu; do
+        [ -d "$dir" ] && printf '%s\n' "$dir"
+    done
+}
+
+# Whether the host has the proprietary NVIDIA userspace stack installed. The
+# kernel module may be temporarily unloaded, so the libraries are the marker;
+# the version probe below then decides whether it is actually in use.
+_nix_nvidia_userspace_present() {
+    local dir file
+    while IFS= read -r dir; do
+        for file in \
+            "$dir"/libGLX_nvidia.so* \
+            "$dir"/libEGL_nvidia.so* \
+            "$dir"/libnvidia-glcore.so*; do
+            [ -e "$file" ] && return 0
+        done
+    done < <(_nix_nvidia_lib_dirs)
+    return 1
+}
+
+# Exact host driver version as Home Manager's nvidia.version option expects it.
+# /proc is preferred because it comes from the loaded kernel module; nvidia-smi
+# is the fallback (and also covers hosts that keep the module on-demand).
+_nix_nvidia_driver_version() {
+    local version="" smi
+    if [ -n "${LINUXTOYS_NIX_NVIDIA_VERSION:-}" ]; then
+        version="$LINUXTOYS_NIX_NVIDIA_VERSION"
+    elif [ -r /proc/driver/nvidia/version ]; then
+        version=$(sed -n 's/.*Kernel Module[[:space:]]\{1,\}\([0-9][0-9.]*\).*/\1/p' \
+            /proc/driver/nvidia/version 2>/dev/null | head -n1) || version=""
+    fi
+    if [ -z "$version" ]; then
+        for smi in /usr/bin/nvidia-smi /usr/sbin/nvidia-smi /usr/local/bin/nvidia-smi; do
+            [ -x "$smi" ] && break
+            smi=""
+        done
+        if [ -z "$smi" ]; then
+            smi=$(command -v nvidia-smi 2>/dev/null) || smi=""
+        fi
+        if [ -n "$smi" ]; then
+            version=$("$smi" --query-gpu=driver_version --format=csv,noheader \
+                2>/dev/null | head -n1 | tr -d '[:space:]') || version=""
+        fi
+    fi
+    [[ "$version" =~ ^[0-9]{3}\.[0-9]{2,3}(\.[0-9]{2,3})?$ ]] || return 1
+    printf '%s\n' "$version"
+}
+
+# targets.genericLinux.gpu.nvidia landed in Home Manager 25.11. On older
+# releases the option does not exist, so LinuxToys keeps the Mesa fallback
+# instead of generating a module that would fail evaluation.
+_nix_hm_supports_nvidia() {
+    local bin version
+    bin=$(_nix_hm_bin) || return 1
+    version=$("$bin" --version 2>&1 | head -n1) || version=""
+    [[ "$version" =~ ^([0-9]+)\.([0-9]+) ]] || return 1
+    local major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}"
+    (( major > 25 || (major == 25 && minor >= 11) ))
+}
+
+# Nixpkgs fetches the same upstream archive; its mirror layout differs between
+# x86_64 (Linux-x86_64) and aarch64 (aarch64, without the Linux- prefix).
+_nix_nvidia_runfile_url() {
+    local version="$1" arch url
+    arch=$(_nix_nvidia_arch) || return 1
+    case "$arch" in
+        x86_64) url="https://us.download.nvidia.com/XFree86/Linux-x86_64/${version}/NVIDIA-Linux-x86_64-${version}.run" ;;
+        aarch64) url="https://us.download.nvidia.com/XFree86/aarch64/${version}/NVIDIA-Linux-aarch64-${version}.run" ;;
+        *) return 1 ;;
+    esac
+    printf '%s\n' "$url"
+}
+
+_nix_nvidia_hash_cache() {
+    printf '%s/nvidia-runfile\n' "$(_nix_durable_dir)"
+}
+
+# Return the flat-file sha256 of the exact NVIDIA .run archive. The hash is
+# cached per version so the large download happens once; a user-supplied
+# LINUXTOYS_NIX_NVIDIA_SHA256 skips it entirely.
+_nix_nvidia_runfile_hash() {
+    local version="$1" arch cache cached_version="" cached_arch="" cached_hash=""
+    local url content log hash key value line
+    arch=$(_nix_nvidia_arch) || return 1
+
+    if [ -n "${LINUXTOYS_NIX_NVIDIA_SHA256:-}" ]; then
+        case "$LINUXTOYS_NIX_NVIDIA_SHA256" in
+            sha256-*=) printf '%s\n' "$LINUXTOYS_NIX_NVIDIA_SHA256"; return 0 ;;
+            *)
+                printf 'Invalid LINUXTOYS_NIX_NVIDIA_SHA256: expected sha256-...=.\n' >&2
+                return 1
+                ;;
+        esac
+    fi
+
+    cache=$(_nix_nvidia_hash_cache)
+    if [ -r "$cache" ]; then
+        while IFS= read -r line; do
+            key=${line%%=*}
+            value=${line#*=}
+            case "$key" in
+                version) cached_version="$value" ;;
+                arch) cached_arch="$value" ;;
+                hash) cached_hash="$value" ;;
+            esac
+        done <"$cache"
+        if [ "$cached_version" = "$version" ] && [ "$cached_arch" = "$arch" ]; then
+            case "$cached_hash" in
+                sha256-*=) printf '%s\n' "$cached_hash"; return 0 ;;
+            esac
+        fi
+    fi
+
+    url=$(_nix_nvidia_runfile_url "$version") || return 1
+    local nix
+    nix=$(_nix_bin) || {
+        printf 'Could not locate the Nix client to fetch the NVIDIA driver archive.\n' >&2
+        return 1
+    }
+    printf 'Fetching the NVIDIA %s driver archive to compute its Nix hash (one-time download)...\n' \
+        "$version" >&2
+    log=$(mktemp "${TMPDIR:-/tmp}/linuxtoys-nvidia-prefetch.XXXXXX") || return 1
+    if content=$("$nix" --extra-experimental-features "nix-command" \
+        store prefetch-file --json --hash-type sha256 "$url" 2>"$log"); then
+        hash=$(printf '%s' "$content" | python3 -c \
+            'import json,sys; print(json.load(sys.stdin).get("hash", ""))' 2>/dev/null) \
+            || hash=""
+    else
+        tail -n 5 "$log" >&2 || true
+        rm -f -- "$log"
+        printf 'Could not fetch %s.\n' "$url" >&2
+        printf 'Set LINUXTOYS_NIX_NVIDIA_SHA256 to the hash printed by "nix store prefetch-file %s" to skip the download.\n' \
+            "$url" >&2
+        return 1
+    fi
+    rm -f -- "$log"
+    case "$hash" in
+        sha256-*=) ;;
+        *)
+            printf 'The NVIDIA driver archive hash could not be parsed.\n' >&2
+            return 1
+            ;;
+    esac
+
+    mkdir -p -- "$(_nix_durable_dir)" 2>/dev/null || return 1
+    local temporary
+    temporary=$(mktemp "${TMPDIR:-/tmp}/linuxtoys-nvidia-hash.XXXXXX") || return 1
+    printf 'version=%s\narch=%s\nhash=%s\n' "$version" "$arch" "$hash" >"$temporary" \
+        || { rm -f -- "$temporary"; return 1; }
+    chmod 0600 "$temporary" 2>/dev/null || true
+    mv -f -- "$temporary" "$cache" || { rm -f -- "$temporary"; return 1; }
+    printf '%s\n' "$hash"
+}
+
+_nix_nvidia_module_path() {
+    printf '%s/linuxtoys-nvidia.nix\n' \
+        "$(dirname -- "$(_nix_module_for_scope home-manager)")"
+}
+
+_nix_nvidia_module_version() {
+    local module version
+    module=$(_nix_nvidia_module_path)
+    [ -s "$module" ] || return 1
+    version=$(sed -n 's/^# LinuxToys NVIDIA driver state: version=\([0-9][0-9.]*\).*/\1/p' \
+        "$module" 2>/dev/null | head -n1) || version=""
+    [[ "$version" =~ ^[0-9]{3}\.[0-9]{2,3}(\.[0-9]{2,3})?$ ]] || return 1
+    printf '%s\n' "$version"
+}
+
+# A user-managed nvidia block wins over the generated defaults; detect it so
+# LinuxToys does not fight the user's own version/hash and considers the setup
+# ready even when its generated module stays empty.
+_nix_user_nvidia_configured() {
+    local path block
+    for path in \
+        "$(_nix_hm_module)" \
+        "$(_nix_hm_config_file)" \
+        "$(_nix_hm_dir)/home.nix" \
+        "$(_nix_hm_dir)/default.nix" \
+        "$(_nix_hm_dir)/flake.nix"; do
+        [ -f "$path" ] || continue
+        [ "$path" = "$(_nix_nvidia_module_path)" ] && continue
+        grep -v '^[[:space:]]*#' "$path" 2>/dev/null \
+            | grep -qsE '(targets\.genericLinux\.)?gpu\.nvidia\.enable[[:space:]]*=[[:space:]]*(lib\.)?(mkDefault[[:space:]]+|mkForce[[:space:]]+)?true' \
+            && return 0
+        block=$(sed -n '/nvidia[[:space:]]*=/,/}/p' "$path" 2>/dev/null \
+            | grep -v '^[[:space:]]*#' || true)
+        if [ -n "$block" ] \
+            && printf '%s\n' "$block" \
+                | grep -qsE 'enable[[:space:]]*=[[:space:]]*(lib\.)?(mkDefault[[:space:]]+|mkForce[[:space:]]+)?true'; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+_nix_render_empty_nvidia() {
+    cat <<'EOF'
+{ ... }:
+
+# Generated by LinuxToys. NVIDIA driver integration for Nix packages.
+{
+}
+EOF
+}
+
+_nix_render_nvidia() {
+    local version="$1" hash="$2" arch
+    arch=$(_nix_nvidia_arch) || arch="unknown"
+    cat <<EOF
+{ lib, options, ... }:
+
+# Generated by LinuxToys. NVIDIA driver integration for Nix packages.
+# LinuxToys NVIDIA driver state: version=$version arch=$arch
+{
+} // lib.optionalAttrs (options ? targets.genericLinux.gpu.nvidia) {
+  nixpkgs.config.nvidia.acceptLicense = lib.mkDefault true;
+  targets.genericLinux.gpu.nvidia = {
+    enable = lib.mkDefault true;
+    version = lib.mkDefault "$version";
+    sha256 = lib.mkDefault "$hash";
+  };
+}
+EOF
+}
+
+# Build the module content for the current host. Returns 3 when the driver
+# version cannot be probed but an existing pin should be kept untouched (a
+# transient nvidia-smi/module failure must not silently drop acceleration).
+_nix_nvidia_desired_content() {
+    local version hash
+
+    case "${LINUXTOYS_NIX_NVIDIA:-auto}" in
+        0|false|no)
+            _nix_render_empty_nvidia
+            return 0
+            ;;
+    esac
+
+    if _nix_user_nvidia_configured; then
+        _nix_render_empty_nvidia
+        return 0
+    fi
+
+    if ! _nix_nvidia_userspace_present && [ "${LINUXTOYS_NIX_NVIDIA:-auto}" != "1" ]; then
+        _nix_render_empty_nvidia
+        return 0
+    fi
+
+    if ! _nix_hm_supports_nvidia; then
+        printf 'This Home Manager release has no targets.genericLinux.gpu.nvidia support; update Home Manager for NVIDIA acceleration (using the Mesa fallback).\n' >&2
+        _nix_render_empty_nvidia
+        return 0
+    fi
+
+    if ! _nix_should_allow_unfree; then
+        printf 'NVIDIA drivers are unfree. Enable unfree Nix packages, then retry the GPU setup.\n' >&2
+        return 1
+    fi
+
+    version=$(_nix_nvidia_driver_version) || return 3
+    hash=$(_nix_nvidia_runfile_hash "$version") || return 1
+    _nix_render_nvidia "$version" "$hash"
+}
+
+_nix_ensure_nvidia_module() {
+    local target content rc=0
+    _NIX_NVIDIA_CHANGED=0
+    target=$(_nix_nvidia_module_path)
+
+    content=$(_nix_nvidia_desired_content) || rc=$?
+    if [ "$rc" -eq 3 ]; then
+        if [ -n "$(_nix_nvidia_module_version)" ]; then
+            printf 'Could not determine the NVIDIA driver version; keeping the existing Nix driver pin.\n' >&2
+            return 0
+        fi
+        content=$(_nix_render_empty_nvidia)
+    elif [ "$rc" -ne 0 ]; then
+        return 1
+    fi
+
+    if [ -f "$target" ] && [ "$(cat -- "$target")" = "$content" ]; then
+        return 0
+    fi
+    _nix_write_file "$target" "$content" || return 1
+    _NIX_NVIDIA_CHANGED=1
+    return 0
+}
+
+_nix_nvidia_setup_current() {
+    local configured host_version
+    configured=$(_nix_nvidia_module_version) || configured=""
+
+    if _nix_user_nvidia_configured; then
+        return 0
+    fi
+
+    case "${LINUXTOYS_NIX_NVIDIA:-auto}" in
+        0|false|no)
+            [ -z "$configured" ]
+            return
+            ;;
+    esac
+
+    if ! _nix_nvidia_userspace_present && [ "${LINUXTOYS_NIX_NVIDIA:-auto}" != "1" ]; then
+        [ -z "$configured" ]
+        return
+    fi
+
+    if ! _nix_hm_supports_nvidia; then
+        [ -z "$configured" ]
+        return
+    fi
+
+    if ! host_version=$(_nix_nvidia_driver_version); then
+        # The userspace stack is installed but no loaded module/driver version
+        # is available (for example an Optimus laptop currently on the iGPU).
+        # Treat the current state as valid so readiness does not loop; setup
+        # will pin the driver once the module is usable.
+        return 0
+    fi
+    [ -n "$configured" ] || return 1
+    [ "$configured" = "$host_version" ]
+}
+
+# Legacy LinuxToys versions exported /run/opengl-driver paths into the host
+# environment. Both files are ours, so their presence is enough to request the
+# cleanup even when the variable values were merged with user entries.
+_nix_gpu_env_polluted() {
+    local root="${LINUXTOYS_NIX_GPU_ENV_ROOT:-}"
+    [ -e "${root}/etc/environment.d/90-linuxtoys-nix-graphics.conf" ] && return 0
+    [ -e "${root}/etc/profile.d/90-linuxtoys-nix-graphics.sh" ] && return 0
+    [ -r "${root}/etc/environment" ] || return 1
+    grep -qsE '^(LD_LIBRARY_PATH|LIBGL_DRIVERS_PATH|LIBVA_DRIVERS_PATH|VDPAU_DRIVER_PATH|VK_DRIVER_FILES|VK_ICD_FILENAMES|__EGL_VENDOR_LIBRARY_FILENAMES|__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS|OCL_ICD_VENDORS)=.*/run/opengl-driver' \
+        "${root}/etc/environment"
+}
+
+_nix_cleanup_gpu_env() {
+    _nix_gpu_env_polluted || return 0
+    local script helper rc=0
+    script=$(_nix_gpu32_script)
+    [ -r "$script" ] || return 1
+    declare -F sudo_ >/dev/null 2>&1 || return 1
+    helper=$(mktemp /tmp/linuxtoys-nix-gpu-env.XXXXXX 2>/dev/null) \
+        || helper=$(mktemp /var/tmp/linuxtoys-nix-gpu-env.XXXXXX 2>/dev/null) \
+        || return 1
+    if ! cp -- "$script" "$helper" || ! chmod 0755 "$helper"; then
+        rm -f -- "$helper"
+        return 1
+    fi
+    local -a environment=()
+    if [ -n "${LINUXTOYS_NIX_GPU_ENV_ROOT:-}" ]; then
+        environment+=(
+            "LINUXTOYS_NIX_GPU32_ENVIRONMENT=${LINUXTOYS_NIX_GPU_ENV_ROOT}/etc/environment"
+            "LINUXTOYS_NIX_GPU32_ENV_DIR=${LINUXTOYS_NIX_GPU_ENV_ROOT}/etc/environment.d"
+            "LINUXTOYS_NIX_GPU32_PROFILE=${LINUXTOYS_NIX_GPU_ENV_ROOT}/etc/profile.d/90-linuxtoys-nix-graphics.sh"
+        )
+    fi
+    if [ "${LINUXTOYS_NIX_GPU32_ALLOW_UNPRIVILEGED:-0}" = "1" ]; then
+        environment+=("LINUXTOYS_NIX_GPU32_ALLOW_UNPRIVILEGED=1")
+    fi
+    if [ "${#environment[@]}" -gt 0 ]; then
+        sudo_ env "${environment[@]}" bash "$helper" cleanup-env || rc=$?
+    else
+        sudo_ bash "$helper" cleanup-env || rc=$?
+    fi
+    # If the 32-bit boot service is installed, its script must be replaced too;
+    # otherwise the old copy's refresh would export the paths again on reboot.
+    if [ -z "${LINUXTOYS_NIX_GPU_ENV_ROOT:-}" ] \
+        && [ -e /usr/local/lib/linuxtoys/nix-gpu32 ]; then
+        sudo_ install -D -m 0755 -- "$helper" /usr/local/lib/linuxtoys/nix-gpu32 \
+            || rc=1
+    fi
+    rm -f -- "$helper"
+    return "$rc"
+}
+
 # Nix packages on a non-NixOS host load the host GPU stack through Home
 # Manager's genericLinux GPU target. NixOS already provides /run/opengl-driver,
 # and gregOS links its custom driver stack there itself.
@@ -424,17 +840,26 @@ nix_gpu_configured() {
         "$(_nix_hm_dir)/default.nix" \
         "$(_nix_hm_dir)/flake.nix"; do
         [ -f "$path" ] || continue
-        grep -qsE '(^|[[:space:]{;])(targets\.genericLinux\.)?gpu\.enable[[:space:]]*=[[:space:]]*true' "$path" \
+        grep -qsE '(^|[[:space:]{;])(targets\.genericLinux\.)?gpu\.enable[[:space:]]*=[[:space:]]*(lib\.)?(mkDefault[[:space:]]+|mkForce[[:space:]]+)?true' "$path" \
             && return 0
     done
     return 1
 }
 
+_nix_module_imports_nvidia() {
+    local module
+    module=$(_nix_module_for_scope home-manager)
+    [ -f "$module" ] || return 1
+    grep -qF './linuxtoys-nvidia.nix' "$module"
+}
+
 nix_gpu64_setup_ready() {
     nix_gpu_configured || return 1
+    ! _nix_gpu_env_polluted || return 1
     [ -e /run/opengl-driver ] || return 1
     [ -e /etc/tmpfiles.d/non-nixos-gpu.conf ] \
-        || [ -e /etc/systemd/system/non-nixos-gpu.service ]
+        || [ -e /etc/systemd/system/non-nixos-gpu.service ] || return 1
+    _nix_nvidia_setup_current
 }
 
 _nix_gpu32_script() {
@@ -571,9 +996,35 @@ _nix_ensure_gpu64_setup() {
         return 0
     fi
 
-    local changed=0 bin
+    local changed=0 bin nvidia_needed=0
     _NIX_GPU_SETUP_ATTEMPTED=0
+    _NIX_NVIDIA_CHANGED=0
+    case "${LINUXTOYS_NIX_NVIDIA:-auto}" in
+        0|false|no) ;;
+        *)
+            if _nix_nvidia_userspace_present \
+                || [ "${LINUXTOYS_NIX_NVIDIA:-auto}" = "1" ]; then
+                nvidia_needed=1
+            fi
+            ;;
+    esac
     if ! nix_gpu_configured; then
+        _nix_write_gpu_module || return 1
+        changed=1
+    elif [ "$nvidia_needed" -eq 1 ] && ! _nix_module_imports_nvidia; then
+        # Legacy modules predate the generated NVIDIA module; upgrade them so
+        # the pinned block is actually imported.
+        _nix_write_gpu_module || return 1
+        changed=1
+    fi
+    # Pin (or clear) the NVIDIA driver block before the rebuild. A failed
+    # prefetch leaves the previous module untouched instead of building a
+    # Mesa-only driver environment on an NVIDIA host.
+    _nix_ensure_nvidia_module || return 1
+    if [ "${_NIX_NVIDIA_CHANGED:-0}" -eq 1 ]; then
+        # Regenerate the main module too so its allowUnfree/GPU settings match
+        # the new NVIDIA block (an older module may have been written before
+        # unfree packages were enabled).
         _nix_write_gpu_module || return 1
         changed=1
     fi
@@ -662,8 +1113,82 @@ _nix_ensure_gpu_setup() {
     fi
 
     local rc=0
+    _nix_cleanup_gpu_env || {
+        printf 'Could not remove the legacy global Nix graphics environment overrides.\n' >&2
+        rc=1
+    }
     _nix_ensure_gpu64_setup || rc=1
     _nix_ensure_gpu32_setup setup || rc=1
+    if [ "$rc" -eq 0 ]; then
+        _nix_install_gpu_boot_service || true
+    fi
+    return "$rc"
+}
+
+_nix_gpu_service_cli() {
+    local script="${SCRIPT_DIR:-}/app/nix_gpu_service.py"
+    [ -r "$script" ] || return 1
+    python3 "$script" "$@"
+}
+
+# Install/refresh the per-user login service that refreshes the NVIDIA pin
+# after a host driver update. A system service cannot switch the desktop
+# user's Home Manager profile, so this is a user unit (best-effort; headless
+# or non-systemd sessions simply skip it).
+_nix_install_gpu_boot_service() {
+    nix_available || return 0
+    nix_gpu_supported || return 0
+    [ "$(id -u)" -ne 0 ] || return 0
+    nix_home_manager_available || return 0
+    nix_gpu_configured || return 0
+    command -v systemctl >/dev/null 2>&1 || return 0
+    if ! _nix_gpu_service_cli install >/dev/null 2>&1; then
+        printf 'Warning: could not install the Nix GPU refresh login service.\n' >&2
+        return 1
+    fi
+    return 0
+}
+
+# Invoked by the user unit after login. It intentionally performs only the
+# GPU portion of nix_subsystem_ensure: a boot/login service must not rewrite
+# unrelated Nix settings (allowUnfree, Home Manager installation, zoneinfo),
+# and it must not reinstall the 32-bit bundle when only the legacy environment
+# needs cleaning.
+nix_gpu_boot_refresh() {
+    nix_available || return 0
+    nix_gpu_supported || return 0
+    nix_home_manager_available || return 0
+    _nix_hm_paths_resolved || return 0
+    nix_gpu_configured || return 0
+
+    local rc=0 status=0
+    _nix_cleanup_gpu_env || status=$?
+    if [ "$status" -eq 100 ] && [ "$rc" -eq 0 ]; then
+        rc=100
+    elif [ "$status" -ne 0 ]; then
+        rc=1
+    fi
+    if ! nix_gpu64_setup_ready; then
+        printf 'Nix GPU setup is stale; refreshing the LinuxToys integration...\n'
+        status=0
+        _nix_ensure_gpu64_setup || status=$?
+        if [ "$status" -eq 100 ] && [ "$rc" -eq 0 ]; then
+            rc=100
+        elif [ "$status" -ne 0 ]; then
+            rc=1
+        fi
+    fi
+    if nix_gpu32_supported && ! nix_gpu32_ready; then
+        printf 'Refreshing the 32-bit Nix GPU bundle...\n'
+        status=0
+        _nix_ensure_gpu32_setup refresh || status=$?
+        if [ "$status" -eq 100 ] && [ "$rc" -eq 0 ]; then
+            rc=100
+        elif [ "$status" -ne 0 ]; then
+            rc=1
+        fi
+    fi
+    _nix_install_gpu_boot_service || true
     return "$rc"
 }
 
@@ -845,8 +1370,12 @@ _nix_render_module() {
     shift
     local allow_unfree="" flakes_import="" gpu_enable="" maintenance=""
     local flatpak_enable="" appimage_enable="" manage_nix_conf=1 services_import=""
+    local nvidia_import=""
     _nix_should_allow_unfree && allow_unfree="  nixpkgs.config.allowUnfree = true;"
-    flakes_import="  imports = [ ./$(_nix_extensions_import_name "$scope") ./$(_nix_flakes_import_name "$scope") ./$(_nix_services_import_name "$scope") ];"
+    if [ "$scope" != "system" ] && nix_gpu_supported; then
+        nvidia_import=" ./linuxtoys-nvidia.nix"
+    fi
+    flakes_import="  imports = [ ./$(_nix_extensions_import_name "$scope") ./$(_nix_flakes_import_name "$scope") ./$(_nix_services_import_name "$scope")$nvidia_import ];"
     services_import="$flakes_import"
     if [ "$scope" != "system" ] && ! nix_is_nixos \
         && _nix_user_nix_conf_is_external; then
@@ -1114,7 +1643,7 @@ _nix_ensure_maintenance() {
 }
 
 _nix_write_module() {
-    local scope="$1" target content flakes extensions services
+    local scope="$1" target content flakes extensions services nvidia
     shift
     if [ "$scope" = "system" ]; then
         if ! _nix_system_paths_resolved; then
@@ -1149,6 +1678,13 @@ _nix_write_module() {
     if [ ! -s "$services" ]; then
         _nix_write_file "$services" \
             "$(_nix_render_empty_services "$scope")" || return 1
+    fi
+    if [ "$scope" != "system" ] && nix_gpu_supported; then
+        nvidia=$(_nix_nvidia_module_path)
+        if [ ! -s "$nvidia" ]; then
+            _nix_write_file "$nvidia" \
+                "$(_nix_render_empty_nvidia)" || return 1
+        fi
     fi
     content=$(_nix_render_module "$scope" "$@")
     _nix_write_file "$target" "$content"
@@ -1452,6 +1988,14 @@ nix_setup() {
         return 1
     fi
 
+    # Remove the legacy host-wide driver exports even if the rest of setup
+    # cannot complete; they are what breaks host applications such as KWin.
+    if [ "${LINUXTOYS_NIX_DRY_RUN:-0}" != "1" ] \
+        && nix_gpu_supported && _nix_gpu_env_polluted; then
+        _nix_cleanup_gpu_env \
+            || printf 'Warning: could not remove the legacy Nix graphics environment overrides.\n' >&2
+    fi
+
     _nix_ensure_zoneinfo || {
         printf 'Could not create the /etc/zoneinfo compatibility link.\n' >&2
         rc=1
@@ -1753,6 +2297,16 @@ _nix_update_channels() {
 nix_update() {
     nix_available || return 0
     local rc=0 directory elevated hm_config
+    # Remove the legacy host-wide driver exports before any rebuild: they are
+    # what made host applications such as KWin load the Nix driver copy.
+    if [ "${LINUXTOYS_NIX_DRY_RUN:-0}" != "1" ] \
+        && nix_gpu_supported && _nix_gpu_env_polluted; then
+        _nix_cleanup_gpu_env || rc=1
+    fi
+    if [ "${LINUXTOYS_NIX_DRY_RUN:-0}" != "1" ] \
+        && nix_gpu_supported && nix_gpu_configured; then
+        _nix_install_gpu_boot_service || true
+    fi
     if nix_system_available \
         && _nix_system_paths_resolved \
         && { [ "$(id -u)" -eq 0 ] || [ "${UPD_SERVICE:-0}" != "1" ]; }; then
@@ -2007,6 +2561,11 @@ nix_remove_flakes() {
 nix_subsystem_ensure() {
     local hm_backend=0 system_backend=0
     nix_available || return 1
+    if [ "${LINUXTOYS_NIX_DRY_RUN:-0}" != "1" ] \
+        && nix_gpu_supported && _nix_gpu_env_polluted; then
+        _nix_cleanup_gpu_env \
+            || printf 'Warning: could not remove the legacy Nix graphics environment overrides.\n' >&2
+    fi
     export PATH="$HOME/.nix-profile/bin:$HOME/.local/state/nix/profile/bin:$PATH"
     if ! nix_flakes_enabled; then
         _nix_enable_flakes || return 1

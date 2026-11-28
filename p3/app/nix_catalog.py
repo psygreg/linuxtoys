@@ -126,6 +126,50 @@ _GPU_BLOCK_ENABLE_RE = re.compile(
     r"(?:lib\.)?(?:mkDefault\s+|mkForce\s+)?true\b",
     re.DOTALL,
 )
+_NVIDIA_VERSION_RE = re.compile(r"^[0-9]{3}\.[0-9]{2,3}(\.[0-9]{2,3})?$")
+_NVIDIA_STATE_RE = re.compile(
+    r"^# LinuxToys NVIDIA driver state: version=([0-9.]+)",
+    re.MULTILINE,
+)
+_NVIDIA_ENABLE_RE = re.compile(
+    r"\bgpu\.nvidia\.enable\s*=\s*"
+    r"(?:lib\.)?(?:mkDefault\s+|mkForce\s+)?true\b"
+)
+_NVIDIA_BLOCK_RE = re.compile(r"\bnvidia\s*=\s*\{(.*?)\}", re.DOTALL)
+_NVIDIA_BLOCK_ENABLE_RE = re.compile(
+    r"\benable\s*=\s*(?:lib\.)?(?:mkDefault\s+|mkForce\s+)?true\b"
+)
+_GPU_ENV_KEYS = {
+    "LD_LIBRARY_PATH",
+    "LIBGL_DRIVERS_PATH",
+    "LIBVA_DRIVERS_PATH",
+    "VDPAU_DRIVER_PATH",
+    "VK_DRIVER_FILES",
+    "VK_ICD_FILENAMES",
+    "__EGL_VENDOR_LIBRARY_FILENAMES",
+    "__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS",
+    "OCL_ICD_VENDORS",
+}
+_LEGACY_GPU_ENV_FILES = (
+    "/etc/environment.d/90-linuxtoys-nix-graphics.conf",
+    "/etc/profile.d/90-linuxtoys-nix-graphics.sh",
+)
+_NVIDIA_LIB_ROOTS = (
+    "/usr/lib/x86_64-linux-gnu",
+    "/usr/lib64",
+    "/usr/lib",
+    "/lib64",
+    "/lib",
+    "/usr/lib/aarch64-linux-gnu",
+    "/lib/aarch64-linux-gnu",
+)
+_NVIDIA_LIB_PATTERNS = (
+    "libGLX_nvidia.so*",
+    "libEGL_nvidia.so*",
+    "libnvidia-glcore.so*",
+)
+# Keep in sync with bundle_format in p3/libs/nix-gpu32.bash.
+_GPU32_BUNDLE_FORMAT = "2"
 _LOCK = threading.RLock()
 _VALIDATED_SNAPSHOT = None
 _FILTERED_EXTENSIONS = None
@@ -177,16 +221,22 @@ def enabled():
     return bool(linux_arch()) and (nix_executable() is not None or auto_enabled())
 
 
-def home_manager_available():
-    if shutil.which("home-manager"):
-        return True
-    for candidate in (
+def home_manager_bin():
+    """Return the Home Manager CLI used by the active configuration, if any."""
+    candidate = shutil.which("home-manager")
+    if candidate:
+        return candidate
+    for entry in (
         Path(os.path.expanduser("~/.nix-profile/bin/home-manager")),
         Path(os.path.expanduser("~/.local/state/nix/profile/bin/home-manager")),
     ):
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return True
-    return False
+        if entry.is_file() and os.access(entry, os.X_OK):
+            return os.fspath(entry)
+    return None
+
+
+def home_manager_available():
+    return home_manager_bin() is not None
 
 
 def is_nixos():
@@ -683,6 +733,177 @@ def gpu_configured():
     return False
 
 
+def _nvidia_module_path() -> Path:
+    """The generated module carrying the pinned proprietary driver values."""
+    return home_module_path().parent / "linuxtoys-nvidia.nix"
+
+
+def _nvidia_module_version() -> str:
+    try:
+        content = _nvidia_module_path().read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    match = _NVIDIA_STATE_RE.search(content)
+    version = match.group(1) if match else ""
+    return version if _NVIDIA_VERSION_RE.fullmatch(version) else ""
+
+
+def _user_nvidia_configured() -> bool:
+    """Whether a user-maintained configuration enables the nvidia target."""
+    module = _nvidia_module_path()
+    for path in _gpu_config_paths():
+        if os.fspath(path) == os.fspath(module):
+            continue
+        try:
+            content = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for line in content.splitlines():
+            if line.lstrip().startswith("#"):
+                continue
+            if _NVIDIA_ENABLE_RE.search(line):
+                return True
+        cleaned = "\n".join(
+            line for line in content.splitlines() if not line.lstrip().startswith("#")
+        )
+        for block in _NVIDIA_BLOCK_RE.findall(cleaned):
+            if _NVIDIA_BLOCK_ENABLE_RE.search(block):
+                return True
+    return False
+
+
+def _host_nvidia_userspace() -> bool:
+    """Whether the proprietary NVIDIA userspace stack is installed."""
+    roots = _NVIDIA_LIB_ROOTS
+    override = os.environ.get("LINUXTOYS_NIX_NVIDIA_LIB_DIRS", "")
+    if override:
+        roots = tuple(entry for entry in override.split(":") if entry)
+    for root in roots:
+        directory = Path(root)
+        if not directory.is_dir():
+            continue
+        for pattern in _NVIDIA_LIB_PATTERNS:
+            try:
+                if any(directory.glob(pattern)):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
+def _host_nvidia_driver_version() -> str:
+    """Exact host driver version (Home Manager's nvidia.version format)."""
+    override = os.environ.get("LINUXTOYS_NIX_NVIDIA_VERSION", "").strip()
+    if override:
+        return override if _NVIDIA_VERSION_RE.fullmatch(override) else ""
+    try:
+        text = Path("/proc/driver/nvidia/version").read_text(
+            encoding="utf-8", errors="replace"
+        )
+    except OSError:
+        text = ""
+    if text:
+        match = re.search(r"Kernel Module\s+([0-9][0-9.]*)", text)
+        if match:
+            version = match.group(1).rstrip(".")
+            if _NVIDIA_VERSION_RE.fullmatch(version):
+                return version
+    binary = None
+    for candidate in ("/usr/bin/nvidia-smi", "/usr/sbin/nvidia-smi"):
+        if os.access(candidate, os.X_OK):
+            binary = candidate
+            break
+    if binary is None:
+        binary = shutil.which("nvidia-smi")
+    if binary is None:
+        return ""
+    try:
+        result = subprocess.run(
+            [
+                binary,
+                "--query-gpu=driver_version",
+                "--format=csv,noheader",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    lines = (result.stdout or "").splitlines()
+    version = lines[0].strip() if lines else ""
+    return version if _NVIDIA_VERSION_RE.fullmatch(version) else ""
+
+
+def _home_manager_supports_nvidia() -> bool:
+    """targets.genericLinux.gpu.nvidia exists since Home Manager 25.11."""
+    binary = home_manager_bin()
+    if binary is None:
+        return False
+    try:
+        result = subprocess.run(
+            [binary, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    match = re.search(r"([0-9]+)\.([0-9]+)", (result.stdout or "") + (result.stderr or ""))
+    if match is None:
+        return False
+    return (int(match.group(1)), int(match.group(2))) >= (25, 11)
+
+
+def nvidia_setup_ready() -> bool:
+    """Whether the generated NVIDIA pin matches the host and is effective."""
+    configured = _nvidia_module_version()
+    if _user_nvidia_configured():
+        return True
+    mode = os.environ.get("LINUXTOYS_NIX_NVIDIA", "auto").strip().lower()
+    if mode in ("0", "false", "no"):
+        return not configured
+    if not _host_nvidia_userspace() and mode != "1":
+        return not configured
+    if not _home_manager_supports_nvidia():
+        return not configured
+    host_version = _host_nvidia_driver_version()
+    if not host_version:
+        # The userspace stack is installed but no loaded module/driver version
+        # is available (for example an Optimus laptop currently on the iGPU).
+        # Treat the current state as valid so setup does not loop.
+        return True
+    if not configured:
+        return False
+    return host_version == configured
+
+
+def nix_gpu_env_polluted() -> bool:
+    """Whether a legacy LinuxToys host-wide Nix graphics environment exists."""
+    root = os.environ.get("LINUXTOYS_NIX_GPU_ENV_ROOT", "")
+    for relative in _LEGACY_GPU_ENV_FILES:
+        if Path(root + relative).exists():
+            return True
+    environment = Path(root + "/etc/environment")
+    try:
+        lines = environment.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    for line in lines:
+        stripped = line.lstrip()
+        if not stripped or stripped.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key.strip() not in _GPU_ENV_KEYS:
+            continue
+        for entry in value.split(":"):
+            if entry.startswith("/run/opengl-driver"):
+                return True
+    return False
+
+
 def _elf32(path: Path) -> bool:
     try:
         with path.open("rb") as handle:
@@ -725,10 +946,16 @@ def gpu32_setup_required():
 
 def gpu32_setup_ready():
     """Whether the 32-bit bundle, service and runtime mount are installed."""
+    bundle_format = Path("/var/lib/linuxtoys/nix-graphics-32/.format")
+    try:
+        format_ok = bundle_format.read_text(encoding="utf-8").strip() == _GPU32_BUNDLE_FORMAT
+    except OSError:
+        format_ok = False
     return (
         Path("/run/opengl-driver-32").exists()
         and Path("/etc/systemd/system/linuxtoys-nix-graphics.service").is_file()
         and Path("/usr/local/lib/linuxtoys/nix-gpu32").is_file()
+        and format_ok
     )
 
 
@@ -737,6 +964,10 @@ def gpu_setup_ready():
     if not gpu_setup_required():
         return True
     if not (gpu_configured() and os.path.exists("/run/opengl-driver")):
+        return False
+    if nix_gpu_env_polluted():
+        return False
+    if not nvidia_setup_ready():
         return False
     return not gpu32_setup_required() or gpu32_setup_ready()
 

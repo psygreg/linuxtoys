@@ -13,6 +13,14 @@
 # It is bind-mounted read-only by a systemd service, and rebuilt when the host
 # driver files change.
 #
+# This helper never exports driver paths into the host environment. Nix
+# binaries already carry /run/opengl-driver and /run/opengl-driver-32 in their
+# RUNPATH, and libglvnd/vulkan-loader look there for vendor and ICD files.
+# Injecting those paths into /etc/environment or /etc/profile.d would make the
+# host's own applications (KWin, Xwayland, ...) load the Nix driver copies, which
+# breaks NVIDIA compositors in particular. Older LinuxToys versions did that;
+# setup, refresh and remove now clean those legacy exports up.
+#
 # This is a standalone helper, not a sourceable library. It lives under libs/
 # (like gregos.bash) because it is an internal part of the Nix subsystem, not a
 # catalog entry.
@@ -21,7 +29,6 @@ set -euo pipefail
 
 bundle_root="${LINUXTOYS_NIX_GPU32_BUNDLE:-/var/lib/linuxtoys/nix-graphics-32}"
 runtime="${LINUXTOYS_NIX_GPU32_RUNTIME:-/run/opengl-driver-32}"
-runtime64="${LINUXTOYS_NIX_GPU64_RUNTIME:-/run/opengl-driver}"
 service_name=linuxtoys-nix-graphics.service
 service_path="${LINUXTOYS_NIX_GPU32_SERVICE:-/etc/systemd/system/${service_name}}"
 script_path="${LINUXTOYS_NIX_GPU32_SCRIPT:-/usr/local/lib/linuxtoys/nix-gpu32}"
@@ -29,6 +36,8 @@ environment_file="${LINUXTOYS_NIX_GPU32_ENVIRONMENT:-/etc/environment}"
 env_dir="${LINUXTOYS_NIX_GPU32_ENV_DIR:-/etc/environment.d}"
 profile_file="${LINUXTOYS_NIX_GPU32_PROFILE:-/etc/profile.d/90-linuxtoys-nix-graphics.sh}"
 vulkan_icd_dir="${LINUXTOYS_NIX_GPU32_VULKAN_ICD_DIR:-/usr/share/vulkan/icd.d}"
+# Bump when the bundle layout changes so existing installations rebuild.
+bundle_format=2
 
 case "${runtime}" in
     /run/?*|/tmp/?*) ;;
@@ -170,7 +179,7 @@ build_bundle() {
     local -a queue=()
     local rpath="${runtime}/lib:${runtime}/lib/dri:\$ORIGIN"
     local core_lib_re loader_lib_re image_glibc host_glibc newest
-    local vulkan_icds egl_vendors egl_platforms opencl_vendors vdpau_dir
+    local vulkan_icds opencl_vendors icd_name
     local required arch
 
     mapfile -t lib_dirs < <(lib_dirs32)
@@ -324,9 +333,16 @@ build_bundle() {
             [ -n "${resolved}" ] || continue
             base="$(basename "${resolved}")"
             add_lib "${resolved}" lib
-            install -d "${bundle_root}/share/OpenCL/vendors"
+            icd_name="$(basename "${src}")"
+            # Nix's ocl-icd is built with a custom vendor directory of
+            # /run/opengl-driver-32/etc/OpenCL/vendors. Keep the share copy too
+            # for loaders that scan XDG data directories.
+            install -d "${bundle_root}/etc/OpenCL/vendors" \
+                "${bundle_root}/share/OpenCL/vendors"
             printf '%s\n' "${runtime}/lib/${base}" \
-                > "${bundle_root}/share/OpenCL/vendors/$(basename "${src}")"
+                > "${bundle_root}/etc/OpenCL/vendors/${icd_name}"
+            cp -f -- "${bundle_root}/etc/OpenCL/vendors/${icd_name}" \
+                "${bundle_root}/share/OpenCL/vendors/${icd_name}"
         done
     done
 
@@ -381,38 +397,12 @@ build_bundle() {
 
     printf '%s\n' "${libs[@]}" | sort -u > "${bundle_root}/libs.list"
     printf '%s\n' "${fingerprint}" > "${bundle_root}/.fingerprint"
+    printf '%s\n' "${bundle_format}" > "${bundle_root}/.format"
 
-    vulkan_icds="$(find "${bundle_root}/share/vulkan/icd.d" -maxdepth 1 -type f -name '*.json' \
-        -printf "${runtime}/share/vulkan/icd.d/%f\n" 2>/dev/null | paste -sd: - || true)"
-    egl_vendors="$(find "${bundle_root}/share/glvnd/egl_vendor.d" -maxdepth 1 -type f -name '*.json' \
-        -printf "${runtime}/share/glvnd/egl_vendor.d/%f\n" 2>/dev/null | paste -sd: - || true)"
-    egl_platforms=""
-    compgen -G "${bundle_root}/share/egl/egl_external_platform.d/*.json" >/dev/null \
-        && egl_platforms="${runtime}/share/egl/egl_external_platform.d"
-    opencl_vendors=""
-    compgen -G "${bundle_root}/share/OpenCL/vendors/*.icd" >/dev/null \
-        && opencl_vendors="${runtime}/share/OpenCL/vendors"
-    vdpau_dir=""
-    compgen -G "${bundle_root}/lib/vdpau/*.so*" >/dev/null \
-        && vdpau_dir="${runtime}/lib/vdpau"
+    vulkan_icds="$(find "${bundle_root}/share/vulkan/icd.d" -maxdepth 1 -type f -name '*.json' 2>/dev/null | wc -l)" || vulkan_icds=0
+    opencl_vendors="$(find "${bundle_root}/etc/OpenCL/vendors" -maxdepth 1 -type f -name '*.icd' 2>/dev/null | wc -l)" || opencl_vendors=0
 
-    [ -n "${vulkan_icds}" ] && printf '%s\n' "VK_DRIVER_FILES=${vulkan_icds}" \
-        > "${bundle_root}/env.vars"
-    [ -n "${vulkan_icds}" ] && printf '%s\n' "VK_ICD_FILENAMES=${vulkan_icds}" \
-        >> "${bundle_root}/env.vars"
-    [ -n "${egl_vendors}" ] && printf '%s\n' "__EGL_VENDOR_LIBRARY_FILENAMES=${egl_vendors}" \
-        >> "${bundle_root}/env.vars"
-    [ -n "${egl_platforms}" ] && printf '%s\n' "__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS=${egl_platforms}" \
-        >> "${bundle_root}/env.vars"
-    [ -n "${opencl_vendors}" ] && printf '%s\n' "OCL_ICD_VENDORS=${opencl_vendors}" \
-        >> "${bundle_root}/env.vars"
-    [ -n "${vdpau_dir}" ] && printf '%s\n' "VDPAU_DRIVER_PATH=${vdpau_dir}" \
-        >> "${bundle_root}/env.vars"
-    printf '%s\n' "LD_LIBRARY_PATH=${runtime}/lib" >> "${bundle_root}/env.vars"
-    printf '%s\n' "LIBGL_DRIVERS_PATH=${runtime}/lib/dri" >> "${bundle_root}/env.vars"
-    printf '%s\n' "LIBVA_DRIVERS_PATH=${runtime}/lib/dri" >> "${bundle_root}/env.vars"
-
-    say "Built 32-bit host graphics bundle: ${#libs[@]} libraries${vulkan_icds:+, Vulkan ICDs}${egl_vendors:+, EGL vendors}${opencl_vendors:+, OpenCL}"
+    say "Built 32-bit host graphics bundle: ${#libs[@]} libraries, ${vulkan_icds} Vulkan ICDs, ${opencl_vendors} OpenCL ICDs"
 }
 
 mount_bundle() {
@@ -440,86 +430,59 @@ mount_bundle() {
     say "Bind-mounted ${runtime} to ${bundle_root}"
 }
 
-write_environment() {
-    local lib64="" dri64="" vdpau64="" icd64="" egl64="" eglplat64="" ocl64=""
-    local lib32="${runtime}/lib" dri32="${runtime}/lib/dri" vdpau32=""
-    local icd32="" egl32="" eglplat32="" ocl32=""
-    local python
-    python="$(command -v python3)" || {
-        warn "python3 is required to update the graphics environment."
-        return 1
-    }
+cleanup_environment() {
+    local python changed=0
+    python="$(command -v python3)" || return 0
 
-    if [ -d "${runtime64}/lib" ]; then
-        lib64="${runtime64}/lib"
-        dri64="${runtime64}/lib/dri"
-        [ -d "${runtime64}/lib/vdpau" ] && vdpau64="${runtime64}/lib/vdpau"
-        icd64="$(find "${runtime64}/share/vulkan/icd.d" -maxdepth 1 -type f -name '*.json' \
-            -printf "${runtime64}/share/vulkan/icd.d/%f\n" 2>/dev/null | paste -sd: - || true)"
-        egl64="$(find "${runtime64}/share/glvnd/egl_vendor.d" -maxdepth 1 -type f -name '*.json' \
-            -printf "${runtime64}/share/glvnd/egl_vendor.d/%f\n" 2>/dev/null | paste -sd: - || true)"
-        [ -d "${runtime64}/share/egl/egl_external_platform.d" ] \
-            && eglplat64="${runtime64}/share/egl/egl_external_platform.d"
-        [ -d "${runtime64}/share/OpenCL/vendors" ] \
-            && ocl64="${runtime64}/share/OpenCL/vendors"
-    fi
-
-    [ -d "${bundle_root}/lib/vdpau" ] && vdpau32="${runtime}/lib/vdpau"
-    icd32="$(find "${bundle_root}/share/vulkan/icd.d" -maxdepth 1 -type f -name '*.json' \
-        -printf "${runtime}/share/vulkan/icd.d/%f\n" 2>/dev/null | paste -sd: - || true)"
-    egl32="$(find "${bundle_root}/share/glvnd/egl_vendor.d" -maxdepth 1 -type f -name '*.json' \
-        -printf "${runtime}/share/glvnd/egl_vendor.d/%f\n" 2>/dev/null | paste -sd: - || true)"
-    [ -d "${bundle_root}/share/egl/egl_external_platform.d" ] \
-        && eglplat32="${runtime}/share/egl/egl_external_platform.d"
-    [ -d "${bundle_root}/share/OpenCL/vendors" ] \
-        && ocl32="${runtime}/share/OpenCL/vendors"
-
-    "${python}" - "${environment_file}" "${env_dir}" "${profile_file}" \
-        "${lib64}" "${lib32}" "${dri64}" "${dri32}" "${vdpau64}" "${vdpau32}" \
-        "${icd64}" "${icd32}" "${egl64}" "${egl32}" "${eglplat64}" "${eglplat32}" \
-        "${ocl64}" "${ocl32}" <<'PY'
+    # Older LinuxToys versions wrote the Nix driver paths into the global
+    # environment. That makes host applications load Nix's driver copy (Mesa
+    # only unless the NVIDIA integration is configured), which breaks KWin on
+    # NVIDIA systems. Drop only the entries this helper owns; unrelated values
+    # in the same variable are preserved.
+    if [ -e "${environment_file}" ]; then
+        changed="$("${python}" - "${environment_file}" <<'PY'
 import os
 import sys
 import tempfile
 
-(environment, env_dir, profile,
- lib64, lib32, dri64, dri32, vdpau64, vdpau32,
- icd64, icd32, egl64, egl32, eglplat64, eglplat32,
- ocl64, ocl32) = sys.argv[1:]
+path = sys.argv[1]
+keys = {
+    "LD_LIBRARY_PATH",
+    "LIBGL_DRIVERS_PATH",
+    "LIBVA_DRIVERS_PATH",
+    "VDPAU_DRIVER_PATH",
+    "VK_DRIVER_FILES",
+    "VK_ICD_FILENAMES",
+    "__EGL_VENDOR_LIBRARY_FILENAMES",
+    "__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS",
+    "OCL_ICD_VENDORS",
+}
+prefix = "/run/opengl-driver"
 
-updates = {}
-for key, values in (
-    ("LD_LIBRARY_PATH", (lib64, lib32)),
-    ("LIBGL_DRIVERS_PATH", (dri64, dri32)),
-    ("LIBVA_DRIVERS_PATH", (dri64, dri32)),
-    ("VDPAU_DRIVER_PATH", (vdpau64, vdpau32)),
-    ("VK_DRIVER_FILES", (icd64, icd32)),
-    ("VK_ICD_FILENAMES", (icd64, icd32)),
-    ("__EGL_VENDOR_LIBRARY_FILENAMES", (egl64, egl32)),
-    ("__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS", (eglplat64, eglplat32)),
-    ("OCL_ICD_VENDORS", (ocl64, ocl32)),
-):
-    merged = []
-    for value in values:
-        for entry in value.split(":"):
-            entry = entry.strip()
-            if entry and entry not in merged:
-                merged.append(entry)
-    if merged:
-        updates[key] = ":".join(merged)
+try:
+    with open(path, encoding="utf-8") as handle:
+        lines = handle.read().splitlines()
+except OSError:
+    raise SystemExit(0)
 
-def merge(existing, additions):
-    merged = []
-    for value in (existing, additions):
-        for entry in value.split(":"):
-            entry = entry.strip()
-            if entry and entry not in merged:
-                merged.append(entry)
-    return ":".join(merged)
+changed = False
+out = []
+for line in lines:
+    stripped = line.lstrip()
+    if stripped and not stripped.startswith("#") and "=" in line:
+        key, value = line.split("=", 1)
+        if key.strip() in keys:
+            entries = [entry for entry in value.split(":") if entry]
+            kept = [entry for entry in entries if not entry.startswith(prefix)]
+            if len(kept) != len(entries):
+                changed = True
+            if kept:
+                out.append(f"{key.strip()}={':'.join(kept)}")
+            continue
+    out.append(line)
 
-def atomic_write(path, text):
+if changed:
     directory = os.path.dirname(path) or "."
-    os.makedirs(directory, exist_ok=True)
     try:
         mode = os.stat(path).st_mode & 0o777
     except OSError:
@@ -527,7 +490,7 @@ def atomic_write(path, text):
     fd, temporary = tempfile.mkstemp(prefix=".linuxtoys-", dir=directory)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
+            handle.write("\n".join(out) + "\n")
         os.chmod(temporary, mode)
         os.replace(temporary, path)
     except BaseException:
@@ -537,48 +500,24 @@ def atomic_write(path, text):
             pass
         raise
 
-try:
-    with open(environment, encoding="utf-8") as handle:
-        original = handle.read().splitlines()
-except OSError:
-    original = []
-
-ordered = []
-seen = set()
-for line in original:
-    stripped = line.lstrip()
-    if stripped and not stripped.startswith("#") and "=" in line:
-        key, value = line.split("=", 1)
-        key = key.strip()
-        if key in updates:
-            if key in seen:
-                continue
-            updates[key] = merge(value, updates[key])
-            ordered.append(f"{key}={updates[key]}")
-            seen.add(key)
-            continue
-    ordered.append(line)
-for key, value in updates.items():
-    if key not in seen:
-        ordered.append(f"{key}={value}")
-
-if not os.path.exists(environment + ".linuxtoys-nix-graphics.bak"):
-    try:
-        with open(environment, encoding="utf-8") as source, \
-             open(environment + ".linuxtoys-nix-graphics.bak", "w", encoding="utf-8") as backup:
-            backup.write(source.read())
-    except OSError:
-        pass
-atomic_write(environment, "\n".join(ordered) + "\n")
-
-dropin = os.path.join(env_dir, "90-linuxtoys-nix-graphics.conf")
-atomic_write(dropin, "# LinuxToys: Nix graphics paths (64-bit and 32-bit)\n" +
-    "".join(f"{key}={value}\n" for key, value in updates.items()))
-
-profile_text = "# LinuxToys: Nix graphics paths (64-bit and 32-bit)\n" + \
-    "".join(f"export {key}='{value}'\n" for key, value in updates.items())
-atomic_write(profile, profile_text)
+print("1" if changed else "0")
 PY
+)" || changed=0
+    fi
+
+    if [ -e "${env_dir}/90-linuxtoys-nix-graphics.conf" ] \
+        || [ -e "${profile_file}" ]; then
+        changed=1
+    fi
+    rm -f -- "${env_dir}/90-linuxtoys-nix-graphics.conf" "${profile_file}"
+    rm -f -- "${environment_file}.linuxtoys-nix-graphics.bak"
+    # Older bundles kept a now-unused env fragment next to libs.list.
+    rm -f -- "${bundle_root}/env.vars"
+
+    if [ "${changed}" = "1" ]; then
+        say "Removed the legacy global Nix graphics environment overrides."
+    fi
+    return 0
 }
 
 install_self() {
@@ -618,6 +557,7 @@ mount_ready() {
 
 setup() {
     require_root
+    cleanup_environment
     if ! supported; then
         say "No 32-bit host graphics drivers found; skipping the 32-bit bundle."
         return 0
@@ -629,7 +569,6 @@ setup() {
     fingerprint="$(host_fingerprint)"
     build_bundle "${fingerprint}"
     mount_bundle
-    write_environment
     if command -v systemctl >/dev/null 2>&1; then
         systemctl enable "${service_name}" >/dev/null 2>&1 || true
         systemctl restart "${service_name}" || true
@@ -639,24 +578,37 @@ setup() {
 
 refresh() {
     require_root
+    # Clean the legacy host-wide environment even when this host no longer has
+    # 32-bit drivers (the old setup may still have left the exports behind).
+    cleanup_environment
+    # Keep the installed copy current so the boot service also uses the new
+    # bundle format and cleanup logic after a LinuxToys upgrade.
+    install_self
+    # Repair a missing unit file as well; enabling stays a setup action.
+    [ -r "${service_path}" ] || install_service
     if ! supported; then
         return 0
     fi
-    local fingerprint current
+    local fingerprint current current_format
     if tools_ready >/dev/null 2>&1; then
         fingerprint="$(host_fingerprint)"
         current="$(cat "${bundle_root}/.fingerprint" 2>/dev/null || true)"
-        if [ ! -s "${bundle_root}/libs.list" ] || [ "${fingerprint}" != "${current}" ]; then
+        current_format="$(cat "${bundle_root}/.format" 2>/dev/null || true)"
+        if [ ! -s "${bundle_root}/libs.list" ] \
+            || [ "${fingerprint}" != "${current}" ] \
+            || [ "${current_format}" != "${bundle_format}" ]; then
             build_bundle "${fingerprint}"
             mount_bundle
         elif ! mount_ready; then
             mount_bundle
         fi
-        write_environment
     else
         if [ -s "${bundle_root}/libs.list" ]; then
+            if [ "$(cat "${bundle_root}/.format" 2>/dev/null || true)" != "${bundle_format}" ]; then
+                warn "32-bit graphics bundle format is outdated and the bundle tools are unavailable."
+                return 1
+            fi
             mount_ready || mount_bundle
-            write_environment
         else
             warn "32-bit graphics bundle tools are unavailable and no existing bundle exists."
             return 1
@@ -666,67 +618,9 @@ refresh() {
 
 status() {
     [ -s "${bundle_root}/libs.list" ] \
+        && [ "$(cat "${bundle_root}/.format" 2>/dev/null || true)" = "${bundle_format}" ] \
         && [ -r "${service_path}" ] \
         && mount_ready
-}
-
-remove_environment() {
-    local python
-    python="$(command -v python3)" || return 0
-    "${python}" - "${environment_file}" <<'PY'
-import os
-import sys
-import tempfile
-
-path = sys.argv[1]
-try:
-    with open(path, encoding="utf-8") as handle:
-        lines = handle.read().splitlines()
-except OSError:
-    raise SystemExit(0)
-
-keys = {
-    "LD_LIBRARY_PATH",
-    "LIBGL_DRIVERS_PATH",
-    "LIBVA_DRIVERS_PATH",
-    "VDPAU_DRIVER_PATH",
-    "VK_DRIVER_FILES",
-    "VK_ICD_FILENAMES",
-    "__EGL_VENDOR_LIBRARY_FILENAMES",
-    "__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS",
-    "OCL_ICD_VENDORS",
-}
-marker = "/run/opengl-driver-32"
-out = []
-for line in lines:
-    stripped = line.lstrip()
-    if stripped and not stripped.startswith("#") and "=" in line:
-        key, value = line.split("=", 1)
-        if key.strip() in keys and marker in value:
-            kept = [entry for entry in value.split(":") if entry and marker not in entry]
-            if kept:
-                out.append(f"{key.strip()}={':'.join(kept)}")
-            continue
-    out.append(line)
-
-directory = os.path.dirname(path) or "."
-try:
-    mode = os.stat(path).st_mode & 0o777
-except OSError:
-    mode = 0o644
-fd, temporary = tempfile.mkstemp(prefix=".linuxtoys-", dir=directory)
-try:
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write("\n".join(out) + "\n")
-    os.chmod(temporary, mode)
-    os.replace(temporary, path)
-except BaseException:
-    try:
-        os.unlink(temporary)
-    except OSError:
-        pass
-    raise
-PY
 }
 
 remove() {
@@ -739,8 +633,7 @@ remove() {
     fi
     rm -rf "${runtime}" "${bundle_root}"
     rm -f "${service_path}" "${script_path}"
-    rm -f "${env_dir}/90-linuxtoys-nix-graphics.conf" "${profile_file}"
-    remove_environment
+    cleanup_environment
     if command -v systemctl >/dev/null 2>&1; then
         systemctl daemon-reload || true
     fi
@@ -763,15 +656,15 @@ case "${1:-setup}" in
         require_root
         mount_bundle
         ;;
-    env)
+    cleanup-env)
         require_root
-        write_environment
+        cleanup_environment
         ;;
     setup) setup ;;
     refresh) refresh ;;
     remove) remove ;;
     *)
-        warn "usage: $0 {supported|status|build|mount|env|setup|refresh|remove}"
+        warn "usage: $0 {supported|status|build|mount|cleanup-env|setup|refresh|remove}"
         exit 2
         ;;
 esac
