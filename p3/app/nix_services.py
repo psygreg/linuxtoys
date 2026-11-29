@@ -1096,6 +1096,24 @@ def read_state(path):
     return {}
 
 
+def merge_states(existing, incoming):
+    """Merge exported service selections into the target selection.
+
+    Target-only services stay enabled; a service present in both receives the
+    exported option values, because the manifest is the explicit intent of the
+    import. Imported values that the current service revision no longer
+    supports are kept in the state so a later revision can still render them.
+    """
+    merged = {
+        name: {"options": dict(entry.get("options") or {})}
+        for name, entry in _clean_state(existing).items()
+    }
+    for name, entry in _clean_state(incoming).items():
+        target = merged.setdefault(name, {"options": {}})
+        target["options"].update(entry.get("options") or {})
+    return _clean_state(merged)
+
+
 def _clean_option_value(kind, value, choices=None):
     """Return ``(ok, value)`` for a stored or queued option value."""
     if kind == "bool":

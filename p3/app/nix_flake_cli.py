@@ -36,6 +36,10 @@ Commands (stdout is machine-readable; diagnostics go to stderr):
 
 ``render <scope>``
     Print the generated module for one scope (diagnostics for tooling).
+
+``import-bundle <scope> <bundle-dir> <output>``
+    Re-inspect and import the portable flake records from an exported manifest
+    bundle, then write the resulting module to ``output``.
 """
 
 from __future__ import annotations
@@ -156,6 +160,25 @@ def command_render(arguments):
     return 0
 
 
+def command_import_bundle(arguments):
+    if len(arguments) != 3:
+        print(
+            "import-bundle requires <scope> <bundle-dir> <output>.",
+            file=sys.stderr,
+        )
+        return 2
+    scope, bundle, output = arguments
+    try:
+        module, warnings = nix_flakes.import_bundle(scope, bundle)
+        Path(output).write_text(module, encoding="utf-8")
+    except (OSError, ValueError) as error:
+        print(f"Nix flakes: {error}", file=sys.stderr)
+        return 1
+    for warning in warnings:
+        print(f"Nix flakes: {warning}", file=sys.stderr)
+    return 0
+
+
 def main(argv):
     if len(argv) < 2:
         print(__doc__.strip(), file=sys.stderr)
@@ -177,6 +200,8 @@ def main(argv):
             return command_install_default(arguments)
         if command == "render":
             return command_render(arguments)
+        if command == "import-bundle":
+            return command_import_bundle(arguments)
         print(f"Unknown command: {command}", file=sys.stderr)
         return 2
     except nix_flakes.FlakeError as error:

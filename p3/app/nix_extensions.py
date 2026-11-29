@@ -473,6 +473,38 @@ def read_state(path):
     return {}
 
 
+def merge_states(existing, incoming):
+    """Merge exported extension selections into the target selection.
+
+    The manifest's host wrapper metadata is authoritative for a host it
+    carries, while plugins already selected on the target are kept. This makes
+    a bundle additive: importing it never drops a target-only plugin.
+    """
+    merged = {
+        host: {
+            key: value
+            for key, value in entry.items()
+            if key != "plugins"
+        }
+        | {"plugins": list(entry.get("plugins") or ())}
+        for host, entry in _clean_state(existing).items()
+    }
+    for host, entry in _clean_state(incoming).items():
+        target = merged.get(host)
+        if target is None:
+            merged[host] = entry
+            continue
+        plugins = sorted(
+            set(target.get("plugins") or ())
+            | set(entry.get("plugins") or ())
+        )
+        merged[host] = {
+            **entry,
+            "plugins": plugins,
+        }
+    return _clean_state(merged)
+
+
 def _clean_state(payload):
     if not isinstance(payload, dict):
         return {}

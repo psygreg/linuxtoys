@@ -675,6 +675,133 @@ def imports(scope=None):
     )
 
 
+def import_name(scope):
+    return (
+        "linuxtoys-system-flakes.nix"
+        if scope == "system"
+        else "linuxtoys-flakes.nix"
+    )
+
+
+def module_path(scope):
+    """Path of the generated flake module for one scope."""
+    return Path(nix_catalog.module_path(scope)).parent / import_name(scope)
+
+
+def empty_module():
+    return (
+        "{ pkgs, ... }:\n"
+        "\n"
+        "# LinuxToys replaces this file when Nix flakes are imported.\n"
+        "{\n"
+        "}\n"
+    )
+
+
+def portable_records(scope=None):
+    """Return flake imports without machine-local wrapper paths.
+
+    The wrapper URL in the durable state points at ``~/.local/share/linuxtoys``
+    on the exporting host. A manifest bundle must instead carry the original
+    reference and the selected output keys so the importing host can inspect
+    and pin the flake again.
+    """
+    result = []
+    for record in imports(scope):
+        reference = (
+            str(record.get("reference") or "").strip()
+            or str(record.get("original_url") or "").strip()
+            or str(record.get("url") or "").strip()
+        )
+        if not reference:
+            continue
+        options = [
+            str(option.get("key") or "").strip()
+            for option in record.get("options") or ()
+            if str(option.get("key") or "").strip()
+        ]
+        if not options:
+            continue
+        result.append(
+            {
+                "reference": reference,
+                "original_url": str(record.get("original_url") or ""),
+                "description": str(record.get("description") or ""),
+                "scope": str(record.get("scope") or scope or ""),
+                "options": options,
+            }
+        )
+    return result
+
+
+def import_bundle(scope, bundle_dir):
+    """Import portable flake records from an exported manifest bundle.
+
+    Returns ``(module_text, warnings)``. Flakes are re-inspected on the target
+    host so local wrapper paths from the exporting machine are never reused.
+    A missing or unreachable flake is reported and skipped; the rest of the
+    bundle still applies.
+    """
+    if scope not in ("home-manager", "system"):
+        raise FlakeError("Invalid flake install scope")
+    warnings = []
+    bundle = Path(bundle_dir).expanduser()
+    metadata = {}
+    try:
+        payload = json.loads(
+            (bundle / "meta.json").read_text(encoding="utf-8")
+        )
+        if isinstance(payload, dict):
+            metadata = payload
+    except (OSError, ValueError, TypeError, UnicodeError):
+        metadata = {}
+    raw = metadata.get("flakes")
+    records = raw.get(scope) if isinstance(raw, dict) else None
+    for record in records if isinstance(records, list) else ():
+        if not isinstance(record, dict):
+            continue
+        reference = str(
+            record.get("reference")
+            or record.get("original_url")
+            or ""
+        ).strip()
+        selected = [
+            str(key).strip()
+            for key in record.get("options") or ()
+            if str(key or "").strip()
+        ]
+        if not reference or not selected:
+            continue
+        try:
+            info = inspect(reference)
+            # Keep target-only outputs for the same flake; the bundle is
+            # additive like the extension/service merges.
+            selected_set = set(selected)
+            for existing in imports(scope):
+                candidates = {
+                    str(existing.get("reference") or ""),
+                    str(existing.get("original_url") or ""),
+                    str(existing.get("url") or ""),
+                }
+                if reference not in candidates:
+                    continue
+                selected_set.update(
+                    str(option.get("key") or "").strip()
+                    for option in existing.get("options") or ()
+                    if str(option.get("key") or "").strip()
+                )
+            add_import(info, scope, sorted(selected_set))
+        except FlakeError as error:
+            warnings.append(
+                f"Could not import flake '{reference}' on this host: {error}"
+            )
+        except Exception as error:  # Never abort the whole manifest import.
+            warnings.append(
+                f"Could not import flake '{reference}' on this host: {error}"
+            )
+    return render_module(scope), warnings
+
+
 def add_import(info, scope, selected_keys):
     """Store selected flake outputs and return the record."""
     if scope not in ("home-manager", "system"):
@@ -907,9 +1034,31 @@ def _append_sequence(lines, name, expressions, sequences):
 
 def render_module(scope):
     """Render the Nix module that merges the imported flakes for one scope."""
+    return _render_module(scope, imports(scope))
+
+
+def render_export_module(scope):
+    """Render the bundle module with portable flake references.
+
+    The generated live module pins the local wrapper path so evaluation works
+    under pure mode. A bundle leaves that machine, so its file uses the
+    original reference instead; ``meta.json`` still carries the portable
+    records used by the importer to re-pin the flake on the target host.
+    """
+    records = []
+    for record in imports(scope):
+        reference = (
+            str(record.get("original_url") or "").strip()
+            or str(record.get("reference") or "").strip()
+            or str(record.get("url") or "").strip()
+        )
+        records.append({**record, "url": reference})
+    return _render_module(scope, records)
+
+
+def _render_module(scope, records):
     if scope not in ("home-manager", "system"):
         raise FlakeError("Invalid flake install scope")
-    records = imports(scope)
     variables = []
     module_imports = []
     module_sequences = []
@@ -917,6 +1066,8 @@ def render_module(scope):
     overlays = []
     overlay_sequences = []
     for index, record in enumerate(records):
+        if not str(record.get("url") or "").strip():
+            continue
         variable = f"flake_{index}"
         variables.append((variable, record["url"]))
         for option in record.get("options") or ():

@@ -3386,7 +3386,10 @@ nix_remove_packages() {
 }
 
 nix_import_manifest() {
-    local json="$1" scope attr json_key failed=0
+    local json="$1" scope attr json_key failed=0 bundle=""
+    local ext_source service_source ext_module service_module flake_module
+    local ext_output service_output flake_output
+    local ext_count=0 service_count=0 flake_count=0 flake_applied=0
     local -a current incoming merged
     [ -s "$json" ] || {
         printf 'The Nix manifest package file is empty or missing.\n' >&2
@@ -3396,6 +3399,7 @@ nix_import_manifest() {
         printf 'jq is required to import Nix manifest packages.\n' >&2
         return 1
     }
+    bundle=$(jq -r '.bundle // empty' "$json" 2>/dev/null) || bundle=""
     nix_subsystem_ensure || {
         printf 'The Nix subsystem could not be prepared.\n' >&2
         return 1
@@ -3413,7 +3417,38 @@ nix_import_manifest() {
             fi
             incoming+=("$attr")
         done < <(jq -r --arg scope "$json_key" '.[$scope][]? // empty' "$json")
-        ((${#incoming[@]})) || continue
+
+        ext_source=""
+        service_source=""
+        ext_count=0
+        service_count=0
+        flake_count=0
+        if [ -n "$bundle" ]; then
+            ext_source="$bundle/$(_nix_extensions_import_name "$scope")"
+            service_source="$bundle/$(_nix_services_import_name "$scope")"
+            if [ -f "$ext_source" ]; then
+                ext_count=$(_nix_extensions_cli hosts "$ext_source" \
+                    2>/dev/null | grep -c . || true)
+            fi
+            if [ -f "$service_source" ]; then
+                service_count=$(_nix_services_cli services "$service_source" \
+                    2>/dev/null | grep -c . || true)
+            fi
+            if [ -f "$bundle/meta.json" ]; then
+                flake_count=$(jq -r --arg scope "$scope" \
+                    '(.flakes[$scope] // []) | length' "$bundle/meta.json" \
+                    2>/dev/null) || flake_count=0
+            fi
+        fi
+
+        if ((${#incoming[@]} == 0)) && [ "$ext_count" -eq 0 ] \
+            && [ "$service_count" -eq 0 ] && [ "$flake_count" -eq 0 ]; then
+            continue
+        fi
+        if [ "$scope" = "system" ] && ! nix_is_nixos; then
+            printf 'Warning: system-level Nix packages/features from this manifest require NixOS; skipped.\n' >&2
+            continue
+        fi
         if [ "$scope" = "system" ] && ! _nix_system_paths_resolved; then
             _nix_paths_error system
             failed=1
@@ -3428,6 +3463,79 @@ nix_import_manifest() {
         merged=("${current[@]}" "${incoming[@]}")
         mapfile -t merged < <(printf '%s\n' "${merged[@]}" | sed '/^$/d' | sort -u)
         _nix_git_begin "import Nix manifest ($scope)"
+
+        if [ "$ext_count" -gt 0 ]; then
+            ext_module=$(_nix_extensions_module_path "$scope")
+            ext_output=$(mktemp "${TMPDIR:-/tmp}/linuxtoys-nix-extensions.XXXXXX") || {
+                _nix_git_rollback
+                failed=1
+                continue
+            }
+            if ! _nix_extensions_cli merge "$scope" "$ext_source" \
+                "$ext_module" "$ext_output"; then
+                printf 'Could not merge the manifest Nix extensions for %s.\n' "$scope" >&2
+                rm -f -- "$ext_output"
+                _nix_git_rollback
+                failed=1
+                continue
+            fi
+            if ! _nix_publish_file "$ext_output" "$ext_module"; then
+                printf 'Could not write the Nix extensions module for %s.\n' "$scope" >&2
+                rm -f -- "$ext_output"
+                _nix_git_rollback
+                failed=1
+                continue
+            fi
+        fi
+
+        if [ "$service_count" -gt 0 ]; then
+            service_module=$(_nix_services_module_path "$scope")
+            service_output=$(mktemp "${TMPDIR:-/tmp}/linuxtoys-nix-services.XXXXXX") || {
+                _nix_git_rollback
+                failed=1
+                continue
+            }
+            if ! _nix_services_cli merge "$scope" "$service_source" \
+                "$service_module" "$service_output"; then
+                printf 'Could not merge the manifest Nix services for %s.\n' "$scope" >&2
+                rm -f -- "$service_output"
+                _nix_git_rollback
+                failed=1
+                continue
+            fi
+            if ! _nix_publish_file "$service_output" "$service_module"; then
+                printf 'Could not write the Nix services module for %s.\n' "$scope" >&2
+                rm -f -- "$service_output"
+                _nix_git_rollback
+                failed=1
+                continue
+            fi
+        fi
+
+        if [ "${flake_count:-0}" -gt 0 ]; then
+            flake_module=$(_nix_flakes_module_path "$scope")
+            flake_output=$(mktemp "${TMPDIR:-/tmp}/linuxtoys-nix-flakes.XXXXXX") || {
+                _nix_git_rollback
+                failed=1
+                continue
+            }
+            if ! _nix_flake_cli import-bundle "$scope" "$bundle" "$flake_output"; then
+                printf 'Could not merge the manifest Nix flakes for %s.\n' "$scope" >&2
+                rm -f -- "$flake_output"
+                _nix_git_rollback
+                failed=1
+                continue
+            fi
+            if ! _nix_publish_file "$flake_output" "$flake_module"; then
+                printf 'Could not write the Nix flakes module for %s.\n' "$scope" >&2
+                rm -f -- "$flake_output"
+                _nix_git_rollback
+                failed=1
+                continue
+            fi
+            flake_applied=1
+        fi
+
         if ! _nix_write_module "$scope" "${merged[@]}"; then
             printf 'Could not write the LinuxToys Nix module for %s.\n' "$scope" >&2
             _nix_git_rollback
@@ -3451,7 +3559,11 @@ nix_import_manifest() {
 
     ((failed == 0)) || return 1
     _nix_sync_registry || printf 'Warning: could not update the Nix Action Registry entries.\n' >&2
-    printf 'Nix manifest packages applied.\n'
+    if [ "$flake_applied" -eq 1 ]; then
+        _nix_sync_flake_registry \
+            || printf 'Warning: could not update the Nix flake Action Registry entries.\n' >&2
+    fi
+    printf 'Nix manifest applied.\n'
     return 0
 }
 

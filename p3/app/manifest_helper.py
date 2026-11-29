@@ -623,6 +623,15 @@ def registered_nix_state(registry_data=None):
     system = set()
     names = {}
     try:
+        from . import nix_extensions
+
+        extension_names = {
+            scope: nix_extensions.installed_hosts(scope)
+            for scope in ("home-manager", "system")
+        }
+    except Exception:
+        extension_names = {"home-manager": set(), "system": set()}
+    try:
         from . import nix_services
 
         service_names = {
@@ -630,16 +639,29 @@ def registered_nix_state(registry_data=None):
             for scope in ("home-manager", "system")
         }
     except Exception:
-        service_names = {}
+        service_names = {"home-manager": set(), "system": set()}
+    try:
+        from . import nix_flakes
+
+        flake_records = {
+            scope: nix_flakes.imports(scope)
+            for scope in ("home-manager", "system")
+        }
+    except Exception:
+        flake_records = {"home-manager": [], "system": []}
+
     for item in nix_registry.installed_packages(registry_data):
         attr = str(item.get("nix_name") or "").strip()
         if not attr:
             continue
         scopes = item.get("nix_scopes") or [item.get("nix_scope") or "home-manager"]
         for scope in scopes:
-            # Nix services are configuration modules, not replayable package
-            # attributes; the manifest's Nix bundle cannot express them yet.
+            # Nix services are configuration modules; extension hosts are
+            # represented by the generated extension module. Neither is a
+            # plain package attribute in the exported package list.
             if attr in service_names.get(scope, set()):
+                continue
+            if attr in extension_names.get(scope, set()):
                 continue
             (system if scope == "system" else home).add(attr)
         names[attr] = str(item.get("name") or attr)
@@ -653,16 +675,41 @@ def registered_nix_state(registry_data=None):
     # The modules are authoritative when they exist: a stale registry entry
     # must not reinstall a package the user removed from their configuration.
     if module_home or module_system:
-        home = module_home
-        system = module_system
+        home = (
+            module_home
+            - extension_names.get("home-manager", set())
+            - service_names.get("home-manager", set())
+        )
+        system = (
+            module_system
+            - extension_names.get("system", set())
+            - service_names.get("system", set())
+        )
 
     for attr in sorted(home | system):
         names.setdefault(attr, attr)
+    count = len(home | system)
+    count += sum(len(items) for items in extension_names.values())
+    count += sum(len(items) for items in service_names.values())
+    count += sum(len(items) for items in flake_records.values())
     return {
         "home": sorted(home),
         "system": sorted(system),
         "names": names,
-        "required": bool(home or system),
+        "required": bool(count),
+        "count": count,
+        "extension_hosts": {
+            scope: sorted(items)
+            for scope, items in extension_names.items()
+        },
+        "services": {
+            scope: sorted(items)
+            for scope, items in service_names.items()
+        },
+        "flakes": {
+            scope: len(items)
+            for scope, items in flake_records.items()
+        },
     }
 
 
@@ -696,8 +743,8 @@ def build_registered_manifest_entries(registry_data=None, translations=None, inc
             continue
         if nix_registry.is_flake_registry_entry(name, registry_data.get(raw_name, [])):
             # Imported flakes are configuration modules, not replayable
-            # catalog scripts. Their own state is not part of the exported
-            # Nix package bundle yet; never emit a bogus manifest entry.
+            # catalog scripts. They still require the Nix bundle export.
+            has_nix_packages = True
             continue
         if _is_removal_registry_entry(name, translations):
             continue
@@ -845,10 +892,12 @@ def export_registered_manifest(output_path=None, registry_data=None, translation
 
     nix_count = 0
     if requirements.get("nix"):
-        nix_count = len(
-            set(nix_state.get("home") or ())
-            | set(nix_state.get("system") or ())
-        )
+        nix_count = int(nix_state.get("count") or 0)
+        if not nix_count:
+            nix_count = len(
+                set(nix_state.get("home") or ())
+                | set(nix_state.get("system") or ())
+            )
     return destination, len(entries) + nix_count
 
 
@@ -1012,6 +1061,7 @@ def prepare_nix_manifest_import(manifest_path, native_packages=(), translations=
             manifest_path,
             home,
             system,
+            bundle=bundle,
         )
     except (OSError, ValueError) as error:
         errors.append(f"Could not prepare the Nix import: {error}")

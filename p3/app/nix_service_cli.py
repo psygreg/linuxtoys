@@ -23,6 +23,10 @@ Commands (stdout is machine-readable; diagnostics go to stderr):
 
 ``remove <scope> <module> <output> <service>...``
     Drop entire service entries (used by ``nix_remove_packages``).
+
+``merge <scope> <source-module> <target-module> <output>``
+    Merge service selections exported in a manifest bundle into the target
+    module, keeping target-only services.
 """
 
 from __future__ import annotations
@@ -104,6 +108,31 @@ def command_remove(arguments):
     return 0
 
 
+def command_merge(arguments):
+    if len(arguments) != 4:
+        print(
+            "merge requires <scope> <source-module> <target-module> <output>.",
+            file=sys.stderr,
+        )
+        return 2
+    scope, source, target, output = arguments
+    if scope not in ("home-manager", "system"):
+        print("Invalid Nix service scope.", file=sys.stderr)
+        return 2
+    try:
+        state = nix_services.merge_states(
+            nix_services.read_state(target),
+            nix_services.read_state(source),
+        )
+        Path(output).write_text(
+            nix_services.render_module(scope, state), encoding="utf-8"
+        )
+    except (OSError, ValueError) as error:
+        print(f"Nix services: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv):
     if len(argv) < 2:
         print(__doc__.strip(), file=sys.stderr)
@@ -121,6 +150,8 @@ def main(argv):
             return command_empty(arguments)
         if command == "remove":
             return command_remove(arguments)
+        if command == "merge":
+            return command_merge(arguments)
         print(f"Unknown command: {command}", file=sys.stderr)
         return 2
     except Exception as error:  # Never leave the shell without a reason.
