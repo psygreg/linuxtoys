@@ -1281,8 +1281,66 @@ _nix_ensure_gpu64_setup() {
     sudo_ "$bin"
 }
 
+_nix_pending_dependency_file() {
+    printf '%s\n' "$(_nix_state_dir)/pending-dependencies"
+}
+
+# Remember the tools a pending rpm-ostree deployment will provide. The next
+# setup run (or the login refresh service) clears the marker once the reboot
+# has applied the deployment and the commands are available.
+_nix_mark_pending_dependencies() {
+    local directory file
+    (($#)) || return 1
+    directory=$(_nix_state_dir)
+    mkdir -p -- "$directory" 2>/dev/null || return 1
+    file=$(_nix_pending_dependency_file)
+    printf '%s\n' "$@" >"$file"
+}
+
+_nix_clear_pending_dependencies() {
+    rm -f -- "$(_nix_pending_dependency_file)"
+}
+
+# True when rpm-ostree reports a staged deployment waiting for the next boot.
+_nix_ostree_pending_deployment() {
+    local status
+    is_ostree || return 1
+    command -v rpm-ostree >/dev/null 2>&1 || return 1
+    command -v python3 >/dev/null 2>&1 || return 1
+    status=$(timeout 25 rpm-ostree status --json 2>/dev/null) || return 1
+    printf '%s' "$status" | python3 -c '
+import json
+import sys
+
+try:
+    deployments = json.load(sys.stdin).get("deployments") or []
+except Exception:
+    sys.exit(1)
+sys.exit(0 if deployments and not deployments[0].get("booted") else 1)
+'
+}
+
+_nix_resume_pending_dependencies() {
+    local file tool
+    file=$(_nix_pending_dependency_file)
+    [ -s "$file" ] || return 0
+    while IFS= read -r tool; do
+        [ -n "$tool" ] || continue
+        if ! command -v "$tool" >/dev/null 2>&1; then
+            printf 'Nix setup is waiting for a pending rpm-ostree deployment.\n' >&2
+            printf 'Reboot to apply the dependency deployment; Nix setup will resume afterwards.\n' >&2
+            return 100
+        fi
+    done <"$file"
+    rm -f -- "$file"
+    printf 'Nix setup dependencies are now available; resuming setup.\n'
+    return 0
+}
+
 _nix_ensure_gpu32_tools() {
     local -a packages=() tools=()
+    local rc=0
+    _nix_resume_pending_dependencies || return $?
     if ! command -v patchelf >/dev/null 2>&1; then
         packages+=(patchelf)
         tools+=(patchelf)
@@ -1295,10 +1353,44 @@ _nix_ensure_gpu32_tools() {
         packages+=(jq)
         tools+=(jq)
     fi
-    ((${#packages[@]})) || return 0
+    ((${#packages[@]})) || {
+        _nix_clear_pending_dependencies
+        return 0
+    }
     if declare -F pkg_install >/dev/null 2>&1; then
-        pkg_install "${packages[@]}"
-        return $?
+        # rpm-ostree applies newly installed packages only after a reboot.
+        # Capture its exit 100 instead of letting it terminate the whole setup
+        # run, then park the missing tools for the post-reboot resume.
+        ( pkg_install --ostreecheck "${packages[@]}" ) || rc=$?
+        if [ "$rc" -eq 0 ]; then
+            if command -v patchelf >/dev/null 2>&1 \
+                && command -v readelf >/dev/null 2>&1 \
+                && command -v jq >/dev/null 2>&1; then
+                _nix_clear_pending_dependencies
+                return 0
+            fi
+            if is_ostree; then
+                _nix_mark_pending_dependencies "${tools[@]}" || true
+                return 100
+            fi
+            return 1
+        fi
+        if [ "$rc" -eq 100 ]; then
+            if command -v patchelf >/dev/null 2>&1 \
+                && command -v readelf >/dev/null 2>&1 \
+                && command -v jq >/dev/null 2>&1; then
+                _nix_clear_pending_dependencies
+                return 0
+            fi
+            if is_ostree && _nix_ostree_pending_deployment; then
+                _nix_mark_pending_dependencies "${tools[@]}" || true
+            else
+                # Cancellation or a failed transaction never parked a
+                # deployment, so do not leave a false reboot marker behind.
+                _nix_clear_pending_dependencies
+            fi
+        fi
+        return "$rc"
     fi
     printf 'Missing 32-bit GPU bundle tools: %s\n' "${tools[*]}" >&2
     printf 'Install patchelf, binutils and jq, then retry.\n' >&2
@@ -1314,7 +1406,7 @@ _nix_ensure_gpu32_setup() {
     fi
     script=$(_nix_gpu32_script)
     [ -r "$script" ] || return 1
-    _nix_ensure_gpu32_tools || return 1
+    _nix_ensure_gpu32_tools || return $?
     # The helper runs elevated, but the installed tree may live below a
     # user-private directory (for example an external disk under /run/media
     # with mode 0700). Root cannot traverse that path, so stage a readable copy
@@ -1345,14 +1437,30 @@ _nix_ensure_gpu_setup() {
         return 0
     fi
 
-    local rc=0
+    local rc=0 status=0
     _nix_cleanup_gpu_env || {
         printf 'Could not remove the legacy global Nix graphics environment overrides.\n' >&2
         rc=1
     }
-    _nix_ensure_gpu64_setup || rc=1
-    _nix_ensure_gpu32_setup setup || rc=1
-    if [ "$rc" -eq 0 ]; then
+    _nix_ensure_gpu64_setup || {
+        status=$?
+        if [ "$status" -eq 100 ] && [ "$rc" -eq 0 ]; then
+            rc=100
+        elif [ "$status" -ne 0 ]; then
+            rc=1
+        fi
+    }
+    _nix_ensure_gpu32_setup setup || {
+        status=$?
+        if [ "$status" -eq 100 ] && [ "$rc" -eq 0 ]; then
+            rc=100
+        elif [ "$status" -ne 0 ]; then
+            rc=1
+        fi
+    }
+    # A pending dependency deployment still gets the login service: it is
+    # what finishes the 32-bit bundle automatically after the reboot.
+    if [ "$rc" -eq 0 ] || [ "$rc" -eq 100 ]; then
         _nix_install_gpu_boot_service || true
     fi
     return "$rc"
@@ -2229,11 +2337,12 @@ _nix_install_home_manager() {
 }
 
 nix_setup() {
-    local rc=0 answer hm_backend=0 system_backend=0
+    local rc=0 answer hm_backend=0 system_backend=0 status=0
     if ! nix_available; then
         printf 'Nix is not installed.\n' >&2
         return 1
     fi
+    _nix_resume_pending_dependencies || return $?
 
     # Remove the legacy host-wide driver exports even if the rest of setup
     # cannot complete; they are what breaks host applications such as KWin.
@@ -2302,8 +2411,13 @@ nix_setup() {
             if _nix_ensure_hm_config; then
                 hm_backend=1
                 _nix_ensure_gpu_setup || {
-                    printf 'Could not set up GPU acceleration for Nix packages.\n' >&2
-                    rc=1
+                    status=$?
+                    if [ "$status" -eq 100 ] && [ "$rc" -eq 0 ]; then
+                        rc=100
+                    elif [ "$status" -ne 0 ]; then
+                        printf 'Could not set up GPU acceleration for Nix packages.\n' >&2
+                        rc=1
+                    fi
                 }
             else
                 printf 'Could not integrate the LinuxToys module into the Home Manager configuration.\n' >&2
@@ -2813,8 +2927,9 @@ nix_remove_flakes() {
 }
 
 nix_subsystem_ensure() {
-    local hm_backend=0 system_backend=0
+    local hm_backend=0 system_backend=0 status=0
     nix_available || return 1
+    _nix_resume_pending_dependencies || return $?
     if [ "${LINUXTOYS_NIX_DRY_RUN:-0}" != "1" ] \
         && nix_gpu_supported && _nix_gpu_env_polluted; then
         _nix_cleanup_gpu_env \
@@ -2852,8 +2967,13 @@ nix_subsystem_ensure() {
         return 1
     fi
     if [ "$hm_backend" -eq 1 ]; then
-        _nix_ensure_gpu_setup \
-            || printf 'Warning: could not set up GPU acceleration for Nix packages.\n' >&2
+        _nix_ensure_gpu_setup || {
+            status=$?
+            if [ "$status" -eq 100 ]; then
+                return 100
+            fi
+            printf 'Warning: could not set up GPU acceleration for Nix packages.\n' >&2
+        }
     fi
     return 0
 }

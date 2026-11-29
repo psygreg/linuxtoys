@@ -914,15 +914,48 @@ def _apply_detail(entry, payload, language):
         ]
 
 
+def _mark_nix_service(info):
+    """Mark a selected Nix service source and swap in its badge artwork.
+
+    Nix services are configured through ``services.<name>`` rather than a
+    plain package, so their cards must not look like ordinary Nix packages.
+    The marker also lets the source pickers label the option as a service.
+    """
+    if not isinstance(info, dict):
+        return info
+    source = str(
+        info.get("appstream_source") or info.get("source") or ""
+    ).strip()
+    if source != "nix":
+        return info
+    try:
+        from . import nix_services
+
+        service_scope = nix_services.service_scope_for_entry(info)
+    except Exception:
+        service_scope = ""
+    if not service_scope:
+        return info
+    result = dict(info)
+    result["nix_service"] = True
+    result["nix_service_scope"] = service_scope
+    result["appstream_badge"] = "nix.png"
+    return result
+
+
 def _enrich_entry(info, *, include_detail, language=None):
     if not isinstance(info, dict):
         return info
 
-    source_is_nix = str(info.get("appstream_source") or "").strip() == "nix"
+    source_is_nix = str(
+        info.get("appstream_source") or info.get("source") or ""
+    ).strip() == "nix"
     options = info.get("source_options")
     has_nix_options = isinstance(options, list) and any(
         isinstance(option, dict)
-        and str(option.get("appstream_source") or "").strip() == "nix"
+        and str(
+            option.get("appstream_source") or option.get("source") or ""
+        ).strip() == "nix"
         for option in options
     )
     if not source_is_nix and not has_nix_options:
@@ -942,7 +975,7 @@ def _enrich_entry(info, *, include_detail, language=None):
         if not record and not detail and not has_nix_options:
             result = dict(info)
             _set_nix_registry_identity(result)
-            return result
+            return _mark_nix_service(result)
         result = dict(info)
         _set_nix_registry_identity(result)
         attr = nix_attr(result)
@@ -957,7 +990,11 @@ def _enrich_entry(info, *, include_detail, language=None):
         for option in options:
             if (
                 isinstance(option, dict)
-                and str(option.get("appstream_source") or "").strip() == "nix"
+                and str(
+                    option.get("appstream_source")
+                    or option.get("source")
+                    or ""
+                ).strip() == "nix"
             ):
                 option = _enrich_entry(
                     option,
@@ -969,7 +1006,7 @@ def _enrich_entry(info, *, include_detail, language=None):
                     _set_nix_registry_identity(option)
             enriched_options.append(option)
         result["source_options"] = enriched_options
-    return result
+    return _mark_nix_service(result)
 
 
 def enrich_index(info):

@@ -1672,6 +1672,17 @@ class AppPageView(Gtk.Box):
             return "Homebrew"
         if source == "nix":
             scope = str(entry.get("nix_scope", "") or "").strip()
+            service_scope = nix_services.service_scope_for_entry(entry)
+            if service_scope:
+                if service_scope == "system":
+                    return self.translations.get(
+                        "app_page_source_nix_service_system",
+                        "Nix service (system)",
+                    )
+                return self.translations.get(
+                    "app_page_source_nix_service_home_manager",
+                    "Nix service (home-manager)",
+                )
             if scope == "system":
                 return self.translations.get(
                     "app_page_source_nix_system", "Nix (system)"

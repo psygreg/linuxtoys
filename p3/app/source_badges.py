@@ -44,6 +44,7 @@ _BADGE_TOOLTIPS = {
     "aur": ("badge_tooltip_aur", "Arch User Repository"),
     "brew": (None, "Homebrew"),
     "nix": ("badge_tooltip_nix", "Nixpkgs"),
+    "nix-service": ("badge_tooltip_nix_service", "Nix service"),
     "snapbadge": (None, "Snap Store"),
 }
 
@@ -66,6 +67,10 @@ def badge_tooltip_identifier(badge_path: str) -> str:
     parent = path.parent.name
     if parent == "distros":
         return f"distros/{path.stem}"
+    # The service badge shares its stem with the package badge; its artwork
+    # suffix is what distinguishes the two descriptions.
+    if path.stem == "nix" and path.suffix.lower() == ".png":
+        return "nix-service"
     return path.stem
 
 

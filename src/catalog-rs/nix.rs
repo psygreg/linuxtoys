@@ -719,6 +719,33 @@ impl NixCatalog {
             .transpose()
     }
 
+    /// Materialize only the requested attributes, in snapshot order.
+    ///
+    /// The service-only catalog search knows its attributes from the Python
+    /// service cache; this keeps the call from decoding every package row just
+    /// to filter a few hundred service entries.
+    fn entries_by_attrs(
+        &self,
+        py: Python<'_>,
+        attrs: Vec<String>,
+    ) -> PyResult<Vec<Py<PyAny>>> {
+        let wanted: std::collections::HashSet<String> = attrs
+            .into_iter()
+            .map(|value| value.trim().to_lowercase())
+            .filter(|value| !value.is_empty())
+            .collect();
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::with_capacity(wanted.len());
+        for package in &self.packages {
+            if wanted.contains(&package.attr.to_lowercase()) {
+                out.push(json_to_py(py, &self.entry(package))?);
+            }
+        }
+        Ok(out)
+    }
+
     fn search(&self, py: Python<'_>, query: &str) -> PyResult<Vec<(Py<PyAny>, i64)>> {
         let query = query.trim().to_lowercase();
         if query.is_empty() {

@@ -617,6 +617,14 @@ def service_for_name(name, scope=None):
     return None
 
 
+def available_service_attrs():
+    """Attributes managed as services at a level available on this host."""
+    names = set()
+    for scope in scopes():
+        names.update(cached_scope_services(scope))
+    return names
+
+
 def unavailable_service_attrs():
     """Service packages requiring a level this host cannot provide.
 
@@ -652,6 +660,24 @@ def service_for(info):
     if not name:
         return None
     return service_for_name(name, info.get("nix_scope"))
+
+
+def service_scope_for_entry(info):
+    """Resolve the scope of the service a selected Nix entry enables.
+
+    The entry's selected source scope is not authoritative: a catalog
+    attribute can exist as a package at one level and as a service at the
+    other, and the queue always follows the service capability.
+    """
+    if not isinstance(info, dict):
+        return ""
+    marked = str(info.get("nix_service_scope") or "").strip()
+    if marked:
+        return marked
+    service = service_for(info)
+    if service is None:
+        return ""
+    return str(service.get("scope") or info.get("nix_scope") or "").strip()
 
 
 def is_service_attr(attr):
