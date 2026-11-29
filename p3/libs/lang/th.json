@@ -619,6 +619,8 @@
   "homebrew_category_desc": "เรียกดูแพ็กเกจจาก Homebrew",
   "nix_category": "แพ็กเกจ Nix",
   "nix_category_desc": "เรียกดูแพ็กเกจจาก Nixpkgs",
+  "nix_tab_packages": "แพ็กเกจ",
+  "nix_tab_services": "บริการ",
   "nix_catalog_unavailable": "ข้อมูลเมตาของ Nix ไม่พร้อมใช้งาน โปรดลองอีกครั้งในภายหลัง",
   "nix_setup_title": "ตั้งค่าแพ็กเกจ Nix",
   "nix_setup_message": "LinuxToys สามารถจัดการแพ็กเกจ Nix ผ่านโมดูลแบบประกาศได้ รายการต่อไปนี้ต้องได้รับการดูแล:",

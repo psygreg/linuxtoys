@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Procházejte balíčky z Homebrew.",
   "nix_category": "Balíčky Nix",
   "nix_category_desc": "Procházejte balíčky z Nixpkgs.",
+  "nix_tab_packages": "Balíčky",
+  "nix_tab_services": "Služby",
   "nix_catalog_unavailable": "Metadata Nix nejsou dostupná. Zkuste to znovu později.",
   "nix_setup_title": "Nastavit balíčky Nix",
   "nix_setup_message": "LinuxToys může spravovat balíčky Nix prostřednictvím deklarativního modulu. Následující položky vyžadují pozornost:",

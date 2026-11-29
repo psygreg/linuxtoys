@@ -619,6 +619,8 @@
   "homebrew_category_desc": "浏览 Homebrew 中的软件包。",
   "nix_category": "Nix 软件包",
   "nix_category_desc": "浏览 Nixpkgs 中的软件包。",
+  "nix_tab_packages": "软件包",
+  "nix_tab_services": "服务",
   "nix_catalog_unavailable": "Nix 元数据不可用。请稍后重试。",
   "nix_setup_title": "设置 Nix 软件包",
   "nix_setup_message": "LinuxToys 可以通过声明式模块管理 Nix 软件包。以下项目需要处理：",

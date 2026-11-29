@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Sirvige Homebrew pakette.",
   "nix_category": "Nix paketid",
   "nix_category_desc": "Sirvige Nixpkgs pakette.",
+  "nix_tab_packages": "Paketid",
+  "nix_tab_services": "Teenused",
   "nix_catalog_unavailable": "Nix metaandmed pole saadaval. Proovige hiljem uuesti.",
   "nix_setup_title": "Seadista Nix paketid",
   "nix_setup_message": "LinuxToys saab hallata Nix pakette deklaratiivse mooduli kaudu. Järgmised elemendid vajavad tähelepanu:",

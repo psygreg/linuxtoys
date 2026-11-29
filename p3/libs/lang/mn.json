@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Homebrew дахь багцуудыг үзэх.",
   "nix_category": "Nix багцууд",
   "nix_category_desc": "Nixpkgs дахь багцуудыг үзэх.",
+  "nix_tab_packages": "Багцууд",
+  "nix_tab_services": "Үйлчилгээнүүд",
   "nix_catalog_unavailable": "Nix мета өгөгдөл боломжгүй байна. Дараа дахин оролдоно уу.",
   "nix_setup_title": "Nix багцуудыг тохируулах",
   "nix_setup_message": "LinuxToys нь декларатив модуль ашиглан Nix багцуудыг удирдах боломжтой. Дараах зүйлсийг анхаарах шаардлагатай:",

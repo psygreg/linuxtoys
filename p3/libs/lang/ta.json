@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Homebrew-இலிருந்து தொகுப்புகளை உலாவுங்கள்.",
   "nix_category": "Nix தொகுப்புகள்",
   "nix_category_desc": "Nixpkgs-இலிருந்து தொகுப்புகளை உலாவுங்கள்.",
+  "nix_tab_packages": "பேக்கேஜ்கள்",
+  "nix_tab_services": "சேவைகள்",
   "nix_catalog_unavailable": "Nix மெட்டாடேட்டா கிடைக்கவில்லை. பின்னர் மீண்டும் முயற்சிக்கவும்.",
   "nix_setup_title": "Nix தொகுப்புகளை அமைக்கவும்",
   "nix_setup_message": "LinuxToys, அறிவிப்பு தொகுதி மூலம் Nix தொகுப்புகளை நிர்வகிக்க முடியும். பின்வரும் உருப்படிகளுக்கு கவனம் தேவை:",

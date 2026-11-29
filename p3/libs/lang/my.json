@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Homebrew မှ package များကို ရှာဖွေကြည့်ရှုပါ။",
   "nix_category": "Nix ပက်ကေ့ဂျ်များ",
   "nix_category_desc": "Nixpkgs မှ package များကို ရှာဖွေကြည့်ရှုပါ။",
+  "nix_tab_packages": "ပက်ကေ့ဂျ်များ",
+  "nix_tab_services": "ဝန်ဆောင်မှုများ",
   "nix_catalog_unavailable": "Nix metadata မရရှိနိုင်ပါ။ နောက်မှ ထပ်စမ်းကြည့်ပါ။",
   "nix_setup_title": "Nix အထုပ်များကို စီစဉ်သတ်မှတ်ပါ",
   "nix_setup_message": "LinuxToys သည် ဖော်ပြချက်မော်ဂျူးမှတစ်ဆင့် Nix အထုပ်များကို စီမံခန့်ခွဲနိုင်သည်။ အောက်ပါအချက်များကို ဂရုပြုရန် လိုအပ်သည်-",

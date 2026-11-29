@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Homebrew থেকে প্যাকেজ ব্রাউজ করুন।",
   "nix_category": "Nix প্যাকেজগুলি",
   "nix_category_desc": "Nixpkgs থেকে প্যাকেজ ব্রাউজ করুন।",
+  "nix_tab_packages": "প্যাকেজ",
+  "nix_tab_services": "পরিষেবা",
   "nix_catalog_unavailable": "Nix মেটাডেটা উপলব্ধ নয়। পরে আবার চেষ্টা করুন।",
   "nix_setup_title": "Nix প্যাকেজগুলি সেট আপ করুন",
   "nix_setup_message": "LinuxToys একটি ডিক্লারেটিভ মডিউলের মাধ্যমে Nix প্যাকেজগুলি ম্যানেজ করতে পারে। নিম্নলিখিত বিষয়গুলির দিকে মনোযোগ দেওয়া প্রয়োজন:",

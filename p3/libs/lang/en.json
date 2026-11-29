@@ -624,6 +624,8 @@
   "homebrew_category_desc": "Browse packages from Homebrew.",
   "nix_category": "Nix Packages",
   "nix_category_desc": "Browse packages from Nixpkgs.",
+  "nix_tab_packages": "Packages",
+  "nix_tab_services": "Services",
   "nix_catalog_unavailable": "Nix package metadata is unavailable. Try again later.",
   "nix_setup_title": "Set up Nix packages",
   "nix_setup_message": "LinuxToys can manage Nix packages through a declarative module. The following items need attention:",

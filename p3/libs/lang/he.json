@@ -619,6 +619,8 @@
   "homebrew_category_desc": "עיינו בחבילות מ-Homebrew.",
   "nix_category": "חבילות Nix",
   "nix_category_desc": "עיינו בחבילות מ-Nixpkgs.",
+  "nix_tab_packages": "חבילות",
+  "nix_tab_services": "שירותים",
   "nix_catalog_unavailable": "מטא-נתוני Nix אינם זמינים. נסו שוב מאוחר יותר.",
   "nix_setup_title": "הגדרת חבילות Nix",
   "nix_setup_message": "LinuxToys יכול לנהל חבילות Nix באמצעות מודול הצהרתי. יש לשים לב לפריטים הבאים:",

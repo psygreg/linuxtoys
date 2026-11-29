@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Skoðaðu pakka frá Homebrew.",
   "nix_category": "Nix-pakkningar",
   "nix_category_desc": "Skoðaðu pakka frá Nixpkgs.",
+  "nix_tab_packages": "Pakkar",
+  "nix_tab_services": "Þjónustur",
   "nix_catalog_unavailable": "Nix-lýsigögn eru ekki tiltæk. Reyndu aftur síðar.",
   "nix_setup_title": "Settu upp Nix-pakka",
   "nix_setup_message": "LinuxToys getur stjórnað Nix-pökkum í gegnum lýsandi mát. Eftirfarandi atriði þurfa athygli:",

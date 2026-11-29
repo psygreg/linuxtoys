@@ -619,6 +619,8 @@
   "homebrew_category_desc": "დაათვალიერეთ პაკეტები Homebrew-დან.",
   "nix_category": "Nix პაკეტები",
   "nix_category_desc": "დაათვალიერეთ პაკეტები Nixpkgs-დან.",
+  "nix_tab_packages": "პაკეტები",
+  "nix_tab_services": "სერვისები",
   "nix_catalog_unavailable": "Nix-ის მეტამონაცემები მიუწვდომელია. მოგვიანებით სცადეთ ხელახლა.",
   "nix_setup_title": "Nix-ის პაკეტების დაყენება",
   "nix_setup_message": "LinuxToys-ს შეუძლია Nix-ის პაკეტების მართვა დეკლარაციული მოდულის მეშვეობით. ყურადღება უნდა მიაქციოთ შემდეგ საკითხებს:",

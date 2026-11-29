@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Vinjari vifurushi kutoka Homebrew.",
   "nix_category": "Vifurushi vya Nix",
   "nix_category_desc": "Vinjari vifurushi kutoka Nixpkgs.",
+  "nix_tab_packages": "Vifurushi",
+  "nix_tab_services": "Huduma",
   "nix_catalog_unavailable": "Metadata ya Nix haipatikani. Jaribu tena baadaye.",
   "nix_setup_title": "Sanidi vifurushi vya Nix",
   "nix_setup_message": "LinuxToys inaweza kudhibiti vifurushi vya Nix kupitia moduli ya kutangaza. Vitu vifuatavyo vinahitaji umakini:",

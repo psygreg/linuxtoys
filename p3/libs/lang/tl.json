@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Mag-browse ng mga package mula sa Homebrew.",
   "nix_category": "Mga package ng Nix",
   "nix_category_desc": "Mag-browse ng mga package mula sa Nixpkgs.",
+  "nix_tab_packages": "Mga Package",
+  "nix_tab_services": "Mga Serbisyo",
   "nix_catalog_unavailable": "Hindi available ang Nix metadata. Subukan ulit mamaya.",
   "nix_setup_title": "I-set up ang mga package ng Nix",
   "nix_setup_message": "Maaaring pamahalaan ng LinuxToys ang mga package ng Nix sa pamamagitan ng declarative module. Ang mga sumusunod na item ay nangangailangan ng pansin:",

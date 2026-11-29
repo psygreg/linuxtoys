@@ -16,6 +16,19 @@ class SearchCtl:
         category = getattr(self, "current_category_info", None)
         return bool(category and category.get("is_nix_category"))
 
+    def _nix_search_kind(self):
+        """Return the Nix Packages top tab currently in use, if any."""
+        view = getattr(self, "scripts_view", None)
+        tabs = getattr(view, "_linuxtoys_nix_top_tabs", None)
+        if tabs is None:
+            return None
+        name = str(tabs.get_visible_child_name() or "")
+        if name == "services":
+            return "service"
+        if name == "packages":
+            return "package"
+        return None
+
     def _appimage_search_mode_active(self):
         category = getattr(self, "current_category_info", None)
         return bool(category and category.get("is_appimage_category"))
@@ -236,7 +249,9 @@ class SearchCtl:
         elif self._homebrew_search_mode_active():
             self.search_results = self.search_engine.search_homebrew_only(query)
         elif self._nix_search_mode_active():
-            self.search_results = self.search_engine.search_nix_only(query)
+            self.search_results = self.search_engine.search_nix_only(
+                query, kind=self._nix_search_kind()
+            )
         elif self._appimage_search_mode_active():
             self.search_results = self.search_engine.search_appimage_only(query)
         else:

@@ -619,6 +619,8 @@
   "homebrew_category_desc": "ເບິ່ງແພັກເກດຈາກ Homebrew.",
   "nix_category": "ແພັກເກັດ Nix",
   "nix_category_desc": "ເບິ່ງແພັກເກດຈາກ Nixpkgs.",
+  "nix_tab_packages": "ແພັກເກດ",
+  "nix_tab_services": "ບໍລິການ",
   "nix_catalog_unavailable": "ຂໍ້ມູນເມຕາ Nix ບໍ່ພ້ອມໃຊ້ງານ. ລອງໃໝ່ພາຍຫຼັງ.",
   "nix_setup_title": "ຕັ້ງຄ່າແພັກເກັດ Nix",
   "nix_setup_message": "LinuxToys ສາມາດຈັດການແພັກເກັດ Nix ຜ່ານໂມດູນການປະກາດໄດ້. ລາຍການຕໍ່ໄປນີ້ຕ້ອງການຄວາມເອົາໃຈໃສ່:",

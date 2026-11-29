@@ -255,6 +255,20 @@ class NavCtl:
         """
         if view is None:
             return
+        top_tabs = getattr(view, "_linuxtoys_nix_top_tabs", None)
+        if top_tabs is not None:
+            for name, key, fallback in (
+                ("packages", "nix_tab_packages", "Packages"),
+                ("services", "nix_tab_services", "Services"),
+            ):
+                child = top_tabs.get_child_by_name(name)
+                if child is not None:
+                    top_tabs.child_set_property(
+                        child, "title", self.translations.get(key, fallback)
+                    )
+            for inner in getattr(view, "_linuxtoys_nix_views", {}).values():
+                self._refresh_category_tab_translations(inner)
+            return
         tabs = getattr(view, "_linuxtoys_category_tabs", None)
         if tabs is None:
             return
@@ -278,6 +292,11 @@ class NavCtl:
         hidden-phase swap passes False so cards land before the reveal.
         """
         if view is None or self.current_category_info is None:
+            return
+        inner_views = getattr(view, "_linuxtoys_nix_views", None)
+        if inner_views:
+            for inner in inner_views.values():
+                self._reload_category_view_cards(inner, defer_initial)
             return
         available_flowbox = getattr(view, "_linuxtoys_available_flowbox", None)
         if available_flowbox is None and self.scripts_view is view:

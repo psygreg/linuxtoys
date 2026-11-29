@@ -619,6 +619,8 @@
   "homebrew_category_desc": "بسته‌های Homebrew را مرور کنید.",
   "nix_category": "بسته‌های Nix",
   "nix_category_desc": "بسته‌های Nixpkgs را مرور کنید.",
+  "nix_tab_packages": "بسته‌ها",
+  "nix_tab_services": "سرویسها",
   "nix_catalog_unavailable": "فراداده Nix در دسترس نیست. بعداً دوباره تلاش کنید.",
   "nix_setup_title": "بسته‌های Nix را راه‌اندازی کنید",
   "nix_setup_message": "LinuxToys می‌تواند بسته‌های Nix را از طریق یک ماژول اعلانی مدیریت کند. موارد زیر نیاز به توجه دارند:",

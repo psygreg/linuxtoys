@@ -42,6 +42,8 @@ from textual.widgets import (
     ListView,
     LoadingIndicator,
     Static,
+    Tab,
+    Tabs,
 )
 
 from app import homebrew_catalog, nix_catalog
@@ -195,6 +197,9 @@ class HomeScreen(
         self._nix_refresh_running = False
         self._nix_awaiting_refresh = False
         self._nix_search_timer = None
+        self._nix_top_kind = "package"
+        self._nix_startup_refresh_started = False
+        self._nix_startup_refresh_finished = False
         self._lazy_items = None
         self._lazy_loaded = 0
         self._registry_data = None
@@ -233,6 +238,11 @@ class HomeScreen(
                     ),
                     id="search-input",
                 )
+                yield Tabs(
+                    Tab(translations.get("nix_tab_packages", "Packages"), id="packages"),
+                    Tab(translations.get("nix_tab_services", "Services"), id="services"),
+                    id="nix-top-tabs",
+                )
                 with VerticalScroll(id="left-panel-home"):
                     registry_data = parse_registry_file()
                     for item in self._home_items():
@@ -250,6 +260,7 @@ class HomeScreen(
 
     def on_mount(self) -> None:
         self.query_one("#terminal-conteiner").display = False
+        self.query_one("#nix-top-tabs").display = False
         self.query_one("#left-panel-home").border_title = "LinuxToys"
         self.query_one("#menu-panel").border_title = "Menu"
         self._homebrew_source_fingerprint = (
@@ -282,6 +293,33 @@ class HomeScreen(
     @property
     def _is_app_page_showing(self) -> bool:
         return bool(self.query(AppPageWidget))
+
+    def _sync_nix_top_tabs(self) -> bool:
+        """Show the Packages/Services tabs only inside the Nix category."""
+        tabs = self.query_one("#nix-top-tabs", Tabs)
+        active = self._nix_view_active()
+        tabs.display = active
+        if active:
+            wanted = "services" if self._nix_top_kind == "service" else "packages"
+            if tabs.active != wanted:
+                tabs.active = wanted
+        return active
+
+    def _finish_startup_nix_refresh(self, _success: bool = False) -> None:
+        self._nix_startup_refresh_finished = True
+        if self._nix_view_active():
+            self._load_nix_items()
+
+    @on(Tabs.TabActivated)
+    def _on_nix_top_tab_activated(self, event: Tabs.TabActivated) -> None:
+        if event.tabs.id != "nix-top-tabs" or not self._nix_view_active():
+            return
+        self._nix_top_kind = "service" if event.tab.id == "services" else "package"
+        query = self.query_one("#search-input", Input).value.strip()
+        if query:
+            self._schedule_nix_search(query)
+        else:
+            self._load_nix_items()
 
     @property
     def is_skills_seeker_showing(self) -> bool:
@@ -360,6 +398,7 @@ class HomeScreen(
         """
         self._render_generation += 1
         generation = self._render_generation
+        self._sync_nix_top_tabs()
 
         async with self._render_lock:
             if generation != self._render_generation:
@@ -871,20 +910,7 @@ class LinuxToys(App):
         or failed build only means fewer catalog entries; nothing else waits
         on it.
         """
-        from app import appstream_cache, nix_extensions, nix_services
-
-        try:
-            # Extension discovery also filters plugin/wrapper packages out of
-            # the Nix snapshot; run it even when the AppStream refresh fails so
-            # the runtime index and global search see the cleaned catalog.
-            nix_extensions.load_or_refresh()
-        except Exception as e:  # noqa: BLE001
-            self.log.error(f"nix extension discovery failed: {e}")
-
-        try:
-            nix_services.load_or_refresh()
-        except Exception as e:  # noqa: BLE001
-            self.log.error(f"nix service discovery failed: {e}")
+        from app import appstream_cache
 
         try:
             initial_build = not appstream_cache.CATALOG_PATH.is_file()
@@ -899,6 +925,23 @@ class LinuxToys(App):
                 appstream_cache.refresh_cache(force=True)
         except Exception as e:  # noqa: BLE001
             self.log.error(f"appstream cache refresh failed: {e}")
+        finally:
+            # Nix package/service/extension discovery is independent from the
+            # AppStream starter. Refresh it in its own daemon thread so a slow
+            # nixpkgs evaluation never delays the first usable catalog.
+            try:
+                self._nix_startup_refresh_started = True
+                if not nix_catalog.enabled():
+                    self._nix_startup_refresh_finished = True
+                else:
+                    nix_catalog.refresh_all_async(
+                        callback=lambda success: self.call_from_thread(
+                            self._finish_startup_nix_refresh, success
+                        )
+                    )
+            except Exception as e:  # noqa: BLE001
+                self._nix_startup_refresh_finished = True
+                self.log.error(f"nix catalog refresh failed: {e}")
 
     def _refresh_home_after_sync(self) -> None:
         """Re-render the home list after a boot sync changed the scripts tree.

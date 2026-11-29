@@ -619,6 +619,8 @@
   "homebrew_category_desc": "ከHomebrew ጥቅሎችን ያስሱ።",
   "nix_category": "Nix ጥቅሎች",
   "nix_category_desc": "ከNixpkgs ጥቅሎችን ያስሱ።",
+  "nix_tab_packages": "ፓኬጆች",
+  "nix_tab_services": "አገልግሎቶች",
   "nix_catalog_unavailable": "የNix ሜታዳታ አይገኝም። ቆይተው እንደገና ይሞክሩ።",
   "nix_setup_title": "የNix ጥቅሎችን ያዋቅሩ",
   "nix_setup_message": "LinuxToys በዲክላሬቲቭ ሞጁል በኩል የNix ጥቅሎችን ማስተዳደር ይችላል። የሚከተሉት ነገሮች ትኩረት ያስፈልጋቸዋል፦",

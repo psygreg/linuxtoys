@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Blader door pakketten van Homebrew.",
   "nix_category": "Nix-pakketten",
   "nix_category_desc": "Blader door pakketten van Nixpkgs.",
+  "nix_tab_packages": "Pakketten",
+  "nix_tab_services": "Diensten",
   "nix_catalog_unavailable": "Nix-metadata zijn niet beschikbaar. Probeer het later opnieuw.",
   "nix_setup_title": "Nix-pakketten instellen",
   "nix_setup_message": "LinuxToys kan Nix-pakketten beheren via een declaratieve module. De volgende items vragen aandacht:",

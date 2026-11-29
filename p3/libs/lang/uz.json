@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Homebrew paketlarini ko'rib chiqing.",
   "nix_category": "Nix paketlari",
   "nix_category_desc": "Nixpkgs paketlarini ko'rib chiqing.",
+  "nix_tab_packages": "Paketlar",
+  "nix_tab_services": "Xizmatlar",
   "nix_catalog_unavailable": "Nix metadata ma'lumotlari mavjud emas. Keyinroq qayta urinib ko'ring.",
   "nix_setup_title": "Nix paketlarini sozlang",
   "nix_setup_message": "LinuxToys Nix paketlarini deklarativ modul orqali boshqarishi mumkin. Quyidagi elementlarga e'tibor berish kerak:",

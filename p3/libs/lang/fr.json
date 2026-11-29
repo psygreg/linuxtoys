@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Parcourez les paquets de Homebrew.",
   "nix_category": "Paquets Nix",
   "nix_category_desc": "Parcourez les paquets de Nixpkgs.",
+  "nix_tab_packages": "Paquets",
+  "nix_tab_services": "Services",
   "nix_catalog_unavailable": "Les métadonnées Nix ne sont pas disponibles. Réessayez plus tard.",
   "nix_setup_title": "Configurer les paquets Nix",
   "nix_setup_message": "LinuxToys peut gérer les paquets Nix via un module déclaratif. Les éléments suivants nécessitent votre attention :",

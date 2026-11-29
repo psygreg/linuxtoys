@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Бастаҳои Homebrew-ро аз назар гузаронед.",
   "nix_category": "Бастаҳои Nix",
   "nix_category_desc": "Бастаҳои Nixpkgs-ро аз назар гузаронед.",
+  "nix_tab_packages": "Бастаҳо",
+  "nix_tab_services": "Хидматҳо",
   "nix_catalog_unavailable": "Метамаълумоти Nix дастрас нест. Баъдтар дубора кӯшиш кунед.",
   "nix_setup_title": "Танзими бастаҳои Nix",
   "nix_setup_message": "LinuxToys метавонад бастаҳои Nix-ро тавассути модули эъломиявӣ идора кунад. Қисмҳои зерин диққатро талаб мекунанд:",

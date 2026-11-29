@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Jelajahi paket dari Homebrew.",
   "nix_category": "Paket Nix",
   "nix_category_desc": "Jelajahi paket dari Nixpkgs.",
+  "nix_tab_packages": "Paket",
+  "nix_tab_services": "Layanan",
   "nix_catalog_unavailable": "Metadata Nix tidak tersedia. Coba lagi nanti.",
   "nix_setup_title": "Siapkan paket Nix",
   "nix_setup_message": "LinuxToys dapat mengelola paket Nix melalui modul deklaratif. Item berikut perlu diperhatikan:",

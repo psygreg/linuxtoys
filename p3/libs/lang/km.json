@@ -619,6 +619,8 @@
   "homebrew_category_desc": "រកមើលកញ្ចប់ពី Homebrew។",
   "nix_category": "កញ្ចប់ Nix",
   "nix_category_desc": "រកមើលកញ្ចប់ពី Nixpkgs។",
+  "nix_tab_packages": "កញ្ចប់",
+  "nix_tab_services": "សេវាកម្ម",
   "nix_catalog_unavailable": "ទិន្នន័យមេតា Nix មិនអាចប្រើបានទេ។ សូមព្យាយាមម្តងទៀតនៅពេលក្រោយ។",
   "nix_setup_title": "ដំឡើងកញ្ចប់ Nix",
   "nix_setup_message": "LinuxToys អាចគ្រប់គ្រងកញ្ចប់ Nix តាមរយៈម៉ូឌុលប្រកាស។ ធាតុខាងក្រោមត្រូវការការយកចិត្តទុកដាក់៖",

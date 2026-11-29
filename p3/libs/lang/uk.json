@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Переглядайте пакети з Homebrew.",
   "nix_category": "Пакети Nix",
   "nix_category_desc": "Переглядайте пакети з Nixpkgs.",
+  "nix_tab_packages": "Пакети",
+  "nix_tab_services": "Служби",
   "nix_catalog_unavailable": "Метадані Nix недоступні. Спробуйте ще раз пізніше.",
   "nix_setup_title": "Налаштувати пакети Nix",
   "nix_setup_message": "LinuxToys може керувати пакетами Nix через декларативний модуль. Наступні елементи потребують уваги:",

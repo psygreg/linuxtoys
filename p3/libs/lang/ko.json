@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Homebrew의 패키지를 찾아봅니다.",
   "nix_category": "Nix 패키지",
   "nix_category_desc": "Nixpkgs의 패키지를 찾아봅니다.",
+  "nix_tab_packages": "패키지",
+  "nix_tab_services": "서비스",
   "nix_catalog_unavailable": "Nix 메타데이터를 사용할 수 없습니다. 나중에 다시 시도하세요.",
   "nix_setup_title": "Nix 패키지 설정",
   "nix_setup_message": "LinuxToys는 선언적 모듈을 통해 Nix 패키지를 관리할 수 있습니다. 다음 항목에 주의가 필요합니다.",

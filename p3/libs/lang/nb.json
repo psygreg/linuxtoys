@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Bla gjennom pakker fra Homebrew.",
   "nix_category": "Nix pakker",
   "nix_category_desc": "Bla gjennom pakker fra Nixpkgs.",
+  "nix_tab_packages": "Pakker",
+  "nix_tab_services": "Tjenester",
   "nix_catalog_unavailable": "Nix-metadata er utilgjengelige. Prøv igjen senere.",
   "nix_setup_title": "Sett opp Nix-pakker",
   "nix_setup_message": "LinuxToys kan administrere Nix-pakker gjennom en deklarativ modul. Følgende punkter trenger oppmerksomhet:",

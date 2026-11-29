@@ -1622,94 +1622,142 @@ class NixEntriesView:
         return nix_metadata.enrich_index(entry)
 
 
-def get_nix_entries():
-    """Browse every Nix package in the current setup."""
-    catalog = _nix_catalog_index()
-    if catalog is None:
-        return []
-    from . import nix_services
+def _nix_package_excluded(include_installed=False):
+    """Attributes hidden from a Nix package list.
 
-    excluded = set(nix_extensions.catalog_wrappers())
-    excluded.update(nix_services.unavailable_service_attrs())
-    return NixEntriesView(catalog, excluded)
-
-
-def get_available_nix_entries():
-    """Browse Nix packages excluding the ones in the Installed tab."""
-    catalog = _nix_catalog_index()
-    if catalog is None:
-        return []
+    ``package`` tabs exclude every service-backed attribute (it belongs to the
+    Services tab), plugin wrapper rows and service levels unavailable here.
+    """
     from . import installed_packages, nix_services
 
-    excluded = set(nix_extensions.catalog_wrappers())
-    excluded.update(nix_services.unavailable_service_attrs())
-    excluded.update(
-        str(value).strip()
-        for value in (installed_packages.snapshot().get("nix") or ())
-        if str(value).strip()
-    )
-    return NixEntriesView(catalog, sorted(excluded))
-
-
-def _search_nix_services(catalog, query, excluded):
-    """Return only catalog entries that are backed by a Nix service.
-
-    The Nix Packages search field treats the ``service.`` prefix as a filter:
-    the bare prefix lists every service available on this host, while
-    ``service.<term>`` searches the service attributes by that term.
-    """
-    from . import nix_services
-
-    wanted = {
-        name.casefold(): name
-        for name in nix_services.available_service_attrs()
-        if name.casefold() not in excluded
-    }
-    if not wanted:
-        return []
-    term = str(query or "").strip()
-    if term:
-        results = []
-        for info, score in catalog.search(term):
-            attr = str(info.get("nix_name") or "").casefold()
-            if attr not in wanted:
-                continue
-            results.append((nix_metadata.enrich_index(info), score))
-        return results
-    entries_by_attrs = getattr(catalog, "entries_by_attrs", None)
-    if callable(entries_by_attrs):
-        entries = entries_by_attrs(sorted(wanted.values()))
-    else:  # Older native module: decode and filter the full snapshot.
-        entries = [
-            info
-            for info in catalog.all_entries()
-            if str(info.get("nix_name") or "").casefold() in wanted
-        ]
-    return [(nix_metadata.enrich_index(info), 100) for info in entries]
-
-
-def search_nix_entries(query):
-    """Search only the Nix catalog in Rust, converting only matches.
-
-    Plugin packages are hidden from the catalog; a query matching an extension
-    name resolves to its host application instead. Packages whose only service
-    level is unavailable on this host are hidden too. A query starting with
-    ``service.`` searches only service-backed entries.
-    """
-    catalog = _nix_catalog_index()
-    if catalog is None:
-        return []
-    from . import nix_services
-
-    target = str(query or "").casefold()
     excluded = {name.casefold() for name in nix_extensions.catalog_wrappers()}
     excluded.update(
         name.casefold() for name in nix_services.unavailable_service_attrs()
     )
-    if target.startswith("service."):
-        return _search_nix_services(
-            catalog, target[len("service.") :], excluded
+    excluded.update(
+        name.casefold() for name in nix_services.available_service_attrs()
+    )
+    if include_installed:
+        excluded.update(
+            str(value).strip().casefold()
+            for value in (installed_packages.snapshot().get("nix") or ())
+            if str(value).strip()
         )
+    return excluded
+
+
+def get_nix_service_entries():
+    """Materialize every Nix service available at a manageable scope."""
+    from . import nix_services
+
+    return [
+        nix_metadata.enrich_index(entry)
+        for entry in nix_services.service_catalog_entries()
+    ]
+
+
+def get_available_nix_service_entries():
+    """Materialize Nix services excluding the ones in the Installed tab."""
+    from . import nix_services
+
+    installed = set()
+    for scope in nix_services.SERVICE_SCOPES:
+        installed.update(nix_services.installed_services(scope))
+    return [
+        entry
+        for entry in get_nix_service_entries()
+        if str(entry.get("nix_name") or "") not in installed
+    ]
+
+
+def get_nix_entries(kind="package"):
+    """Browse Nix packages or services in the current setup."""
+    if kind == "service":
+        return get_nix_service_entries()
+    catalog = _nix_catalog_index()
+    if catalog is None:
+        return []
+    return NixEntriesView(catalog, sorted(_nix_package_excluded()))
+
+
+def get_available_nix_entries(kind="package"):
+    """Browse Nix packages or services excluding the Installed tab rows."""
+    if kind == "service":
+        return get_available_nix_service_entries()
+    catalog = _nix_catalog_index()
+    if catalog is None:
+        return []
+    return NixEntriesView(
+        catalog, sorted(_nix_package_excluded(include_installed=True))
+    )
+
+
+def _nix_service_search_score(entry, query):
+    attr = str(entry.get("nix_name") or "").casefold()
+    name = str(entry.get("name") or "").casefold()
+    description = str(entry.get("description") or "").casefold()
+    score = 0
+    if attr == query:
+        score += 100
+    elif attr.startswith(query):
+        score += 80
+    elif query in attr:
+        score += 60
+    if name == query:
+        score += 95
+    elif name.startswith(query):
+        score += 75
+    elif query in name:
+        score += 55
+    if query in description:
+        score += 30
+    if score > 0 and len(attr) < 20:
+        score += 5
+    return score
+
+
+def _search_nix_services(query, excluded):
+    """Return service-only entries matching a query (empty lists all)."""
+    term = str(query or "").strip().casefold()
+    results = []
+    for entry in get_nix_service_entries():
+        attr = str(entry.get("nix_name") or "").casefold()
+        if not attr or attr in excluded:
+            continue
+        score = 100 if not term else _nix_service_search_score(entry, term)
+        if score > 0:
+            results.append((entry, score))
+    results.sort(
+        key=lambda item: (
+            -item[1],
+            str(item[0].get("name") or item[0].get("nix_name") or "").casefold(),
+        )
+    )
+    return results
+
+
+def search_nix_entries(query, kind=None):
+    """Search the Nix catalog, optionally restricted to packages or services.
+
+    Plugin packages are hidden from the catalog; a query matching an extension
+    name resolves to its host application instead. Packages whose only service
+    level is unavailable on this host are hidden too. A query starting with
+    ``service.`` searches only service-backed entries regardless of ``kind``.
+    """
+    target = str(query or "").strip().casefold()
+    service_query = (
+        target[len("service.") :] if target.startswith("service.") else target
+    )
+    if target.startswith("service.") or kind == "service":
+        excluded = {
+            name.casefold() for name in nix_extensions.catalog_wrappers()
+        }
+        return _search_nix_services(service_query, excluded)
+
+    catalog = _nix_catalog_index()
+    if catalog is None:
+        return []
+    excluded = _nix_package_excluded()
     results = []
     seen = set()
     seen_ids = set()
@@ -1747,12 +1795,20 @@ def search_nix_entries(query):
 
 
 def find_nix_entry(attr):
-    """Resolve one Nix attribute for URI/app-page callers."""
+    """Resolve one Nix package attribute or service for URI/app-page callers."""
+    value = str(attr or "").strip()
     catalog = _nix_catalog_index()
-    if catalog is None:
-        return None
-    entry = catalog.find_by_attr(str(attr or ""))
-    return nix_metadata.enrich(entry) if entry is not None else None
+    if catalog is not None:
+        entry = catalog.find_by_attr(value)
+        if entry is not None:
+            return nix_metadata.enrich(entry)
+    from . import nix_services
+
+    if nix_services.service_for_name(value) is not None:
+        for entry in get_nix_service_entries():
+            if str(entry.get("nix_name") or "") == value:
+                return nix_metadata.enrich(entry)
+    return None
 
 
 def find_appstream_entry_by_nix_attr(attr):

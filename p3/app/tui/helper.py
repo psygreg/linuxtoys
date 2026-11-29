@@ -442,17 +442,19 @@ def nix_catalog_ready() -> bool:
     )
 
 
-def get_nix_items():
-    """Return the lazy Rust-backed Nix category."""
+def get_nix_items(kind: str = "package"):
+    """Return the lazy Rust-backed Nix category or service list."""
     from app import appstream_parser
 
-    return appstream_parser.get_nix_entries()
+    return appstream_parser.get_nix_entries(kind=kind)
 
 
-def search_nix_items(query: str) -> list[dict]:
+def search_nix_items(query: str, kind: str | None = None) -> list[dict]:
     from app import appstream_parser
 
-    return _unwrap_entries(appstream_parser.search_nix_entries(query))
+    return _unwrap_entries(
+        appstream_parser.search_nix_entries(query, kind=kind)
+    )
 
 
 class ScriptResult(Enum):

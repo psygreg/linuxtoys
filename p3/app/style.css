@@ -148,15 +148,25 @@ button.queue-remove:hover {
 }
 
 /* Full-width category Available/Installed footer tabs. */
-.category-footer-tabs {
+.category-footer-tabs,
+.category-header-tabs {
     margin: 0;
 }
 
 .category-footer-tabs button,
 .category-footer-tabs button:hover,
 .category-footer-tabs button:active,
-.category-footer-tabs button:checked {
+.category-footer-tabs button:checked,
+.category-header-tabs button,
+.category-header-tabs button:hover,
+.category-header-tabs button:active,
+.category-header-tabs button:checked {
     border-radius: 0;
+}
+
+/* Nix Packages/Services top tabs sit directly above the browsing surface. */
+.category-header-tabs {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.18);
 }
 
 /* Screenshot lightbox overlay: dims the app page underneath the zoomed shot. */

@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Περιηγηθείτε σε πακέτα από το Homebrew.",
   "nix_category": "Πακέτα Nix",
   "nix_category_desc": "Περιηγηθείτε σε πακέτα από το Nixpkgs.",
+  "nix_tab_packages": "Πακέτα",
+  "nix_tab_services": "Υπηρεσίες",
   "nix_catalog_unavailable": "Τα μεταδεδομένα του Nix δεν είναι διαθέσιμα. Δοκιμάστε ξανά αργότερα.",
   "nix_setup_title": "Ρύθμιση πακέτων Nix",
   "nix_setup_message": "Το LinuxToys μπορεί να διαχειρίζεται τα πακέτα Nix μέσω μιας δηλωτικής ενότητας. Τα ακόλουθα στοιχεία χρήζουν προσοχής:",

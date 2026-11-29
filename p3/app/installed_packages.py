@@ -328,14 +328,32 @@ def _merged_nix_metadata(item):
     return result
 
 
-def installed_nix_entries():
-    """Installed Nix packages and imported flakes for the Installed tab.
+def _is_installed_nix_service(item):
+    if not isinstance(item, dict):
+        return False
+    if item.get("nix_service"):
+        return True
+    attr = str(item.get("nix_name") or item.get("package-name") or "").strip()
+    if not attr:
+        return False
+    try:
+        from . import nix_services
+
+        return nix_services.service_for_name(attr) is not None
+    except Exception:
+        return False
+
+
+def installed_nix_entries(kind=None):
+    """Installed Nix packages/services and imported flakes for Installed tabs.
 
     The registry is the actionable source for both kinds. Syncing first makes
     entries for modules applied before registry integration and for flakes
     imported through any surface (GUI, TUI or MCP). Each entry is marked as an
     installed-view item so the category card shows its removal control even
-    when the fast package-name cache has not caught up yet.
+    when the fast package-name cache has not caught up yet. ``kind`` filters
+    the result to service-backed (``"service"``) or plain package/flake rows
+    (``"package"``); ``None`` keeps the complete list.
     """
     entries = []
     try:
@@ -397,9 +415,10 @@ def installed_nix_entries():
                     "icon": "nix.svg",
                     "repo": "nixpkgs",
                     "description": "",
-                    "path": "",
+                    "path": f"appstream://nix/{attr}",
                     "is_script": True,
                     "is_appstream_entry": True,
+                    "has_app_page": True,
                     "registry_name": nix_registry.registry_name(attr),
                     "installed_nix_entry": True,
                     "is_nix_package": True,
@@ -442,9 +461,10 @@ def installed_nix_entries():
                     "icon": "nix.svg",
                     "repo": "nixpkgs",
                     "description": "",
-                    "path": "",
+                    "path": f"appstream://nix/{attr}",
                     "is_script": True,
                     "is_appstream_entry": True,
+                    "has_app_page": True,
                     "registry_name": nix_registry.registry_name(attr),
                     "installed_nix_entry": True,
                     "is_nix_package": True,
@@ -481,6 +501,11 @@ def installed_nix_entries():
                 item = nix_metadata.enrich_index(item)
             except Exception:
                 pass
+        is_service = _is_installed_nix_service(item)
+        if kind == "service" and not is_service:
+            continue
+        if kind == "package" and is_service:
+            continue
         result.append(item)
     result.sort(key=lambda item: str(item.get("name", "")).casefold())
     return result

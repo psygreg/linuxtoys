@@ -482,6 +482,54 @@ def _warm_binary_snapshot(path):
         pass
 
 
+_ASYNC_REFRESH_LOCK = threading.Lock()
+_ASYNC_REFRESH_STATE = {"running": False, "pending": False}
+
+
+def refresh_all_async(force=False, callback=None):
+    """Refresh packages, extensions and services without blocking startup.
+
+    The AppStream starter owns the synchronous Nix seed only on NixOS, where
+    Nixpkgs is the native package source. Every other host (and all follow-up
+    refreshes) enters here after the first usable UI is published, so package
+    evaluation and service discovery cannot delay it. Concurrent requests are
+    coalesced into one follow-up run.
+    """
+    if not enabled():
+        return False
+    with _ASYNC_REFRESH_LOCK:
+        if _ASYNC_REFRESH_STATE["running"]:
+            _ASYNC_REFRESH_STATE["pending"] = True
+            return False
+        _ASYNC_REFRESH_STATE["running"] = True
+
+    def worker():
+        while True:
+            path = None
+            try:
+                path = load_or_refresh(force=force)
+            except Exception as error:
+                logger.warning("Nix catalog background refresh failed: %s", error)
+            if callback is not None:
+                try:
+                    callback(path is not None)
+                except Exception:
+                    pass
+            with _ASYNC_REFRESH_LOCK:
+                if _ASYNC_REFRESH_STATE["pending"]:
+                    _ASYNC_REFRESH_STATE["pending"] = False
+                    continue
+                _ASYNC_REFRESH_STATE["running"] = False
+                break
+
+    threading.Thread(
+        target=worker,
+        daemon=True,
+        name="linuxtoys-nix-catalog-refresh",
+    ).start()
+    return True
+
+
 def load_or_refresh(force=False):
     """Fetch the nixpkgs package list only while Nix is present.
 
@@ -1543,15 +1591,21 @@ def package_attr(name):
 
 
 def attr_available(attr):
-    """Whether an exact top-level nixpkgs attribute exists on this host."""
+    """Whether an exact top-level nixpkgs attribute or Nix service exists here."""
     value = str(attr or "").strip()
     if not _ATTR_RE.fullmatch(value):
         return False
     catalog = _catalog()
-    if catalog is None:
-        return False
+    if catalog is not None:
+        try:
+            if isinstance(catalog.find_by_attr(value), dict):
+                return True
+        except Exception:
+            pass
     try:
-        return isinstance(catalog.find_by_attr(value), dict)
+        from . import nix_services
+
+        return nix_services.service_for_name(value) is not None
     except Exception:
         return False
 

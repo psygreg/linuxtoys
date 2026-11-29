@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Homebrew سے پیکیجز براؤز کریں۔",
   "nix_category": "Nix پیکیجز",
   "nix_category_desc": "Nixpkgs سے پیکیجز براؤز کریں۔",
+  "nix_tab_packages": "پیکیجز",
+  "nix_tab_services": "سروسز",
   "nix_catalog_unavailable": "Nix میٹا ڈیٹا دستیاب نہیں ہے۔ بعد میں دوبارہ کوشش کریں۔",
   "nix_setup_title": "Nix پیکیجز سیٹ اپ کریں",
   "nix_setup_message": "LinuxToys ڈیکلریٹو ماڈیول کے ذریعے Nix پیکیجز کا انتظام کر سکتا ہے۔ درج ذیل آئٹمز پر توجہ درکار ہے:",

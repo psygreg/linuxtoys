@@ -305,7 +305,8 @@ class ScriptRunnerMixin:
         if is_homebrew_path(path):
             return get_homebrew_items()
         if is_nix_path(path):
-            return get_nix_items()
+            kind = getattr(self, "_nix_top_kind", "package")
+            return get_nix_items(kind=kind)
         return get_scripts_for_category_cached(path)
 
     def _homebrew_view_active(self) -> bool:
@@ -533,6 +534,7 @@ class ScriptRunnerMixin:
             )
             self._start_nix_setup()
             return
+        self._nix_top_kind = "package"
         self._nav_stack.append((button.path, str(button.label)))
         self._update_breadcrumb()
         try:
@@ -564,6 +566,10 @@ class ScriptRunnerMixin:
     def _ensure_nix_extensions_ready(self) -> None:
         """Fill the extension/service discovery caches before the first listing."""
         if getattr(self, "_nix_extensions_checked", False):
+            return
+        if getattr(self, "_nix_startup_refresh_started", False) and not getattr(
+            self, "_nix_startup_refresh_finished", False
+        ):
             return
         self._nix_extensions_checked = True
         try:
@@ -667,9 +673,10 @@ class ScriptRunnerMixin:
         )
 
     async def _load_nix_items_async(self) -> None:
+        kind = getattr(self, "_nix_top_kind", "package")
         await self._catalog_load_async(
             view_active=self._nix_view_active,
-            fetch=get_nix_items,
+            fetch=partial(get_nix_items, kind=kind),
             unavailable_text=translations.get(
                 "nix_catalog_unavailable",
                 "Nix package metadata is unavailable. Try again later.",
@@ -740,10 +747,11 @@ class ScriptRunnerMixin:
         )
 
     async def _nix_search_async(self, query: str) -> None:
+        kind = getattr(self, "_nix_top_kind", "package")
         await self._catalog_search_async(
             query=query,
             view_active=self._nix_view_active,
-            search=search_nix_items,
+            search=partial(search_nix_items, kind=kind),
             load=self._load_nix_items_async,
             unavailable_text=translations.get(
                 "nix_catalog_unavailable",

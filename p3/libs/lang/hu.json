@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Böngésszen a Homebrew csomagjai között.",
   "nix_category": "Nix-csomagok",
   "nix_category_desc": "Böngésszen a Nixpkgs csomagjai között.",
+  "nix_tab_packages": "Csomagok",
+  "nix_tab_services": "Szolgáltatások",
   "nix_catalog_unavailable": "A Nix metaadatai nem érhetők el. Próbálja újra később.",
   "nix_setup_title": "Nix-csomagok beállítása",
   "nix_setup_message": "A LinuxToys egy deklaratív modulon keresztül tudja kezelni a Nix csomagokat. A következő elemekre kell figyelni:",

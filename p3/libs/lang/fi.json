@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Selaa Homebrew-paketteja.",
   "nix_category": "Nix-paketit",
   "nix_category_desc": "Selaa Nixpkgs-paketteja.",
+  "nix_tab_packages": "Paketit",
+  "nix_tab_services": "Palvelut",
   "nix_catalog_unavailable": "Nix-metatiedot eivät ole saatavilla. Yritä myöhemmin uudelleen.",
   "nix_setup_title": "Määritä Nix-paketit",
   "nix_setup_message": "LinuxToys voi hallinnoida Nix-paketteja deklaratiivisen moduulin kautta. Seuraavat asiat vaativat huomiota:",

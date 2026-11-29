@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Homebrew のパッケージを閲覧します。",
   "nix_category": "Nixパッケージ",
   "nix_category_desc": "Nixpkgs のパッケージを閲覧します。",
+  "nix_tab_packages": "パッケージ",
+  "nix_tab_services": "サービス",
   "nix_catalog_unavailable": "Nix のメタデータを利用できません。後でもう一度お試しください。",
   "nix_setup_title": "Nixパッケージを設定する",
   "nix_setup_message": "LinuxToysは、宣言型モジュールを介してNixパッケージを管理できます。次の項目に注意が必要です。",

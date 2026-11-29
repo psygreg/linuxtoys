@@ -875,16 +875,29 @@ class SearchEngine:
                    for info, score in appstream_parser.search_homebrew_entries(query.strip().casefold())]
         return self._group_results_by_category(results, max_results)
 
-    def search_nix_only(self, query, max_results=50):
+    def search_nix_only(self, query, max_results=50, kind=None):
         """Filter the current Nix category without global discovery/navigation."""
         if not query or len(query.strip()) < 2:
             return []
-        results = [SearchResult(info, "script", int(score))
-                   for info, score in appstream_parser.search_nix_entries(query.strip().casefold())]
+        normalized = query.strip().casefold()
+        results = [
+            SearchResult(info, "script", int(score))
+            for info, score in appstream_parser.search_nix_entries(
+                normalized, kind=kind
+            )
+        ]
+        # Services are the largest homogeneous Nix slice (over a thousand on
+        # NixOS). The lower package-search cap would silently cut that list at
+        # 50 even though the result cards are populated lazily.
+        limit = (
+            max(max_results, 5000)
+            if kind == "service" or normalized.startswith("service.")
+            else max_results
+        )
         # This is the local filter inside the Nix Packages browser: keep its
         # results in that catalog even when the API also gives each package an
         # application category.
-        return self._group_results_by_category(results, max_results, force_nix_group=True)
+        return self._group_results_by_category(results, limit, force_nix_group=True)
 
     def _group_results_by_category(
         self, results, max_results_per_category, force_nix_group=False

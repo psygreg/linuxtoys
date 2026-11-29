@@ -619,6 +619,8 @@
   "homebrew_category_desc": "تصفح الحزم من Homebrew.",
   "nix_category": "حزم Nix",
   "nix_category_desc": "تصفح الحزم من Nixpkgs.",
+  "nix_tab_packages": "الحزم",
+  "nix_tab_services": "الخدمات",
   "nix_catalog_unavailable": "بيانات Nix الوصفية غير متاحة. حاول مرة أخرى لاحقًا.",
   "nix_setup_title": "إعداد حزم Nix",
   "nix_setup_message": "يمكن لـ LinuxToys إدارة حزم Nix من خلال وحدة إعلانية. تحتاج العناصر التالية إلى الاهتمام:",

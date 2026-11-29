@@ -619,6 +619,8 @@
   "homebrew_category_desc": "Pārlūkojiet Homebrew pakotnes.",
   "nix_category": "Nix pakotnes",
   "nix_category_desc": "Pārlūkojiet Nixpkgs pakotnes.",
+  "nix_tab_packages": "Pakotnes",
+  "nix_tab_services": "Pakalpojumi",
   "nix_catalog_unavailable": "Nix metadati nav pieejami. Mēģiniet vēlreiz vēlāk.",
   "nix_setup_title": "Iestatīt Nix pakotnes",
   "nix_setup_message": "LinuxToys var pārvaldīt Nix pakotnes, izmantojot deklaratīvu moduli. Jāpievērš uzmanība šādiem elementiem:",
