@@ -121,6 +121,180 @@ _nix_app_script() {
     printf '%s\n' "${base}/app/${name}"
 }
 
+# Git-backed history for the Nix files LinuxToys writes. The legacy one-shot
+# .bak is only kept as a degraded fallback when Git history is unavailable.
+_NIX_GIT_TX_ACTIVE=0
+_NIX_GIT_TX_LABEL=""
+_NIX_GIT_TX_ID=""
+_NIX_GIT_TX_ENTRIES=()
+_NIX_GIT_WARNED=0
+
+_nix_git_supported() {
+    command -v git >/dev/null 2>&1 \
+        && command -v python3 >/dev/null 2>&1 \
+        && command -v jq >/dev/null 2>&1
+}
+
+_nix_git_cli() {
+    python3 "$(_nix_app_script nix_git_cli.py)" "$@"
+}
+
+_nix_git_unavailable() {
+    if [ "$_NIX_GIT_WARNED" -eq 0 ]; then
+        _NIX_GIT_WARNED=1
+        printf 'Warning: Git history for Nix files is unavailable; using a one-shot .bak fallback.\n' >&2
+    fi
+}
+
+_nix_git_begin() {
+    _NIX_GIT_TX_ACTIVE=1
+    _NIX_GIT_TX_LABEL="${1:-Nix file update}"
+    _NIX_GIT_TX_ID="${_NIX_GIT_TX_ID:-$(date +%s)-$$}"
+    _NIX_GIT_TX_ENTRIES=()
+}
+
+_nix_git_clear() {
+    _NIX_GIT_TX_ACTIVE=0
+    _NIX_GIT_TX_LABEL=""
+    _NIX_GIT_TX_ID=""
+    _NIX_GIT_TX_ENTRIES=()
+}
+
+# Commit live user edits before the app writes this file. Returns non-zero when
+# Git history is unavailable so _nix_publish_file can fall back.
+_nix_git_prepare() {
+    local target="$1" label
+    [ "${LINUXTOYS_NIX_GIT_INTERNAL:-0}" = "1" ] && return 0
+    _nix_git_supported || return 1
+    label="${_NIX_GIT_TX_LABEL:-Nix file update}"
+    if ! _nix_git_cli prepare --path "$target" --label "$label" >/dev/null 2>&1; then
+        _nix_git_unavailable
+        return 1
+    fi
+    return 0
+}
+
+# Commit one app-written file and remember the commit for transaction rollback.
+_nix_git_record() {
+    local target="$1" output repo commit
+    [ "${LINUXTOYS_NIX_GIT_INTERNAL:-0}" = "1" ] && return 0
+    _nix_git_supported || return 0
+    output=$(_nix_git_cli record --path "$target" \
+        --label "${_NIX_GIT_TX_LABEL:-Nix file update}" \
+        --transaction "${_NIX_GIT_TX_ID:-}" 2>/dev/null) || {
+        _nix_git_unavailable
+        return 0
+    }
+    repo=$(printf '%s' "$output" | jq -r '.repo // empty' 2>/dev/null) || repo=""
+    commit=$(printf '%s' "$output" | jq -r '.commit // empty' 2>/dev/null) || commit=""
+    if [ -n "$repo" ] && [ -n "$commit" ] && [ "$_NIX_GIT_TX_ACTIVE" -eq 1 ]; then
+        _NIX_GIT_TX_ENTRIES+=("$repo"$'\t'"$commit")
+    fi
+    return 0
+}
+
+_nix_git_remove_target() {
+    local target="$1" directory
+    directory=$(dirname -- "$target")
+    if [ -w "$directory" ]; then
+        rm -f -- "$target"
+    else
+        declare -F sudo_ >/dev/null 2>&1 || return 1
+        sudo_ rm -f -- "$target"
+    fi
+}
+
+# Publish the files produced by a revert. Internal writes must not enter the
+# history a second time.
+_nix_git_apply_manifest() {
+    local manifest="$1" tmpdir path content delete=0 rc=0
+    [ -n "$manifest" ] || return 0
+    if ! printf '%s' "$manifest" | jq -e '.changes | type == "array"' \
+        >/dev/null 2>&1; then
+        printf 'Warning: the Nix history revert did not return a usable file list.\n' >&2
+        return 1
+    fi
+    tmpdir=$(printf '%s' "$manifest" | jq -r '.tmpdir // empty' 2>/dev/null) || tmpdir=""
+    while IFS=$'\t' read -r path content delete; do
+        [ -n "$path" ] || continue
+        if [ "$delete" = "1" ]; then
+            _nix_git_remove_target "$path" || rc=1
+            continue
+        fi
+        if [ -z "$content" ] || [ ! -f "$content" ]; then
+            printf 'Warning: missing restored content for %s.\n' "$path" >&2
+            rc=1
+            continue
+        fi
+        LINUXTOYS_NIX_GIT_INTERNAL=1 \
+            _nix_publish_file "$content" "$path" || rc=1
+    done < <(printf '%s' "$manifest" | jq -r \
+        '.changes[]? | [.path, (.content_path // ""), (if .delete then "1" else "0" end)] | @tsv' \
+        2>/dev/null)
+    [ -n "$tmpdir" ] && rm -rf -- "$tmpdir"
+    return "$rc"
+}
+
+# Revert all app commits recorded in the current transaction, newest first.
+# Each revert is a user-preserving three-way merge.
+_nix_git_rollback() {
+    local entry repo commit manifest rc=0 index
+    if ((${#_NIX_GIT_TX_ENTRIES[@]} == 0)); then
+        _nix_git_clear
+        return 0
+    fi
+    for (( index = ${#_NIX_GIT_TX_ENTRIES[@]} - 1; index >= 0; index-- )); do
+        entry=${_NIX_GIT_TX_ENTRIES[index]}
+        IFS=$'\t' read -r repo commit <<<"$entry"
+        [ -n "$repo" ] && [ -n "$commit" ] || continue
+        manifest=$(_nix_git_cli revert --repo "$repo" --sha "$commit" \
+            --label "${_NIX_GIT_TX_LABEL:-Nix file update}" 2>/dev/null) || {
+            printf 'Warning: could not revert Nix history commit %s.\n' \
+                "${commit:0:12}" >&2
+            rc=1
+            continue
+        }
+        _nix_git_apply_manifest "$manifest" || rc=1
+    done
+    _nix_git_clear
+    return "$rc"
+}
+
+# Explicit revert entry point for the UI/CLI.
+nix_git_revert_commit() {
+    local repo="$1" commit="$2" label="${3:-revert Nix change}" manifest
+    [ -n "$repo" ] && [ -n "$commit" ] || return 1
+    _nix_git_supported || return 2
+    manifest=$(_nix_git_cli revert --repo "$repo" --sha "$commit" \
+        --label "$label") || return 1
+    _nix_git_apply_manifest "$manifest"
+}
+
+# Revert every app commit that belongs to one transaction, newest first.
+nix_git_revert_transaction() {
+    local repo="$1" transaction="$2" label="${3:-revert Nix change}"
+    local -a commits
+    local commit index output rc=0
+    [ -n "$repo" ] && [ -n "$transaction" ] || return 1
+    _nix_git_supported || return 2
+    output=$(_nix_git_cli transaction-commits --repo "$repo" \
+        --transaction "$transaction" 2>/dev/null) || return 1
+    mapfile -t commits < <(printf '%s' "$output" | jq -r '.[]? // empty')
+    ((${#commits[@]})) || return 0
+    for ((index = ${#commits[@]} - 1; index >= 0; index--)); do
+        commit=${commits[index]}
+        [ -n "$commit" ] || continue
+        nix_git_revert_commit "$repo" "$commit" "$label" || rc=1
+    done
+    return "$rc"
+}
+
+nix_git_log() {
+    local target="$1" limit="${2:-20}"
+    _nix_git_supported || return 2
+    _nix_git_cli log --path "$target" --limit "$limit"
+}
+
 # The app and the shell must resolve the same queue file. Pending operations
 # are durable user data, so the Python resolver owns the path and migrates a
 # queue left at the historical cache location; the shell formula is only the
@@ -1871,21 +2045,27 @@ _nix_module_read_packages() {
 }
 
 # Publish a validated Nix file. User files are moved in place; root-owned system
-# files go through the shared sudo helper. A one-shot backup is kept unless the
-# user already has one.
+# files go through the shared sudo helper. A Git commit records the previous
+# user state and the app change separately. The legacy one-shot .bak is only a
+# fallback when Git history is unavailable.
 _nix_publish_file() {
     local source="$1" target="$2" directory backup corrupt
+    local internal="${LINUXTOYS_NIX_GIT_INTERNAL:-0}" git_ok=1
     directory=$(dirname -- "$target")
     backup="${target}.linuxtoys.bak"
     corrupt="${target}.linuxtoys-repair.bak"
     mkdir -p -- "$directory" 2>/dev/null || true
 
+    if [ "$internal" != "1" ] && _nix_git_prepare "$target"; then
+        git_ok=0
+    fi
+
     if command -v nix-instantiate >/dev/null 2>&1; then
         nix-instantiate --parse "$source" >/dev/null 2>&1 || return 1
-        # Keep one snapshot of a damaged file before it is replaced. The
-        # one-shot .linuxtoys.bak may already exist from an earlier release,
-        # so it cannot be the only recovery path for a corrupt module.
-        if [ -e "$target" ] \
+        # The corrupt snapshot is only needed when there is no Git history to
+        # keep the damaged content; a Git prepare already committed it.
+        if [ "$git_ok" -ne 0 ] && [ "$internal" != "1" ] \
+            && [ -e "$target" ] \
             && ! nix-instantiate --parse "$target" >/dev/null 2>&1; then
             if [ -w "$directory" ]; then
                 cp -p -- "$target" "$corrupt" 2>/dev/null || true
@@ -1897,23 +2077,29 @@ _nix_publish_file() {
     fi
 
     chmod 0644 "$source" 2>/dev/null || true
-    if [ ! -e "$backup" ]; then
-        if [ -e "$target" ]; then
-            if [ -w "$directory" ]; then
-                cp -p -- "$target" "$backup" 2>/dev/null || true
-            else
-                declare -F sudo_ >/dev/null 2>&1 && sudo_ cp -p -- "$target" "$backup" 2>/dev/null || true
+    if [ "$git_ok" -ne 0 ] && [ "$internal" != "1" ]; then
+        if [ ! -e "$backup" ]; then
+            if [ -e "$target" ]; then
+                if [ -w "$directory" ]; then
+                    cp -p -- "$target" "$backup" 2>/dev/null || true
+                else
+                    declare -F sudo_ >/dev/null 2>&1 && sudo_ cp -p -- "$target" "$backup" 2>/dev/null || true
+                fi
             fi
         fi
     fi
 
     if [ -w "$directory" ]; then
-        mv -f -- "$source" "$target"
+        mv -f -- "$source" "$target" || return 1
     else
         declare -F sudo_ >/dev/null 2>&1 || { rm -f -- "$source"; return 1; }
         sudo_ install -m 0644 -- "$source" "$target" || { rm -f -- "$source"; return 1; }
         rm -f -- "$source"
     fi
+    if [ "$git_ok" -eq 0 ] && [ "$internal" != "1" ]; then
+        _nix_git_record "$target"
+    fi
+    return 0
 }
 
 _nix_write_file() {
@@ -2387,9 +2573,9 @@ _nix_stash_linux_toys_nix_conf() {
         esac
     done <"$config"
     ((active)) || return 0
-    backup="${config}.linuxtoys.bak"
+    backup="${config}.linuxtoys-stash"
     while [ -e "$backup" ]; do
-        backup="${config}.linuxtoys.bak.$index"
+        backup="${config}.linuxtoys-stash.$index"
         index=$((index + 1))
     done
     mv -f -- "$config" "$backup" || return 1
@@ -2563,9 +2749,11 @@ nix_ensure_flatpak() {
         return 0
     fi
     _nix_mark_feature flatpak || return 1
-    _nix_ensure_system_config || return 1
-    _nix_rewrite_module system || return 1
-    _nix_rebuild system || return 1
+    _nix_git_begin "enable NixOS Flatpak"
+    _nix_ensure_system_config || { _nix_git_rollback; return 1; }
+    _nix_rewrite_module system || { _nix_git_rollback; return 1; }
+    _nix_rebuild system || { _nix_git_rollback; return 1; }
+    _nix_git_clear
     hash -r 2>/dev/null || true
     nix_flatpak_ready
 }
@@ -2587,9 +2775,11 @@ nix_ensure_appimage() {
         return 0
     fi
     _nix_mark_feature appimage || return 1
-    _nix_ensure_system_config || return 1
-    _nix_rewrite_module system || return 1
-    _nix_rebuild system || return 1
+    _nix_git_begin "enable NixOS AppImage"
+    _nix_ensure_system_config || { _nix_git_rollback; return 1; }
+    _nix_rewrite_module system || { _nix_git_rollback; return 1; }
+    _nix_rebuild system || { _nix_git_rollback; return 1; }
+    _nix_git_clear
     hash -r 2>/dev/null || true
     nix_appimage_ready
 }
@@ -2862,20 +3052,28 @@ _nix_apply_flake_module() {
         printf 'The flake module is empty or missing.\n' >&2
         return 1
     }
+    _nix_git_begin "apply Nix flakes ($scope)"
     if ! _nix_ensure_import "$scope"; then
         printf 'Could not integrate the LinuxToys Nix module for %s.\n' "$scope" >&2
+        _nix_git_rollback
         return 1
     fi
     target=$(_nix_flakes_module_path "$scope")
     if ! _nix_publish_file "$module_source" "$target"; then
         printf 'Could not write the imported flake module.\n' >&2
+        _nix_git_rollback
         return 1
     fi
     if ! _nix_link_flakes_module "$scope"; then
         printf 'Could not link the flake module into the LinuxToys Nix module.\n' >&2
+        _nix_git_rollback
         return 1
     fi
-    _nix_rebuild "$scope"
+    if ! _nix_rebuild "$scope"; then
+        _nix_git_rollback
+        return 1
+    fi
+    _nix_git_clear
 }
 
 nix_import_flake_module() {
@@ -3114,34 +3312,45 @@ nix_remove_packages() {
         ((${#service_remove[@]})) && service_changed=1
         [ "$main_changed" -eq 1 ] || [ "$extension_changed" -eq 1 ] \
             || [ "$service_changed" -eq 1 ] || continue
+        _nix_git_begin "remove Nix packages ($scope)"
 
         if [ "$extension_changed" -eq 1 ]; then
             extension_module=$(_nix_extensions_module_path "$scope")
-            extension_render=$(mktemp "${TMPDIR:-/tmp}/linuxtoys-nix-extensions.XXXXXX") || return 1
+            extension_render=$(mktemp "${TMPDIR:-/tmp}/linuxtoys-nix-extensions.XXXXXX") || {
+                _nix_git_rollback
+                return 1
+            }
             if ! _nix_extensions_cli remove-hosts "$scope" \
                 "$extension_module" "$extension_render" "${extension_remove[@]}" >/dev/null; then
                 printf 'Could not remove the Nix extension selection for %s.\n' "$scope" >&2
                 rm -f -- "$extension_render"
+                _nix_git_rollback
                 return 1
             fi
             if ! _nix_publish_file "$extension_render" "$extension_module"; then
                 printf 'Could not write the Nix extensions module for %s.\n' "$scope" >&2
                 rm -f -- "$extension_render"
+                _nix_git_rollback
                 return 1
             fi
         fi
         if [ "$service_changed" -eq 1 ]; then
             service_module=$(_nix_services_module_path "$scope")
-            service_render=$(mktemp "${TMPDIR:-/tmp}/linuxtoys-nix-services.XXXXXX") || return 1
+            service_render=$(mktemp "${TMPDIR:-/tmp}/linuxtoys-nix-services.XXXXXX") || {
+                _nix_git_rollback
+                return 1
+            }
             if ! _nix_services_cli remove "$scope" \
                 "$service_module" "$service_render" "${service_remove[@]}" >/dev/null; then
                 printf 'Could not remove the Nix service selection for %s.\n' "$scope" >&2
                 rm -f -- "$service_render"
+                _nix_git_rollback
                 return 1
             fi
             if ! _nix_publish_file "$service_render" "$service_module"; then
                 printf 'Could not write the Nix services module for %s.\n' "$scope" >&2
                 rm -f -- "$service_render"
+                _nix_git_rollback
                 return 1
             fi
         fi
@@ -3152,14 +3361,20 @@ nix_remove_packages() {
             # module is upgraded even when only a selection was removed.
             if ! _nix_write_module "$scope" "${kept[@]}"; then
                 printf 'Could not write the LinuxToys Nix module for %s.\n' "$scope" >&2
+                _nix_git_rollback
                 return 1
             fi
         fi
-        _nix_ensure_import "$scope" || return 1
-        if ! _nix_rebuild "$scope"; then
-            printf 'The %s Nix rebuild failed. The package was kept installed.\n' "$scope" >&2
+        if ! _nix_ensure_import "$scope"; then
+            _nix_git_rollback
             return 1
         fi
+        if ! _nix_rebuild "$scope"; then
+            printf 'The %s Nix rebuild failed. The package was kept installed.\n' "$scope" >&2
+            _nix_git_rollback
+            return 1
+        fi
+        _nix_git_clear
         changed=1
     done
     (($changed)) || {
@@ -3212,21 +3427,26 @@ nix_import_manifest() {
         mapfile -t current < <(_nix_module_read_packages "$scope")
         merged=("${current[@]}" "${incoming[@]}")
         mapfile -t merged < <(printf '%s\n' "${merged[@]}" | sed '/^$/d' | sort -u)
+        _nix_git_begin "import Nix manifest ($scope)"
         if ! _nix_write_module "$scope" "${merged[@]}"; then
             printf 'Could not write the LinuxToys Nix module for %s.\n' "$scope" >&2
+            _nix_git_rollback
             failed=1
             continue
         fi
         if ! _nix_ensure_import "$scope"; then
             printf 'Could not import the LinuxToys Nix module for %s.\n' "$scope" >&2
+            _nix_git_rollback
             failed=1
             continue
         fi
         if ! _nix_rebuild "$scope"; then
             printf 'The %s Nix rebuild failed. Manifest packages were not applied.\n' "$scope" >&2
+            _nix_git_rollback
             failed=1
             continue
         fi
+        _nix_git_clear
     done
 
     ((failed == 0)) || return 1
@@ -3344,6 +3564,7 @@ nix_apply_operations() {
     fi
 
     for scope in $scopes; do
+        _nix_git_begin "apply Nix package operations ($scope)"
         mapfile -t current < <(_nix_module_read_packages "$scope")
         wanted=()
         for attr in "${current[@]}"; do
@@ -3382,18 +3603,21 @@ nix_apply_operations() {
         extension_module=$(_nix_extensions_module_path "$scope")
         extension_render=$(mktemp "${TMPDIR:-/tmp}/linuxtoys-nix-extensions.XXXXXX") || {
             printf 'Could not prepare the Nix extensions module for %s.\n' "$scope" >&2
+            _nix_git_rollback
             failed=1
             continue
         }
         if ! _nix_extensions_cli apply "$scope" "$extension_module" "$queue" "$extension_render"; then
             printf 'Could not apply queued Nix extensions for %s.\n' "$scope" >&2
             rm -f -- "$extension_render"
+            _nix_git_rollback
             failed=1
             continue
         fi
         if ! _nix_publish_file "$extension_render" "$extension_module"; then
             printf 'Could not write the Nix extensions module for %s.\n' "$scope" >&2
             rm -f -- "$extension_render"
+            _nix_git_rollback
             failed=1
             continue
         fi
@@ -3403,18 +3627,21 @@ nix_apply_operations() {
         service_module=$(_nix_services_module_path "$scope")
         service_render=$(mktemp "${TMPDIR:-/tmp}/linuxtoys-nix-services.XXXXXX") || {
             printf 'Could not prepare the Nix services module for %s.\n' "$scope" >&2
+            _nix_git_rollback
             failed=1
             continue
         }
         if ! _nix_services_cli apply "$scope" "$service_module" "$queue" "$service_render"; then
             printf 'Could not apply queued Nix services for %s.\n' "$scope" >&2
             rm -f -- "$service_render"
+            _nix_git_rollback
             failed=1
             continue
         fi
         if ! _nix_publish_file "$service_render" "$service_module"; then
             printf 'Could not write the Nix services module for %s.\n' "$scope" >&2
             rm -f -- "$service_render"
+            _nix_git_rollback
             failed=1
             continue
         fi
@@ -3424,25 +3651,29 @@ nix_apply_operations() {
         # queued, so retrying must not assume the profile is current.
         if ! _nix_write_module "$scope" "${merged[@]}"; then
             printf 'Could not write the LinuxToys Nix module for %s.\n' "$scope" >&2
+            _nix_git_rollback
             failed=1
             continue
         fi
         if ! _nix_ensure_import "$scope"; then
             printf 'Could not import the LinuxToys Nix module for %s.\n' "$scope" >&2
+            _nix_git_rollback
             failed=1
             continue
         fi
         if ! _nix_verify_applied_packages "$scope" "$queue"; then
             printf 'The %s Nix module did not keep every queued package; pending operations were kept.\n' "$scope" >&2
+            _nix_git_rollback
             failed=1
             continue
         fi
         if ! _nix_rebuild "$scope"; then
             printf 'The %s Nix rebuild failed. Pending operations were kept.\n' "$scope" >&2
+            _nix_git_rollback
             failed=1
             continue
         fi
-
+        _nix_git_clear
         while IFS= read -r extension; do
             [ -n "$extension" ] && applied_ids+=("$extension")
         done < <(jq -r --arg scope "$scope" \

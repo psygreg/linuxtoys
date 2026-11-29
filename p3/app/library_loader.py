@@ -222,6 +222,11 @@ def script_environment(script_info, base_env=None):
         env["LINUXTOYS_NIX_QUEUE"] = queue_path
     else:
         env.pop("LINUXTOYS_NIX_QUEUE", None)
+    git_home = str(script_info.get("nix_git_home") or "").strip()
+    if git_home:
+        env["LINUXTOYS_NIX_GIT_HOME"] = git_home
+    else:
+        env.pop("LINUXTOYS_NIX_GIT_HOME", None)
     env.setdefault("LINUXTOYS_EXECUTION_SESSION_DIR", _execution_session_dir())
     # Reset for every invocation: a nested native/curated script must not inherit
     # the exemption granted to its plain Flatpak/Snap caller.

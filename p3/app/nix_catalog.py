@@ -1459,7 +1459,7 @@ def _materialize_script(function, name, description):
             f"{function}\n"
         )
     os.chmod(path, 0o700)
-    return {
+    info = {
         "name": name,
         "description": description,
         "icon": "nix.svg",
@@ -1471,6 +1471,15 @@ def _materialize_script(function, name, description):
         "reboot": "no",
         "repo": "",
     }
+    # Pin the Git history root into every generated Nix script so a sanitized
+    # terminal environment cannot split it from the app's state directory.
+    try:
+        from . import nix_git
+
+        info["nix_git_home"] = os.fspath(nix_git.STATE_ROOT)
+    except Exception:
+        pass
+    return info
 
 
 def materialize_setup():
