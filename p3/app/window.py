@@ -592,6 +592,8 @@ class AppWindow(
         self._nix_metadata_pending = False
         self._nix_runtime_preparing = False
         self._nix_runtime_pending = False
+        self._nix_startup_refresh_started = False
+        self._nix_startup_refresh_finished = False
         self._nix_watch_id = GLib.timeout_add_seconds(3, self._check_nix_source)
         self.connect("destroy", self._stop_nix_watch)
         self._nix_queue_was_pending = nix_queue.pending()
@@ -1010,7 +1012,6 @@ class AppWindow(
         return False
 
     def _check_nix_source(self):
-        self._ensure_nix_extensions_ready()
         fingerprint = nix_catalog.availability_fingerprint()
         if fingerprint == self._nix_source_fingerprint:
             return True
@@ -1021,9 +1022,36 @@ class AppWindow(
         self.load_categories()
         return True
 
+    def _refresh_nix_catalogs_after_startup(self):
+        """Refresh Nix package/service metadata after the first usable UI."""
+        if self._nix_startup_refresh_started:
+            return False
+        self._nix_startup_refresh_started = True
+        if not nix_catalog.enabled():
+            self._nix_startup_refresh_finished = True
+            return False
+        try:
+            nix_catalog.refresh_all_async(
+                callback=lambda _success: GLib.idle_add(
+                    self._finish_startup_nix_refresh
+                )
+            )
+        except Exception as error:
+            logger.warning("Could not start the Nix catalog refresh: %s", error)
+            self._finish_startup_nix_refresh()
+        return False
+
+    def _finish_startup_nix_refresh(self):
+        self._nix_startup_refresh_finished = True
+        return self._finish_nix_extensions_ready()
+
     def _ensure_nix_extensions_ready(self):
         """Populate the extension/service caches once per session, off the GTK thread."""
         if getattr(self, "_nix_extensions_checked", False):
+            return
+        if getattr(self, "_nix_startup_refresh_started", False) and not getattr(
+            self, "_nix_startup_refresh_finished", False
+        ):
             return
         if not nix_extensions.enabled():
             return
@@ -1228,6 +1256,7 @@ class AppWindow(
                 return
 
         category_info = self._nix_category_info()
+        self._ensure_nix_extensions_ready()
         try:
             # Register packages installed before registry integration and drop
             # entries for packages removed outside the queue.
@@ -3311,6 +3340,9 @@ class AppWindow(
         self.categories_view.set_sensitive(True)
         if self.should_start_random_timer and self.all_scripts:
             GLib.idle_add(self._deferred_start_random_scripts_refresh_timer)
+        # Nix discovery is a daemon-thread refresh after the main menu is
+        # painted; it never participates in the AppStream starter gate.
+        GLib.timeout_add_seconds(1, self._refresh_nix_catalogs_after_startup)
         return False
 
     def _start_startup_watermark_flush(self):
@@ -3610,7 +3642,7 @@ class AppWindow(
         if category_info.get("is_homebrew_category"):
             return appstream_parser.get_homebrew_available_entries()
         if category_info.get("is_nix_category"):
-            return appstream_parser.get_available_nix_entries()
+            return appstream_parser.get_available_nix_entries(kind="package")
         if category_info.get("is_aur_category"):
             # Keep AUR as a lazy Rust-backed sequence. Converting this to list()
             # materializes tens of thousands of Python dictionaries at once.
@@ -3648,7 +3680,7 @@ class AppWindow(
                 available.append(item)
         return available, installed
 
-    def _category_has_installed_items(self, category_info):
+    def _category_has_installed_items(self, category_info, kind=None):
         """Return whether this category needs the Available/Installed tab UI."""
         if not category_info or category_info.get("display_mode", "menu") == "checklist":
             return False
@@ -3665,7 +3697,7 @@ class AppWindow(
                 return False
         if category_info.get("is_nix_category"):
             try:
-                return bool(installed_packages.installed_nix_entries())
+                return bool(installed_packages.installed_nix_entries(kind=kind))
             except Exception:
                 return False
         if (
@@ -3760,20 +3792,29 @@ class AppWindow(
             GLib.timeout_add(100, populate_specials_when_ready)
             return
 
-        scripts = self._category_items_for_display(category_info)
         category_tab = getattr(flowbox, "_linuxtoys_category_tab", None)
-        if category_info.get("is_homebrew_category") and category_tab == "installed":
-            scripts = appstream_parser.get_installed_homebrew_entries()
-        elif category_info.get("is_nix_category") and category_tab == "installed":
-            scripts = installed_packages.installed_nix_entries()
-        elif category_tab in ("available", "installed") and not (
-            category_info.get("is_homebrew_category")
-            or category_info.get("is_nix_category")
-        ):
-            available, installed = self._partition_category_items(
-                category_info, scripts
-            )
-            scripts = available if category_tab == "available" else installed
+        nix_kind = getattr(flowbox, "_linuxtoys_nix_kind", None)
+        if category_info.get("is_nix_category") and nix_kind:
+            if category_tab == "installed":
+                scripts = installed_packages.installed_nix_entries(
+                    kind=nix_kind
+                )
+            else:
+                scripts = appstream_parser.get_available_nix_entries(
+                    kind=nix_kind
+                )
+        else:
+            scripts = self._category_items_for_display(category_info)
+            if category_info.get("is_homebrew_category") and category_tab == "installed":
+                scripts = appstream_parser.get_installed_homebrew_entries()
+            elif category_tab in ("available", "installed") and not (
+                category_info.get("is_homebrew_category")
+                or category_info.get("is_nix_category")
+            ):
+                available, installed = self._partition_category_items(
+                    category_info, scripts
+                )
+                scripts = available if category_tab == "available" else installed
         checklist_mode = category_info.get("display_mode", "menu") == "checklist"
         allow_drag = self._is_local_scripts_category(category_info)
 
@@ -4165,7 +4206,9 @@ class AppWindow(
             return
         tabs = getattr(view, "_linuxtoys_category_tabs", None)
         try:
-            has_installed = self._category_has_installed_items(category_info)
+            has_installed = self._category_has_installed_items(
+                category_info, getattr(view, "_linuxtoys_nix_kind", None)
+            )
         except Exception:
             has_installed = False
         if has_installed:
@@ -4179,6 +4222,13 @@ class AppWindow(
 
     def _load_category_view_flowboxes(self, view, category_info, defer_initial=True):
         """Populate both tabs of a tabbed category view, then refresh the switcher."""
+        inner_views = getattr(view, "_linuxtoys_nix_views", None)
+        if inner_views:
+            for inner in inner_views.values():
+                self._load_category_view_flowboxes(
+                    inner, category_info, defer_initial=defer_initial
+                )
+            return
         available_flowbox = getattr(view, "_linuxtoys_available_flowbox", None)
         if available_flowbox is None and self.scripts_view is view:
             available_flowbox = self.scripts_flowbox
@@ -4192,8 +4242,152 @@ class AppWindow(
                 )
         self._update_category_tabs_visibility(view, category_info)
 
+    def _create_nix_category_browser(self, content_name):
+        """Build the Nix Packages/Services top tabs around the normal browser.
+
+        Each top tab owns its own Available/Installed footer stack, so the
+        bottom tabs always describe the active collection.
+        """
+        outer_tabs = Gtk.Stack()
+        outer_tabs.set_transition_type(Gtk.StackTransitionType.NONE)
+        outer_tabs.set_transition_duration(140)
+        views = {}
+        labels = (
+            ("package", "packages", self.translations.get("nix_tab_packages", "Packages")),
+            ("service", "services", self.translations.get("nix_tab_services", "Services")),
+        )
+        for kind, name, label in labels:
+            available_flowbox = self.create_flowbox()
+            installed_flowbox = self.create_flowbox()
+            for flowbox, tab in (
+                (available_flowbox, "available"),
+                (installed_flowbox, "installed"),
+            ):
+                flowbox._linuxtoys_category_tab = tab
+                flowbox._linuxtoys_nix_kind = kind
+            view = gui_rs.stack_add_category_browser(
+                outer_tabs,
+                available_flowbox,
+                installed_flowbox,
+                name,
+                available_label=self.translations.get(
+                    "category_available", "Available"
+                ),
+                installed_label=self.translations.get(
+                    "app_page_installed", "Installed"
+                ),
+            )
+            view._linuxtoys_nix_kind = kind
+            outer_tabs.child_set_property(view, "title", label)
+            views[kind] = view
+
+        switcher = Gtk.StackSwitcher()
+        switcher.set_stack(outer_tabs)
+        switcher.get_style_context().add_class("category-header-tabs")
+        switcher.set_halign(Gtk.Align.FILL)
+        switcher.set_hexpand(True)
+        for child in switcher.get_children():
+            child.set_hexpand(True)
+            child.set_halign(Gtk.Align.FILL)
+
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        content.set_name("linuxtoys-nix-category-browser")
+        content.pack_start(switcher, False, False, 0)
+        content.pack_start(outer_tabs, True, True, 0)
+        outer_tabs.set_visible_child_name("packages")
+        return content, outer_tabs, switcher, views
+
+    def _set_nix_active_top_view(self, page, kind):
+        """Point the page's tab proxies at the selected Packages/Services view."""
+        views = getattr(page, "_linuxtoys_nix_views", None)
+        if not views:
+            return
+        view = views.get(kind) or views.get("package")
+        if view is None:
+            return
+        for attr in (
+            "_linuxtoys_available_flowbox",
+            "_linuxtoys_installed_flowbox",
+            "_linuxtoys_category_switcher",
+            "_linuxtoys_category_tabs",
+        ):
+            value = getattr(view, attr, None)
+            if value is not None:
+                setattr(page, attr, value)
+        if page is getattr(self, "scripts_view", None):
+            self.scripts_flowbox = getattr(
+                page, "_linuxtoys_available_flowbox", None
+            )
+
+    def _on_nix_top_tab_changed(self, stack, _pspec):
+        page = getattr(stack, "_linuxtoys_page", None)
+        if page is None:
+            return
+        name = str(stack.get_visible_child_name() or "")
+        kind = "service" if name == "services" else "package"
+        self._set_nix_active_top_view(page, kind)
+        return False
+
+    def _open_nix_category_view(self, category_info, *, loading=False):
+        """Open the split Nix Packages/Services browser."""
+        self._retain_current_category_view()
+
+        self.view_counter += 1
+        new_view_name = f"scripts_{self.view_counter}"
+        content_name = f"{new_view_name}__content"
+        content_view, top_tabs, top_switcher, views = (
+            self._create_nix_category_browser(content_name)
+        )
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        category_header = header.create_header(self.translations, category_info)
+        page.pack_start(category_header, False, False, 8)
+        if loading:
+            overlay = Gtk.Overlay()
+            overlay.add(content_view)
+            spinner = Gtk.Spinner()
+            spinner.set_size_request(64, 64)
+            spinner.set_halign(Gtk.Align.CENTER)
+            spinner.set_valign(Gtk.Align.CENTER)
+            spinner.set_no_show_all(True)
+            overlay.add_overlay(spinner)
+            page.pack_start(overlay, True, True, 0)
+            page._linuxtoys_aur_spinner = spinner
+            content_view.set_sensitive(False)
+        else:
+            page.pack_start(content_view, True, True, 0)
+
+        page._linuxtoys_category_header = category_header
+        page._linuxtoys_category_content = content_view
+        page._linuxtoys_category_info = category_info
+        page._linuxtoys_nix_top_tabs = top_tabs
+        page._linuxtoys_nix_top_switcher = top_switcher
+        page._linuxtoys_nix_views = views
+        top_tabs._linuxtoys_page = page
+        top_tabs.connect("notify::visible-child", self._on_nix_top_tab_changed)
+        self._set_nix_active_top_view(page, "package")
+
+        gui_rs.stack_attach_child(
+            self.main_stack, page, new_view_name, make_visible=False
+        )
+        page.show_all()
+
+        self.main_stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
+        self.scripts_flowbox = getattr(page, "_linuxtoys_available_flowbox", None)
+        self.scripts_view = page
+        self.show_scripts_view(category_info)
+
+        if loading:
+            page._linuxtoys_aur_spinner.show()
+            page._linuxtoys_aur_spinner.start()
+            return False
+
+        self._load_category_view_flowboxes(page, category_info)
+        return False
+
     def _open_aur_category_view(self, category_info, *, loading=False):
         """Open AUR/source categories through the shared category-view machinery."""
+        if category_info.get("is_nix_category"):
+            return self._open_nix_category_view(category_info, loading=loading)
         self._retain_current_category_view()
 
         self.view_counter += 1
