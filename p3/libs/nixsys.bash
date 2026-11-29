@@ -115,8 +115,50 @@ _nix_record_generated_flake() {
     _nix_reload_active_paths
 }
 
+_nix_app_script() {
+    local name="$1" base
+    base="${SCRIPT_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
+    printf '%s\n' "${base}/app/${name}"
+}
+
+# The app and the shell must resolve the same queue file. Pending operations
+# are durable user data, so the Python resolver owns the path and migrates a
+# queue left at the historical cache location; the shell formula is only the
+# fallback for an installation without a readable Python helper.
 _nix_queue_file() {
-    printf '%s\n' "${LINUXTOYS_NIX_QUEUE:-$(_nix_state_dir)/queue.json}"
+    local script output
+    if [ -z "${LINUXTOYS_NIX_QUEUE:-}" ]; then
+        script=$(_nix_app_script nix_queue_cli.py)
+        if command -v python3 >/dev/null 2>&1 && [ -r "$script" ]; then
+            if output=$(python3 "$script" path 2>/dev/null) && [ -n "$output" ]; then
+                printf '%s\n' "$output"
+                return 0
+            fi
+        fi
+    fi
+    printf '%s\n' "${LINUXTOYS_NIX_QUEUE:-${XDG_STATE_HOME:-${HOME:-}/.local/state}/linuxtoys/nix/queue.json}"
+}
+
+# Recover a damaged queue instead of treating it as empty. Prints the number
+# of salvaged operations so the caller can distinguish "nothing pending" from
+# "unreadable and unrecoverable".
+_nix_queue_repair() {
+    local script output
+    script=$(_nix_app_script nix_queue_cli.py)
+    command -v python3 >/dev/null 2>&1 || return 1
+    [ -r "$script" ] || return 1
+    output=$(python3 "$script" repair 2>/dev/null) || return 1
+    [ -n "$output" ] || return 1
+    printf '%s\n' "$output"
+}
+
+_nix_queue_repair_needed() {
+    local script output
+    script=$(_nix_app_script nix_queue_cli.py)
+    command -v python3 >/dev/null 2>&1 || return 1
+    [ -r "$script" ] || return 1
+    output=$(python3 "$script" repair-needed 2>/dev/null) || return 1
+    printf '%s\n' "$output"
 }
 
 # System features LinuxToys may add to the NixOS module on demand. The marker
@@ -1811,9 +1853,18 @@ EOF
 }
 
 _nix_module_read_packages() {
-    local scope="$1" module
+    local scope="$1" module script output
     module=$(_nix_module_for_scope "$scope")
     [ -f "$module" ] || return 0
+    # The parser recovers packages from the package list even when the managed
+    # markers were lost, duplicated or left behind by an interrupted write.
+    script=$(_nix_app_script nix_module_cli.py)
+    if command -v python3 >/dev/null 2>&1 && [ -r "$script" ]; then
+        if output=$(python3 "$script" packages "$module" 2>/dev/null); then
+            [ -n "$output" ] && printf '%s\n' "$output"
+            return 0
+        fi
+    fi
     sed -n "/$NIX_TOYS_BEGIN/,/$NIX_TOYS_END/p" "$module" \
         | grep -oE "pkgs\.[A-Za-z_][A-Za-z0-9_'-]*" \
         | sed 's/^pkgs\.//' || true
@@ -1823,13 +1874,26 @@ _nix_module_read_packages() {
 # files go through the shared sudo helper. A one-shot backup is kept unless the
 # user already has one.
 _nix_publish_file() {
-    local source="$1" target="$2" directory backup
+    local source="$1" target="$2" directory backup corrupt
     directory=$(dirname -- "$target")
     backup="${target}.linuxtoys.bak"
+    corrupt="${target}.linuxtoys-repair.bak"
     mkdir -p -- "$directory" 2>/dev/null || true
 
     if command -v nix-instantiate >/dev/null 2>&1; then
         nix-instantiate --parse "$source" >/dev/null 2>&1 || return 1
+        # Keep one snapshot of a damaged file before it is replaced. The
+        # one-shot .linuxtoys.bak may already exist from an earlier release,
+        # so it cannot be the only recovery path for a corrupt module.
+        if [ -e "$target" ] \
+            && ! nix-instantiate --parse "$target" >/dev/null 2>&1; then
+            if [ -w "$directory" ]; then
+                cp -p -- "$target" "$corrupt" 2>/dev/null || true
+            else
+                declare -F sudo_ >/dev/null 2>&1 \
+                    && sudo_ cp -p -- "$target" "$corrupt" 2>/dev/null || true
+            fi
+        fi
     fi
 
     chmod 0644 "$source" 2>/dev/null || true
@@ -1985,6 +2049,7 @@ _nix_ensure_maintenance() {
 
 _nix_write_module() {
     local scope="$1" target content flakes extensions services nvidia offload
+    local script render merged
     shift
     if [ "$scope" = "system" ]; then
         if ! _nix_system_paths_resolved; then
@@ -2033,6 +2098,30 @@ _nix_write_module() {
         fi
     fi
     content=$(_nix_render_module "$scope" "$@")
+    # Merge with the previous module instead of replacing it wholesale. This
+    # keeps hand-written imports (including flake imports), user package
+    # expressions and unrelated options when the generated skeleton changes.
+    script=$(_nix_app_script nix_module_cli.py)
+    if [ -f "$target" ] && command -v python3 >/dev/null 2>&1 && [ -r "$script" ]; then
+        render=$(mktemp "${TMPDIR:-/tmp}/linuxtoys-nix-render.XXXXXX") || return 1
+        merged=$(mktemp "${TMPDIR:-/tmp}/linuxtoys-nix-merge.XXXXXX") || {
+            rm -f -- "$render"
+            return 1
+        }
+        if ! printf '%s\n' "$content" >"$render" \
+            || ! python3 "$script" merge "$target" "$render" "$merged"; then
+            rm -f -- "$render" "$merged"
+            printf 'Could not merge the LinuxToys Nix module for %s.\n' "$scope" >&2
+            return 1
+        fi
+        rm -f -- "$render"
+        if _nix_publish_file "$merged" "$target"; then
+            rm -f -- "$merged"
+            return 0
+        fi
+        rm -f -- "$merged"
+        return 1
+    fi
     _nix_write_file "$target" "$content"
 }
 
@@ -3146,21 +3235,77 @@ nix_import_manifest() {
     return 0
 }
 
+_nix_scope_selects_package() {
+    local scope="$1" attr="$2" item
+    while IFS= read -r item; do
+        [ "$item" = "$attr" ] && return 0
+    done < <(_nix_module_read_packages "$scope")
+    while IFS= read -r item; do
+        [ "$item" = "$attr" ] && return 0
+    done < <(_nix_extension_hosts "$scope")
+    while IFS= read -r item; do
+        [ "$item" = "$attr" ] && return 0
+    done < <(_nix_service_names "$scope")
+    return 1
+}
+
+# A rebuild can succeed while the queued package never reached any module
+# (for example a damaged module that could not be parsed). Verify the write
+# before retiring the operation; otherwise the queue would be cleared and the
+# user would be left with the "no pending operations" result and no package.
+_nix_verify_applied_packages() {
+    local scope="$1" queue="$2" attr action failed=0
+    while IFS=$'\t' read -r attr action; do
+        [ -n "$attr" ] && [ "$action" = "install" ] || continue
+        if ! _nix_scope_selects_package "$scope" "$attr"; then
+            printf 'The queued Nix package %s was not written to the %s module.\n' \
+                "$attr" "$scope" >&2
+            failed=1
+        fi
+    done < <(jq -r --arg scope "$scope" \
+        '.operations[] | select((.kind // "package") == "package" and .scope == $scope) | [.attr, .action] | @tsv' \
+        "$queue" 2>/dev/null)
+    return "$failed"
+}
+
 nix_apply_operations() {
     local queue lock scopes scope attr action host extension
     local extension_module extension_render service_module service_render
     local -a current merged applied_ids
     local -A wanted
-    local failed=0 ids_json temporary
+    local failed=0 ids_json temporary repaired bad_kind bad_scope
     queue=$(_nix_queue_file)
     [ -s "$queue" ] || {
-        printf 'No pending Nix operations.\n'
+        printf 'No pending Nix operations (queue: %s).\n' "$queue"
         return 0
     }
     command -v jq >/dev/null 2>&1 || {
         printf 'jq is required to read the Nix queue.\n' >&2
         return 1
     }
+    # An unreadable queue is not an empty queue. Repair it first so a damaged
+    # file cannot silently clear the user's pending installs.
+    if ! jq -e 'type == "object" and (.operations | type == "array") and all(.operations[]; type == "object")' \
+        "$queue" >/dev/null 2>&1; then
+        printf 'Repairing the Nix queue...\n'
+        repaired=$(_nix_queue_repair) || repaired=""
+        if [ -z "$repaired" ] || [ "$repaired" = "0" ]; then
+            printf 'The Nix queue is unreadable and no pending operation could be recovered; the damaged file was kept as a backup.\n' >&2
+            return 1
+        fi
+        printf 'Recovered %s pending Nix operation(s).\n' "$repaired"
+        queue=$(_nix_queue_file)
+    fi
+    if [ "$(_nix_queue_repair_needed)" = "1" ]; then
+        printf 'Repairing malformed Nix queue entries...\n'
+        repaired=$(_nix_queue_repair) || repaired=""
+        if [ -z "$repaired" ] || [ "$repaired" = "0" ]; then
+            printf 'The Nix queue entries are invalid and could not be repaired; the damaged file was kept as a backup.\n' >&2
+            return 1
+        fi
+        printf 'Recovered %s pending Nix operation(s).\n' "$repaired"
+        queue=$(_nix_queue_file)
+    fi
     mkdir -p -- "$(dirname -- "$queue")" 2>/dev/null || true
     lock="${queue}.lock"
     exec 9>"$lock" || return 1
@@ -3172,7 +3317,31 @@ nix_apply_operations() {
     fi
 
     scopes=$(jq -r '.operations[].scope' "$queue" 2>/dev/null | sort -u)
-    [ -n "$scopes" ] || return 0
+    if [ -z "$scopes" ]; then
+        if jq -e '(.operations | length) > 0' "$queue" >/dev/null 2>&1; then
+            printf 'The Nix queue contains operations but none has a valid scope.\n' >&2
+            return 1
+        fi
+        printf 'No pending Nix operations (queue: %s).\n' "$queue"
+        return 0
+    fi
+    bad_kind=$(jq -r \
+        '.operations[] | (.kind // "package") | select(. != "package" and . != "extension" and . != "service")' \
+        "$queue" 2>/dev/null | head -n1)
+    bad_scope=$(jq -r \
+        '.operations[] | select((.scope // "") as $s | ($s != "home-manager" and $s != "system")) | (.id // "?")' \
+        "$queue" 2>/dev/null | head -n1)
+    if [ -n "$bad_kind" ] || [ -n "$bad_scope" ]; then
+        printf 'Repairing malformed Nix queue entries...\n'
+        repaired=$(_nix_queue_repair) || repaired=""
+        if [ -z "$repaired" ] || [ "$repaired" = "0" ]; then
+            printf 'The Nix queue entries are invalid and could not be repaired; the damaged file was kept as a backup.\n' >&2
+            return 1
+        fi
+        printf 'Recovered %s pending Nix operation(s).\n' "$repaired"
+        queue=$(_nix_queue_file)
+        scopes=$(jq -r '.operations[].scope' "$queue" 2>/dev/null | sort -u)
+    fi
 
     for scope in $scopes; do
         mapfile -t current < <(_nix_module_read_packages "$scope")
@@ -3260,6 +3429,11 @@ nix_apply_operations() {
         fi
         if ! _nix_ensure_import "$scope"; then
             printf 'Could not import the LinuxToys Nix module for %s.\n' "$scope" >&2
+            failed=1
+            continue
+        fi
+        if ! _nix_verify_applied_packages "$scope" "$queue"; then
+            printf 'The %s Nix module did not keep every queued package; pending operations were kept.\n' "$scope" >&2
             failed=1
             continue
         fi

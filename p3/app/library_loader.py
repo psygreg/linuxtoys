@@ -214,6 +214,14 @@ def script_environment(script_info, base_env=None):
         from app.architecture import require_overrides
     overrides = script_info.get("appstream_overrides") or script_info.get("overrides") or {}
     require_overrides(overrides, env["SCRIPT_DIR"], env.get("CACHE_DIR", ""))
+    # A generated Nix apply script carries the queue path resolved by the app.
+    # Pin it into the child so a sanitized terminal environment cannot point
+    # the shell at a different queue and report "no pending operations".
+    queue_path = str(script_info.get("nix_queue_path") or "").strip()
+    if queue_path:
+        env["LINUXTOYS_NIX_QUEUE"] = queue_path
+    else:
+        env.pop("LINUXTOYS_NIX_QUEUE", None)
     env.setdefault("LINUXTOYS_EXECUTION_SESSION_DIR", _execution_session_dir())
     # Reset for every invocation: a nested native/curated script must not inherit
     # the exemption granted to its plain Flatpak/Snap caller.

@@ -1374,6 +1374,14 @@ def module_path(scope):
 
 def _module_packages(path):
     try:
+        from . import nix_module
+
+        recovered = nix_module.read_packages(path)
+        if recovered:
+            return set(recovered)
+    except Exception:
+        pass
+    try:
         content = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return set()
@@ -1511,6 +1519,15 @@ def materialize_apply(translations=None):
         "nix_apply_operations_desc", script["description"]
     )
     script["registry_name"] = "Apply Nix package operations"
+    # Pin the queue file the app just wrote. The terminal process then reads
+    # exactly this path even if its HOME/XDG environment differs from the GUI's
+    # (a launch context may sanitize these variables).
+    try:
+        from . import nix_queue
+
+        script["nix_queue_path"] = os.fspath(nix_queue.effective_queue_path())
+    except Exception:
+        pass
     return script
 
 

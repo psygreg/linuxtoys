@@ -5,6 +5,11 @@ nothing is built until the user presses "Apply Nix package operations" on the
 queue view. Service operations (NixOS services with configurable options) and
 extension operations (plugins of a host package) use the same queue. The queue
 survives restarts so a pending rebuild is never lost.
+
+Pending operations are durable user data: the queue lives under the state
+directory, not the disposable cache directory. A queue left at the historical
+cache location is migrated on first read, a damaged queue is salvaged rather
+than silently treated as empty, and the unreadable original is kept beside it.
 """
 
 from __future__ import annotations
@@ -16,24 +21,90 @@ import threading
 import time
 from pathlib import Path
 
-from .atomic_io import atomic_write_json
+from .atomic_io import atomic_write_bytes, atomic_write_json
 
-QUEUE_PATH = Path(
-    os.environ.get(
-        "LINUXTOYS_NIX_QUEUE",
-        str(
-            Path(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"))
-            / "linuxtoys"
-            / "nix"
-            / "queue.json"
-        ),
-    )
-)
 SCHEMA = 2
 _VALID_SCOPES = ("home-manager", "system")
 _ATTR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_'-]*$")
 _LOCK = threading.RLock()
 _CHANGE_CALLBACK = None
+_LEGACY_MIGRATED = False
+
+
+def _override_path() -> Path | None:
+    value = os.environ.get("LINUXTOYS_NIX_QUEUE")
+    return Path(value) if value else None
+
+
+def _state_home() -> Path:
+    return Path(
+        os.environ.get("XDG_STATE_HOME")
+        or os.path.expanduser("~/.local/state")
+    )
+
+
+def _cache_home() -> Path:
+    return Path(
+        os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    )
+
+
+def queue_paths() -> tuple[Path, Path | None]:
+    """Return ``(primary, legacy)`` queue paths.
+
+    Pending installs are durable user data, not a rebuildable cache: a cache
+    cleaner must never make the queue view believe there is nothing to apply.
+    The historical cache path is still read and migrated once.
+    """
+    override = _override_path()
+    if override is not None:
+        return override, None
+    return (
+        _state_home() / "linuxtoys" / "nix" / "queue.json",
+        _cache_home() / "linuxtoys" / "nix" / "queue.json",
+    )
+
+
+QUEUE_PATH = queue_paths()[0]
+
+
+def _migrate_legacy(primary, legacy):
+    global _LEGACY_MIGRATED
+    if _LEGACY_MIGRATED or legacy is None or legacy == primary:
+        return
+    if primary.exists():
+        _LEGACY_MIGRATED = True
+        return
+    try:
+        data = legacy.read_bytes()
+    except OSError:
+        _LEGACY_MIGRATED = True
+        return
+    try:
+        atomic_write_bytes(primary, data, mode=0o600, fsync=True)
+    except OSError:
+        return
+    _LEGACY_MIGRATED = True
+
+
+def effective_queue_path():
+    """Path the shell and the app must agree on.
+
+    Prefers the durable state directory; falls back to the historical cache
+    location when the state directory is not writable. The legacy queue is
+    copied to the chosen path before it is returned.
+    """
+    primary, legacy = queue_paths()
+    _migrate_legacy(primary, legacy)
+    if primary.exists():
+        return primary
+    try:
+        primary.parent.mkdir(parents=True, exist_ok=True)
+        if os.access(primary.parent, os.W_OK):
+            return primary
+    except OSError:
+        pass
+    return legacy or primary
 
 
 def set_change_callback(callback):
@@ -59,21 +130,55 @@ def _created(record):
         return 0
 
 
-def _read():
+def _read_text(path):
     try:
-        payload = json.loads(QUEUE_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError, UnicodeError):
-        return {"schema": SCHEMA, "operations": []}
-    if not isinstance(payload, dict):
-        return {"schema": SCHEMA, "operations": []}
-    operations = payload.get("operations")
-    if not isinstance(operations, list):
-        operations = []
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
+
+
+def _decode_payload(text):
+    try:
+        payload = json.loads(text)
+    except (ValueError, TypeError, UnicodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _salvage_operations(text):
+    """Recover operation objects from a damaged/truncated queue file."""
+    decoder = json.JSONDecoder()
+    recovered = []
+    for match in re.finditer(r"\{", text):
+        try:
+            payload, _end = decoder.raw_decode(text, match.start())
+        except ValueError:
+            continue
+        if not isinstance(payload, dict):
+            continue
+        operations = payload.get("operations")
+        if isinstance(operations, list):
+            recovered.extend(
+                record for record in operations if isinstance(record, dict)
+            )
+            continue
+        if any(
+            key in payload
+            for key in ("attr", "service", "host", "id")
+        ) and "scope" in payload:
+            recovered.append(payload)
+    return recovered
+
+
+def _clean_operations(operations):
     clean = []
+    seen = set()
     for record in operations:
         if not isinstance(record, dict):
             continue
         kind = str(record.get("kind") or "package").strip() or "package"
+        if kind not in ("package", "extension", "service"):
+            continue
         scope = str(record.get("scope") or "").strip()
         action = str(record.get("action") or "").strip()
         if scope not in _VALID_SCOPES:
@@ -85,25 +190,22 @@ def _read():
             extension = str(record.get("extension") or "").strip()
             if not _ATTR_RE.fullmatch(host) or not _ATTR_RE.fullmatch(extension):
                 continue
-            clean.append(
-                {
-                    "id": str(
-                        record.get("id")
-                        or f"nix-ext:{host}:{extension}:{scope}"
-                    ),
-                    "kind": "extension",
-                    "host": host,
-                    "extension": extension,
-                    "name": str(record.get("name") or extension),
-                    "scope": scope,
-                    "action": action,
-                    "version": str(record.get("version") or ""),
-                    "icon": str(record.get("icon") or "nix.svg"),
-                    "created": _created(record),
-                }
-            )
-            continue
-        if kind == "service":
+            entry = {
+                "id": str(
+                    record.get("id")
+                    or f"nix-ext:{host}:{extension}:{scope}"
+                ),
+                "kind": "extension",
+                "host": host,
+                "extension": extension,
+                "name": str(record.get("name") or extension),
+                "scope": scope,
+                "action": action,
+                "version": str(record.get("version") or ""),
+                "icon": str(record.get("icon") or "nix.svg"),
+                "created": _created(record),
+            }
+        elif kind == "service":
             service = str(
                 record.get("service") or record.get("attr") or ""
             ).strip()
@@ -124,30 +226,27 @@ def _read():
                         isinstance(item, str) for item in value
                     ):
                         options[path] = value
-            clean.append(
-                {
-                    "id": str(
-                        record.get("id")
-                        or f"nix-service:{service}:{scope}"
-                    ),
-                    "kind": "service",
-                    "service": service,
-                    "attr": service,
-                    "name": str(record.get("name") or service),
-                    "scope": scope,
-                    "action": action,
-                    "options": options,
-                    "version": str(record.get("version") or ""),
-                    "icon": str(record.get("icon") or "nix.svg"),
-                    "created": _created(record),
-                }
-            )
-            continue
-        attr = str(record.get("attr") or "").strip()
-        if not _ATTR_RE.fullmatch(attr):
-            continue
-        clean.append(
-            {
+            entry = {
+                "id": str(
+                    record.get("id")
+                    or f"nix-service:{service}:{scope}"
+                ),
+                "kind": "service",
+                "service": service,
+                "attr": service,
+                "name": str(record.get("name") or service),
+                "scope": scope,
+                "action": action,
+                "options": options,
+                "version": str(record.get("version") or ""),
+                "icon": str(record.get("icon") or "nix.svg"),
+                "created": _created(record),
+            }
+        else:
+            attr = str(record.get("attr") or "").strip()
+            if not _ATTR_RE.fullmatch(attr):
+                continue
+            entry = {
                 "id": str(record.get("id") or f"nix:{attr}:{scope}"),
                 "kind": "package",
                 "attr": attr,
@@ -158,12 +257,114 @@ def _read():
                 "icon": str(record.get("icon") or "nix.svg"),
                 "created": _created(record),
             }
+        if entry["id"] in seen:
+            continue
+        seen.add(entry["id"])
+        clean.append(entry)
+    return clean
+
+
+def _payload(operations):
+    return {"schema": SCHEMA, "operations": _clean_operations(operations)}
+
+
+def _backup_text(path, text, suffix=".corrupt"):
+    try:
+        atomic_write_bytes(
+            path.with_name(path.name + suffix),
+            text.encode("utf-8", errors="replace"),
+            mode=0o600,
+            fsync=True,
         )
-    return {"schema": SCHEMA, "operations": clean}
+    except OSError:
+        pass
+
+
+def _read():
+    primary, legacy = queue_paths()
+    _migrate_legacy(primary, legacy)
+    text = _read_text(primary)
+    if text is None and not primary.exists() and legacy is not None:
+        text = _read_text(legacy)
+    if text is None or not text.strip():
+        return {"schema": SCHEMA, "operations": []}
+    payload = _decode_payload(text)
+    if payload is None:
+        operations = _clean_operations(_salvage_operations(text))
+        # Persist recovered operations so the queue view and the shell apply
+        # pass see the same state instead of one silently ignoring the file.
+        _backup_text(effective_queue_path(), text)
+        if operations:
+            try:
+                _write(_payload(operations))
+            except OSError:
+                pass
+        return _payload(operations)
+    raw_operations = payload.get("operations")
+    raw_operations = raw_operations if isinstance(raw_operations, list) else []
+    operations = _clean_operations(raw_operations)
+    if len(operations) != len(raw_operations):
+        # Malformed records are dropped from the actionable view, but the
+        # original file is kept for inspection/recovery.
+        _backup_text(effective_queue_path(), text)
+    return _payload(operations)
+
+
+def _backup_unreadable(path):
+    text = _read_text(path)
+    if not text or not text.strip():
+        return
+    if _decode_payload(text) is not None:
+        return
+    _backup_text(path, text)
 
 
 def _write(payload):
-    atomic_write_json(QUEUE_PATH, payload, separators=(",", ":"), fsync=True)
+    path = effective_queue_path()
+    _backup_unreadable(path)
+    atomic_write_json(path, payload, separators=(",", ":"), fsync=True)
+
+
+def repair_needed():
+    """Whether the raw queue contains records the app would drop or dedupe."""
+    primary, legacy = queue_paths()
+    _migrate_legacy(primary, legacy)
+    path = primary if primary.exists() else (legacy or primary)
+    text = _read_text(path)
+    if text is None or not text.strip():
+        return False
+    payload = _decode_payload(text)
+    if payload is None:
+        raw_operations = _salvage_operations(text)
+    else:
+        value = payload.get("operations")
+        raw_operations = value if isinstance(value, list) else []
+    return len(_clean_operations(raw_operations)) != len(raw_operations)
+
+
+def repair():
+    """Salvage whatever a damaged queue still contains and rewrite it.
+
+    Returns the number of operations recovered. The unreadable original is
+    kept next to the repaired queue as ``queue.json.corrupt``.
+    """
+    primary, legacy = queue_paths()
+    _migrate_legacy(primary, legacy)
+    path = primary if primary.exists() else (legacy or primary)
+    text = _read_text(path)
+    if text is None:
+        return 0
+    payload = _decode_payload(text)
+    if payload is None:
+        raw_operations = _salvage_operations(text)
+    else:
+        value = payload.get("operations")
+        raw_operations = value if isinstance(value, list) else []
+    operations = _clean_operations(raw_operations)
+    if len(operations) != len(raw_operations):
+        _backup_text(effective_queue_path(), text)
+    _write(_payload(operations))
+    return len(operations)
 
 
 def snapshot():
