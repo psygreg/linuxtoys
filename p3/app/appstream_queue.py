@@ -134,6 +134,22 @@ class AppStreamQueueView(Gtk.ScrolledWindow):
             service = str(record.get("service") or record.get("attr") or "").strip()
             if service:
                 secondary = f"{action_label} · {scope_label} · {service}"
+        elif record.get("kind") == "flake":
+            scopes = [
+                str(value or "").strip()
+                for value in (record.get("scopes") or [scope])
+                if str(value or "").strip()
+            ]
+            labels = [
+                self._translated("app_page_source_nix_system", "Nix (system)")
+                if value == "system"
+                else self._translated(
+                    "app_page_source_nix_home_manager", "Nix (home-manager)"
+                )
+                for value in scopes
+            ]
+            flake_label = self._translated("nix_flake_label", "Nix flake")
+            secondary = f"{action_label} · {flake_label} · {', '.join(labels)}"
         icon_path = ""
         icon_name = "nix.svg"
         path = get_icon_path("nix.svg")

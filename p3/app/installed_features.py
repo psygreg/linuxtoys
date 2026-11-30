@@ -2,8 +2,8 @@
 
 import os
 
-from . import get_icon_path, gui_rs, installed_packages, nix_catalog, parser, registry_utils
-from .gtk_common import Gtk
+from . import get_icon_path, gui_rs, installed_packages, nix_catalog, nix_queue, parser, registry_utils
+from .gtk_common import Gtk, resolve_symbolic_icon
 from .revert_helper import _get_executed_script_names
 
 
@@ -141,7 +141,9 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
             # Dependency protection overlay: the row stays listed as installed,
             # but removal is switched off while dependents exist.
             blockers = installed_packages.dependency_blockers(info)
+            pending = nix_queue.removal_pending(info)
             action.set_sensitive(not blockers)
+            self._set_action_mode(action, pending and not blockers)
             if blockers:
                 action.set_tooltip_text(
                     self.parent_window.translations.get(
@@ -150,7 +152,42 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
                         "on this feature",
                     )
                 )
+            elif pending:
+                action.set_tooltip_text(
+                    self.parent_window.translations.get(
+                        "queue_tooltip_active",
+                        "Operations are waiting in the queue",
+                    )
+                )
+            else:
+                action.set_tooltip_text(
+                    self.parent_window.translations.get(
+                        "term_view_remove", "Remove installed components"
+                    )
+                )
             action.connect("clicked", self._remove, info)
+
+    @staticmethod
+    def _set_action_mode(action, queue_mode):
+        """Switch one row action between Remove and the queue entry point."""
+        queue_mode = bool(queue_mode)
+        icon_name = resolve_symbolic_icon(
+            "system-run-symbolic" if queue_mode else "edit-delete-symbolic"
+        )
+        image = action.get_image()
+        if not isinstance(image, Gtk.Image):
+            image = Gtk.Image()
+            action.set_image(image)
+        image.set_from_icon_name(icon_name, Gtk.IconSize.BUTTON)
+        context = action.get_style_context()
+        context.remove_class("suggested-action")
+        context.remove_class("destructive-action")
+        context.remove_class("queue-remove")
+        if queue_mode:
+            context.add_class("suggested-action")
+        else:
+            context.add_class("destructive-action")
+            context.add_class("queue-remove")
 
     def _row_spec(self, info, key):
         icon_value = str(info.get("icon") or "application-x-executable")
@@ -171,6 +208,7 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
             info.get("is_appstream_entry")
             and self.parent_window._can_launch_appstream_app(info)
         )
+        queue_action = nix_queue.removal_pending(info)
         return {
             "key": key,
             "name": str(info.get("name", "")),
@@ -182,9 +220,16 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
             "spinner": False,
             "launch": launch,
             "action_kind": 2,
-            "destructive_action": True,
-            "action_tooltip": self.parent_window.translations.get(
-                "term_view_remove", "Remove installed components"
+            "destructive_action": not queue_action,
+            "action_tooltip": (
+                self.parent_window.translations.get(
+                    "queue_tooltip_active",
+                    "Operations are waiting in the queue",
+                )
+                if queue_action
+                else self.parent_window.translations.get(
+                    "term_view_remove", "Remove installed components"
+                )
             ),
         }
 

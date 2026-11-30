@@ -1,8 +1,23 @@
 import os
 
-from .gtk_common import Gdk, GLib, Gtk, load_scaled_pixbuf, widget_within
+from .gtk_common import (
+    Gdk,
+    GLib,
+    Gtk,
+    load_scaled_pixbuf,
+    resolve_symbolic_icon,
+    widget_within,
+)
 from gi.repository import Pango
-from . import get_icon_path, compat, nix_metadata, revert_helper, official_index, installed_packages
+from . import (
+    get_icon_path,
+    compat,
+    nix_metadata,
+    nix_queue,
+    revert_helper,
+    official_index,
+    installed_packages,
+)
 from .gtk_dialogs import run_message_dialog
 from .source_badges import badge_tooltip_text
 from .updater.update_dialog import scripts_blocked_by_version
@@ -743,10 +758,16 @@ class ItemWidgetFactory:
 
     def _is_script_removable(self, item_info):
         """Check if a script item is installed and can be removed."""
-        # Entries built by installed_packages.installed_nix_entries() come
-        # straight from the Nix registry, so they are installed by definition.
+        # Entries built by installed_packages.installed_nix_entries() come from
+        # the Nix registry/modules, but a completed removal can leave the card
+        # alive until the next rebuild. Verify package/service rows against the
+        # current observed state so removed entries stop looking installed.
+        # Imported flakes stay registry-driven: their state record removal is
+        # reflected by the registry sync, not the package snapshot.
         if item_info.get("installed_nix_entry"):
-            return True
+            if item_info.get("is_nix_flake"):
+                return installed_packages.nix_flake_installed(item_info)
+            return installed_packages.installed_source(item_info) is not None
         if item_info.get("appstream_source") == "homebrew":
             return installed_packages.installed_source(item_info) is not None
         # Use the search cache's pre-computed removable state whenever possible
@@ -785,6 +806,25 @@ class ItemWidgetFactory:
 
         return bool(revert_helper._load_last_execution(script_name))
 
+    @staticmethod
+    def _set_remove_button_mode(remove_btn, queue_action):
+        """Switch one card's removal control between Remove and Open queue."""
+        queue_action = bool(queue_action)
+        icon_name = resolve_symbolic_icon(
+            "system-run-symbolic" if queue_action else "edit-delete-symbolic"
+        )
+        image = remove_btn.get_image()
+        if not isinstance(image, Gtk.Image):
+            image = Gtk.Image()
+            remove_btn.set_image(image)
+        image.set_from_icon_name(icon_name, Gtk.IconSize.MENU)
+        context = remove_btn.get_style_context()
+        context.remove_class("suggested-action")
+        context.remove_class("destructive-action")
+        context.add_class(
+            "suggested-action" if queue_action else "destructive-action"
+        )
+
     def _set_item_removable_state(self, event_box, removable):
         """Toggle an existing card's removal affordance without rebuilding it."""
         remove_btn = getattr(event_box, "remove_button", None)
@@ -794,12 +834,12 @@ class ItemWidgetFactory:
             return False
 
         removable = bool(removable)
+        info = getattr(event_box, "info", None) or {}
+        queue_action = removable and nix_queue.removal_pending(info)
         # Dependency protection overlay: provider features stay recognized as
         # installed (installed-card styling), but the removal control is
         # switched off while dependents exist.
-        blockers = installed_packages.dependency_blockers(
-            getattr(event_box, "info", None) or {}
-        )
+        blockers = installed_packages.dependency_blockers(info)
         blocked = removable and bool(blockers)
 
         row = remove_btn.get_parent()
@@ -818,6 +858,7 @@ class ItemWidgetFactory:
             )
             label.set_margin_start(0 if removable else (0 if is_category else 22))
 
+        self._set_remove_button_mode(remove_btn, queue_action)
         if removable:
             remove_btn.set_no_show_all(False)
             remove_btn.show()
@@ -828,6 +869,13 @@ class ItemWidgetFactory:
                         "dependency_block_button_tooltip",
                         "Removal blocked: installed software still depends "
                         "on this feature",
+                    )
+                )
+            elif queue_action:
+                remove_btn.set_tooltip_text(
+                    self.translations.get(
+                        "queue_tooltip_active",
+                        "Operations are waiting in the queue",
                     )
                 )
             else:

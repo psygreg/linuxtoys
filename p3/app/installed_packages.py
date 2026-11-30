@@ -344,6 +344,43 @@ def _is_installed_nix_service(item):
         return False
 
 
+def nix_flake_installed(info):
+    """Whether an imported-flake row still has an actionable registry entry.
+
+    The state record may already be gone after a failed rebuild while the
+    registry transaction remains, so the registry is the removal authority.
+    """
+    if not isinstance(info, dict):
+        return False
+    registry_name = str(info.get("registry_name") or "").strip()
+    reference = str(
+        info.get("nix_flake_reference") or info.get("reference") or ""
+    ).strip()
+    ids = {
+        str(value or "").strip()
+        for value in (info.get("nix_flake_ids") or ())
+        if str(value or "").strip()
+    }
+    try:
+        from . import nix_registry
+
+        flakes = nix_registry.installed_flakes()
+    except Exception:
+        # A transient registry read failure must not hide a removable flake.
+        return True
+    for item in flakes:
+        if registry_name and str(item.get("registry_name") or "") == registry_name:
+            return True
+        if ids & {
+            str(value or "").strip()
+            for value in (item.get("nix_flake_ids") or ())
+        }:
+            return True
+        if reference and str(item.get("nix_flake_reference") or "") == reference:
+            return True
+    return False
+
+
 def installed_nix_entries(kind=None):
     """Installed Nix packages/services and imported flakes for Installed tabs.
 
@@ -624,8 +661,17 @@ def installed_source(info, executed_names=None):
         # This row was built from the installed Nix transaction and may carry
         # other selectable sources borrowed from the merged app. Removing or
         # opening it must keep acting on the Nix install, not on another source
-        # that happens to be installed too.
-        return info
+        # that happens to be installed too. Only report it installed while the
+        # declarative state still contains it; otherwise a completed removal
+        # would leave the card and app page stuck on Installed.
+        if match(info) is not None:
+            return info
+        try:
+            if nix_catalog.is_installed(info):
+                return info
+        except Exception:
+            pass
+        return None
     observed = match_any(info)
     if observed is not None:
         return observed.get("info")

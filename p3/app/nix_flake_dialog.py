@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 
-from . import nix_catalog, nix_flakes
+from . import nix_catalog, nix_flakes, nix_queue
 from .gtk_common import GLib, Gtk
 from .gtk_dialogs import run_message_dialog
 
@@ -23,6 +23,7 @@ class NixFlakeDialog(Gtk.Dialog):
         self.parent_window = parent_window
         self.info = None
         self.result_script = None
+        self.result_queue = False
         self._checkboxes = {}
         self._scope_values = []
         self._read_running = False
@@ -392,10 +393,8 @@ class NixFlakeDialog(Gtk.Dialog):
 
     def _on_remove_clicked(self, _button, record):
         try:
-            script = nix_flakes.materialize_removal(
-                record, translations=self.translations
-            )
-        except Exception as error:
+            nix_queue.add_flake_removal(record)
+        except (OSError, ValueError) as error:
             run_message_dialog(
                 self,
                 title=self._t("nix_flake_import_title", "Import Nix flake"),
@@ -405,7 +404,7 @@ class NixFlakeDialog(Gtk.Dialog):
                 default_response=Gtk.ResponseType.OK,
             )
             return
-        self.result_script = script
+        self.result_queue = True
         self.response(Gtk.ResponseType.OK)
 
 
@@ -424,6 +423,14 @@ def show_import_dialog(parent_window, initial_reference=""):
     dialog = NixFlakeDialog(parent_window, initial_reference=initial_reference)
     response = dialog.run()
     script = dialog.result_script
+    queued = dialog.result_queue
     dialog.destroy()
-    if response == Gtk.ResponseType.OK and script is not None:
+    if response != Gtk.ResponseType.OK:
+        return
+    if queued:
+        opener = getattr(parent_window, "_open_appstream_queue", None)
+        if opener is not None:
+            opener()
+        return
+    if script is not None:
         parent_window.open_term_view([script], auto_run=True)

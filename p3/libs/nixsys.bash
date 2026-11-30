@@ -3684,8 +3684,9 @@ _nix_verify_applied_packages() {
 nix_apply_operations() {
     local queue lock scopes scope attr action host extension
     local extension_module extension_render service_module service_render
-    local -a current merged applied_ids
-    local -A wanted
+    local flake_id flake_scope flake_source flake_target flake_output flake_scope_list
+    local -a current merged applied_ids flake_ids
+    local -A wanted flake_sources
     local failed=0 ids_json temporary repaired bad_kind bad_scope
     queue=$(_nix_queue_file)
     [ -s "$queue" ] || {
@@ -3729,7 +3730,7 @@ nix_apply_operations() {
         }
     fi
 
-    scopes=$(jq -r '.operations[].scope' "$queue" 2>/dev/null | sort -u)
+    scopes=$(jq -r '.operations[] | .scope, (.scopes[]?)' "$queue" 2>/dev/null | sed '/^$/d' | sort -u)
     if [ -z "$scopes" ]; then
         if jq -e '(.operations | length) > 0' "$queue" >/dev/null 2>&1; then
             printf 'The Nix queue contains operations but none has a valid scope.\n' >&2
@@ -3739,10 +3740,10 @@ nix_apply_operations() {
         return 0
     fi
     bad_kind=$(jq -r \
-        '.operations[] | (.kind // "package") | select(. != "package" and . != "extension" and . != "service")' \
+        '.operations[] | (.kind // "package") | select(. != "package" and . != "extension" and . != "service" and . != "flake")' \
         "$queue" 2>/dev/null | head -n1)
     bad_scope=$(jq -r \
-        '.operations[] | select((.scope // "") as $s | ($s != "home-manager" and $s != "system")) | (.id // "?")' \
+        '.operations[] | ((.scope // "") | select(. != "home-manager" and . != "system")), ((.scopes // [])[] | select(. != "home-manager" and . != "system"))' \
         "$queue" 2>/dev/null | head -n1)
     if [ -n "$bad_kind" ] || [ -n "$bad_scope" ]; then
         printf 'Repairing malformed Nix queue entries...\n'
@@ -3753,7 +3754,45 @@ nix_apply_operations() {
         fi
         printf 'Recovered %s pending Nix operation(s).\n' "$repaired"
         queue=$(_nix_queue_file)
-        scopes=$(jq -r '.operations[].scope' "$queue" 2>/dev/null | sort -u)
+        scopes=$(jq -r '.operations[] | .scope, (.scopes[]?)' "$queue" 2>/dev/null | sed '/^$/d' | sort -u)
+    fi
+
+    # Retire imported-flake state records and stage their remaining generated
+    # modules before the normal per-scope module write/rebuild. This keeps flake
+    # removals on the same declarative queue path as packages and lets a single
+    # rebuild apply both when they share a scope.
+    while IFS= read -r flake_id; do
+        [ -n "$flake_id" ] && flake_ids+=("$flake_id")
+    done < <(jq -r '.operations[] | select((.kind // "package") == "flake") | .ids[]?' \
+        "$queue" 2>/dev/null)
+    if ((${#flake_ids[@]})); then
+        flake_output=$(_nix_flake_cli remove "${flake_ids[@]}") || {
+            printf 'Could not remove the imported Nix flake.\n' >&2
+            return 1
+        }
+        if [ -z "$flake_output" ]; then
+            printf 'Could not determine which Nix module to rebuild for the removed flake.\n' >&2
+            return 1
+        fi
+        while IFS=$'\t' read -r flake_scope flake_source; do
+            [ -n "$flake_scope" ] && [ -n "$flake_source" ] || continue
+            case "$flake_scope" in
+                system|home-manager)
+                    flake_sources["$flake_scope"]="$flake_source"
+                    ;;
+                *)
+                    printf 'Invalid flake install scope: %s\n' "$flake_scope" >&2
+                    rm -f -- "$flake_source" 2>/dev/null || true
+                    return 1
+                    ;;
+            esac
+        done <<<"$flake_output"
+        flake_scope_list=""
+        if ((${#flake_sources[@]})); then
+            flake_scope_list=$(printf '%s\n' "${!flake_sources[@]}")
+        fi
+        scopes=$(printf '%s\n%s\n' "$scopes" "$flake_scope_list" \
+            | sed '/^$/d' | sort -u)
     fi
 
     for scope in $scopes; do
@@ -3790,6 +3829,19 @@ nix_apply_operations() {
 
         merged=()
         ((${#wanted[@]})) && mapfile -t merged < <(printf '%s\n' "${!wanted[@]}" | sort)
+
+        # Publish the staged imported-flake module before the main module write,
+        # so the single rebuild below sees the remaining flakes.
+        if [ -n "${flake_sources[$scope]:-}" ]; then
+            flake_target=$(_nix_flakes_module_path "$scope")
+            if ! _nix_publish_file "${flake_sources[$scope]}" "$flake_target"; then
+                printf 'Could not write the imported Nix flake module for %s.\n' "$scope" >&2
+                _nix_git_rollback
+                failed=1
+                continue
+            fi
+            unset 'flake_sources[$scope]'
+        fi
 
         # Extension selection is applied before the main module is written so
         # the wrapped hosts can be kept out of the plain package list.
@@ -3870,12 +3922,19 @@ nix_apply_operations() {
         while IFS= read -r extension; do
             [ -n "$extension" ] && applied_ids+=("$extension")
         done < <(jq -r --arg scope "$scope" \
-            '.operations[] | select(.scope == $scope) | .id' "$queue")
+            '.operations[] | select(.scope == $scope or ((.scopes // []) | index($scope))) | .id' "$queue")
     done
 
     if [ "$failed" -ne 0 ]; then
         printf 'Nix package operations did not fully complete.\n' >&2
         return 1
+    fi
+
+    if ((${#flake_ids[@]})); then
+        _nix_sync_flake_registry --removed "${flake_ids[@]}" \
+            || printf 'Warning: could not update the Nix flake Action Registry entries.\n' >&2
+        _nix_cleanup_flake_wrappers \
+            || printf 'Warning: could not clean up unused Nix flake wrappers.\n' >&2
     fi
 
     _nix_sync_registry || printf 'Warning: could not update the Nix Action Registry entries.\n' >&2

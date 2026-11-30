@@ -1,10 +1,11 @@
-"""Persistent queue for Nix package, service and extension operations.
+"""Persistent queue for Nix package, service, extension and flake operations.
 
-Nix installs are declarative: selecting a package records an operation here and
-nothing is built until the user presses "Apply Nix package operations" on the
-queue view. Service operations (NixOS services with configurable options) and
-extension operations (plugins of a host package) use the same queue. The queue
-survives restarts so a pending rebuild is never lost.
+Nix operations are declarative: selecting a package for installation or removal
+records an operation here and nothing is built until the user presses "Apply Nix
+package operations" on the queue view. Service operations (NixOS services with
+configurable options), extension operations (plugins of a host package) and
+imported-flake removals use the same queue. The queue survives restarts so a
+pending rebuild is never lost.
 
 Pending operations are durable user data: the queue lives under the state
 directory, not the disposable cache directory. A queue left at the historical
@@ -177,7 +178,7 @@ def _clean_operations(operations):
         if not isinstance(record, dict):
             continue
         kind = str(record.get("kind") or "package").strip() or "package"
-        if kind not in ("package", "extension", "service"):
+        if kind not in ("package", "extension", "service", "flake"):
             continue
         scope = str(record.get("scope") or "").strip()
         action = str(record.get("action") or "").strip()
@@ -238,6 +239,54 @@ def _clean_operations(operations):
                 "scope": scope,
                 "action": action,
                 "options": options,
+                "version": str(record.get("version") or ""),
+                "icon": str(record.get("icon") or "nix.svg"),
+                "created": _created(record),
+            }
+        elif kind == "flake":
+            # Imported flakes are removed as a group of state-record ids; the
+            # same reference can be imported at both configuration levels.
+            if action != "remove":
+                continue
+            raw_ids = record.get("ids")
+            ids = []
+            if isinstance(raw_ids, list):
+                for value in raw_ids:
+                    value = str(value or "").strip()
+                    if (
+                        not value
+                        or len(value) > 4096
+                        or any(ord(character) < 32 for character in value)
+                        or value in ids
+                    ):
+                        continue
+                    ids.append(value)
+            if not ids:
+                continue
+            raw_scopes = record.get("scopes")
+            if isinstance(raw_scopes, str):
+                raw_scopes = [raw_scopes]
+            scopes = []
+            for value in list(raw_scopes or ()) + [scope]:
+                value = str(value or "").strip()
+                if value in _VALID_SCOPES and value not in scopes:
+                    scopes.append(value)
+            if not scopes:
+                continue
+            reference = str(
+                record.get("reference") or record.get("name") or ""
+            ).strip()
+            entry = {
+                "id": str(
+                    record.get("id") or f"nix-flake:{reference or ids[0]}"
+                ),
+                "kind": "flake",
+                "reference": reference,
+                "name": str(record.get("name") or reference or ids[0]),
+                "ids": ids,
+                "scope": scopes[0],
+                "scopes": scopes,
+                "action": "remove",
                 "version": str(record.get("version") or ""),
                 "icon": str(record.get("icon") or "nix.svg"),
                 "created": _created(record),
@@ -417,6 +466,239 @@ def pending_extension_for(host, scope=None, action=None):
         and (not scope or record.get("scope") == scope)
         and (not action or record.get("action") == action)
     ]
+
+
+def pending_flake_for(info=None):
+    """Return the pending flake-removal record matching one installed flake."""
+    info = info if isinstance(info, dict) else {}
+    ids = {
+        str(value or "").strip()
+        for value in (info.get("nix_flake_ids") or ())
+        if str(value or "").strip()
+    }
+    direct_id = str(info.get("id") or "").strip()
+    if direct_id:
+        ids.add(direct_id)
+    reference = str(
+        info.get("nix_flake_reference")
+        or info.get("reference")
+        or ""
+    ).strip()
+    for record in snapshot():
+        if record.get("kind") != "flake" or record.get("action") != "remove":
+            continue
+        if ids & set(record.get("ids") or ()):
+            return record
+        if reference and str(record.get("reference") or "").strip() == reference:
+            return record
+    return None
+
+
+def removal_pending(info):
+    """Whether this installed Nix item already has a queued removal."""
+    if not isinstance(info, dict):
+        return False
+    source = str(info.get("appstream_source") or "").strip()
+    if source == "nix-flake" or info.get("is_nix_flake"):
+        return pending_flake_for(info) is not None
+    if (
+        source != "nix"
+        and not info.get("is_nix_package")
+        and not str(info.get("nix_name") or "").strip()
+    ):
+        return False
+    attr = str(info.get("nix_name") or info.get("package-name") or "").strip()
+    if not attr:
+        return False
+    return any(
+        record.get("action") == "remove"
+        for record in pending_for(attr)
+    ) or any(
+        record.get("action") == "remove"
+        for record in pending_service_for(attr)
+    )
+
+
+def removal_scopes(info):
+    """Return every scope where a package/service is installed or pending.
+
+    Nix has no single canonical level: the same attribute can be selected in
+    both the Home Manager and NixOS system modules. Removal actions use this so
+    queueing one removal covers every applied/pending level, matching the old
+    ``nix_remove_packages`` transaction that dropped the attribute everywhere.
+    """
+    attr = str(info.get("nix_name") or info.get("package-name") or "").strip()
+    if not _ATTR_RE.fullmatch(attr):
+        return []
+    scopes = []
+
+    def remember(scope):
+        scope = str(scope or "").strip()
+        if scope in _VALID_SCOPES and scope not in scopes:
+            scopes.append(scope)
+
+    configured = info.get("nix_scopes") or ()
+    # Service catalog entries publish every level the host can manage in
+    # ``nix_scopes``; that is availability, not installation. Only an
+    # installed row's declared scopes describe applied state. App-page/catalog
+    # entries are resolved from the modules below instead, so a removal does
+    # not schedule an unnecessary rebuild of an untouched level.
+    if info.get("installed_nix_entry"):
+        if isinstance(configured, str):
+            configured = [configured]
+        for scope in configured:
+            remember(scope)
+    try:
+        from . import nix_catalog
+
+        for scope, attrs in (nix_catalog.installed_packages() or {}).items():
+            if attr in (attrs or ()):
+                remember(scope)
+    except Exception:
+        pass
+    try:
+        from . import nix_services
+
+        for scope in nix_services.installed_service_scopes(attr):
+            remember(scope)
+    except Exception:
+        pass
+    for record in snapshot():
+        if str(record.get("attr") or record.get("service") or "") == attr:
+            remember(record.get("scope"))
+    if not scopes:
+        remember(info.get("nix_scope"))
+    return scopes
+
+
+def add_removal(info, scope=None):
+    """Queue removal of one package/service at every affected scope."""
+    attr = str(info.get("nix_name") or info.get("package-name") or "").strip()
+    if not _ATTR_RE.fullmatch(attr):
+        raise ValueError("Invalid Nix package name")
+    requested = str(scope or "").strip()
+    scopes = [requested] if requested else removal_scopes(info)
+    if not scopes:
+        scopes = [str(info.get("nix_scope") or "home-manager").strip()]
+    record_id = None
+    for item in scopes:
+        record_id = add(info, action="remove", scope=item)
+    return record_id
+
+
+def add_flake_removal(info):
+    """Queue removal of one imported flake in every imported scope."""
+    if not isinstance(info, dict):
+        raise ValueError("Invalid Nix flake record")
+    try:
+        from . import nix_flakes
+    except Exception as error:
+        raise ValueError(f"Nix flake state is unavailable: {error}") from error
+
+    raw_ids = info.get("nix_flake_ids") or info.get("ids") or ()
+    if isinstance(raw_ids, str):
+        raw_ids = [raw_ids]
+    ids = []
+    for value in raw_ids:
+        value = str(value or "").strip()
+        if value and value not in ids and not any(
+            ord(character) < 32 for character in value
+        ):
+            ids.append(value)
+    reference = str(
+        info.get("nix_flake_reference")
+        or info.get("reference")
+        or info.get("name")
+        or ""
+    ).strip()
+    direct_id = str(info.get("id") or "").strip()
+    if direct_id and direct_id not in ids:
+        try:
+            known_ids = {
+                str(record.get("id") or "")
+                for record in nix_flakes.imports()
+            }
+        except Exception:
+            known_ids = set()
+        if direct_id in known_ids:
+            ids.append(direct_id)
+    if not ids and reference:
+        try:
+            ids = list(nix_flakes.record_ids_for_reference(reference))
+        except Exception:
+            ids = []
+    if not ids:
+        raise ValueError("No imported Nix flake was selected")
+
+    raw_scopes = info.get("nix_flake_scopes") or info.get("scopes") or ()
+    if isinstance(raw_scopes, str):
+        raw_scopes = [raw_scopes]
+    scopes = []
+    for value in list(raw_scopes) + [info.get("scope")]:
+        value = str(value or "").strip()
+        if value in _VALID_SCOPES and value not in scopes:
+            scopes.append(value)
+    if not scopes:
+        wanted = set(ids)
+        try:
+            known_records = nix_flakes.imports()
+        except Exception:
+            known_records = []
+        for record in known_records:
+            if str(record.get("id") or "") in wanted:
+                scope = str(record.get("scope") or "").strip()
+                if scope in _VALID_SCOPES and scope not in scopes:
+                    scopes.append(scope)
+    if not scopes:
+        for value in ids:
+            scope = value.split(":", 1)[0]
+            if scope in _VALID_SCOPES and scope not in scopes:
+                scopes.append(scope)
+    if not scopes:
+        raise ValueError("No imported Nix flake scope was found")
+
+    display = str(
+        info.get("name")
+        or info.get("description")
+        or reference
+        or ids[0]
+    ).strip() or ids[0]
+    record_id = (
+        f"nix-flake:{reference or ids[0]}:{','.join(sorted(scopes))}"
+    )
+    with _LOCK:
+        payload = _read()
+        operations = [
+            record
+            for record in payload["operations"]
+            if not (
+                record.get("kind") == "flake"
+                and (
+                    str(record.get("id") or "") == record_id
+                    or set(record.get("ids") or ()) & set(ids)
+                )
+            )
+        ]
+        operations.append(
+            {
+                "id": record_id,
+                "kind": "flake",
+                "reference": reference,
+                "name": display,
+                "ids": ids,
+                "scope": scopes[0],
+                "scopes": scopes,
+                "action": "remove",
+                "version": str(
+                    info.get("nix_version") or info.get("appstream_version") or ""
+                ),
+                "icon": str(info.get("icon") or "nix.svg"),
+                "created": int(time.time()),
+            }
+        )
+        _write({"schema": SCHEMA, "operations": operations})
+    _notify()
+    return record_id
 
 
 def _service_capability(info, scope=None):
@@ -878,9 +1160,11 @@ def install_state(info):
     """Resolve the app-page state for a Nix source selection."""
     attr = str(info.get("nix_name") or info.get("package-name") or "").strip()
     scope = str(info.get("nix_scope") or "").strip()
-    # A service can live in either level; the page reflects whichever level
-    # actually owns the pending/installed selection.
-    if pending_service_for(attr):
+    # A service can live in either level, and a removal may be queued for a
+    # different/larger scope set than the selected source. Any pending
+    # package/service operation for the attribute keeps the page actionable
+    # through the queue view, whether it installs or removes.
+    if pending_service_for(attr) or pending_for(attr):
         return "nix_queued"
     try:
         from . import nix_services
@@ -889,9 +1173,6 @@ def install_state(info):
             return "installed"
     except Exception:
         pass
-    records = pending_for(attr, scope or None)
-    if records:
-        return "nix_queued"
     # A queued plugin install will wrap (and therefore install) its host on
     # apply, so the app page already counts it as queued.
     if pending_extension_for(attr, scope or None, action="install"):

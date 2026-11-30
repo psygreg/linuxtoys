@@ -669,6 +669,7 @@
   "nix_flake_import_desc": "Merge the imported flake outputs into the Nix configuration.",
   "nix_flake_remove_title": "Remove Nix flake: {name}",
   "nix_flake_remove_desc": "Remove this imported flake and rebuild the Nix configuration.",
+  "nix_flake_label": "Nix flake",
   "nix_queue_section": "Nix packages",
   "nix_apply_operations": "Apply Nix package operations",
   "nix_apply_operations_desc": "Rebuild the Home Manager and/or NixOS system profile.",

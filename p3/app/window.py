@@ -2305,72 +2305,58 @@ class AppWindow(
             installed_info = installed_packages.installed_source(info)
             if installed_info is not None:
                 info = installed_info
+        # A removal already queued for this Nix item turns the card/app-page
+        # action into the queue entry point, matching the install flow.
+        if nix_queue.removal_pending(info):
+            self._open_appstream_queue()
+            return
         if info.get("appstream_source") == "nix-flake":
-            # Imported flakes are declarative transactions like Nix packages,
-            # but their reverse operation removes only the state record for
-            # that flake and rebuilds the generated module.
-            if not str(info.get("registry_name") or "").strip():
-                logger.warning("Imported flake has no registry transaction: %s", info.get("name"))
-                return
-            if scripts_blocked_by_version(
-                self, self.translations, removable_script_info=info
-            ):
-                return
-            remove_entry = revert_helper.build_uninstall_script_entry(
-                info, self.translations
-            )
-            if remove_entry is None:
-                logger.warning(
-                    "Could not build a removal transaction for imported flake: %s",
-                    info.get("name"),
+            # Imported flakes share the package removal workflow: queue the
+            # state-record removal and let the user apply it from the queue.
+            try:
+                nix_queue.add_flake_removal(info)
+            except (OSError, ValueError) as error:
+                logger.warning("Could not queue Nix flake removal: %s", error)
+                gtk_dialogs.run_message_dialog(
+                    self,
+                    title="Nix",
+                    secondary_text=str(error),
+                    message_type=Gtk.MessageType.ERROR,
+                    buttons=[("OK", Gtk.ResponseType.OK)],
+                    default_response=Gtk.ResponseType.OK,
                 )
                 return
-            record_id = original_record_id or info.get("_appstream_queue_record_id")
-            self._appstream_runner.enqueue_removal(
-                info, remove_entry, record_id=record_id
-            )
             app_page = self.main_stack.get_child_by_name("app_page")
             if app_page is not None and hasattr(app_page, "refresh_install_state"):
                 app_page.refresh_install_state()
+            self._on_appstream_queue_changed()
             return
 
         if info.get("appstream_source") == "nix":
-            # Prefer the standard registry-driven uninstall transaction: it
-            # records the removal and keeps Action Registry/Installed Features
-            # consistent. Packages installed before registry integration fall
-            # back to the queue-only path.
-            remove_entry = None
-            if str(info.get("registry_name") or "").strip():
-                if scripts_blocked_by_version(
-                    self, self.translations, removable_script_info=info
-                ):
-                    return
-                remove_entry = revert_helper.build_uninstall_script_entry(
-                    info, self.translations
+            # Nix removals are declarative like Nix installs: record every
+            # affected scope in the persistent queue and let the user apply it
+            # from the queue view. Running a generated nix_remove_packages
+            # transaction in the hidden AppStream PTY removed packages without
+            # the normal queue/terminal flow and left installed cards stale.
+            try:
+                nix_queue.add_removal(info)
+            except (OSError, ValueError) as error:
+                logger.warning("Could not queue Nix removal: %s", error)
+                gtk_dialogs.run_message_dialog(
+                    self,
+                    title="Nix",
+                    secondary_text=str(error),
+                    message_type=Gtk.MessageType.ERROR,
+                    buttons=[("OK", Gtk.ResponseType.OK)],
+                    default_response=Gtk.ResponseType.OK,
                 )
-            if remove_entry is not None:
-                record_id = original_record_id or info.get("_appstream_queue_record_id")
-                self._appstream_runner.enqueue_removal(
-                    info, remove_entry, record_id=record_id
-                )
-            else:
-                scopes = info.get("nix_scopes") or [
-                    info.get("nix_scope") or "home-manager"
-                ]
-                try:
-                    for scope in dict.fromkeys(
-                        str(value or "").strip() for value in scopes
-                    ):
-                        if scope:
-                            nix_queue.add(
-                                info, action="remove", scope=scope
-                            )
-                except ValueError as error:
-                    logger.warning("Could not queue Nix removal: %s", error)
-                    return
+                return
             app_page = self.main_stack.get_child_by_name("app_page")
             if app_page is not None and hasattr(app_page, "refresh_install_state"):
                 app_page.refresh_install_state()
+            # Surface the queue button and switch the card's removal control to
+            # the queue entry point immediately.
+            self._on_appstream_queue_changed()
             return
 
         if not info.get("is_appstream_entry") or self._appstream_registry_managed(info):
@@ -2681,7 +2667,9 @@ class AppWindow(
         # A queue-driven removal mutates removable state while other views sit
         # visible in front: the search results keep their cards alive, and the
         # Installed Features view is likewise still rendered when visible.
-        self._refresh_search_result_removable_states()
+        # The category cards also switch their removal control to the queue
+        # entry point while a removal is pending.
+        self._refresh_removable_scripts(refresh_cache=False)
         self._refresh_installed_features_view()
 
         context = self.appstream_queue_button.get_style_context()
@@ -4326,6 +4314,10 @@ class AppWindow(
         name = str(stack.get_visible_child_name() or "")
         kind = "service" if name == "services" else "package"
         self._set_nix_active_top_view(page, kind)
+        # The inactive Packages/Services tab keeps its cards alive. A removal
+        # applied in the other tab must not leave it showing an Installed row
+        # with a stale action, so reconcile the now-active tab on switch.
+        self._refresh_removable_scripts(refresh_cache=False)
         return False
 
     def _open_nix_category_view(self, category_info, *, loading=False):
@@ -6462,6 +6454,43 @@ class AppWindow(
                         break
                 if membership_changed:
                     break
+
+            # Imported flakes have no Available-tab card that can cross the
+            # boundary, so a newly imported flake would otherwise stay missing
+            # until the category is reopened. Reconcile the registry-only rows
+            # when the package tab is active before deciding to rebuild.
+            if (
+                not membership_changed
+                and getattr(installed_flowbox, "_linuxtoys_nix_kind", None)
+                == "package"
+            ):
+                try:
+                    expected_flakes = {
+                        str(
+                            item.get("registry_name")
+                            or item.get("appstream_id")
+                            or item.get("name")
+                            or ""
+                        )
+                        for item in nix_registry.installed_flakes()
+                    }
+                    displayed_flakes = set()
+                    for child in installed_flowbox.get_children():
+                        info = getattr(child.get_child(), "info", None) or {}
+                        if not info.get("is_nix_flake"):
+                            continue
+                        displayed_flakes.add(
+                            str(
+                                info.get("registry_name")
+                                or info.get("appstream_id")
+                                or info.get("name")
+                                or ""
+                            )
+                        )
+                    if expected_flakes != displayed_flakes:
+                        membership_changed = True
+                except Exception as exc:
+                    logger.debug("Nix flake membership refresh failed: %s", exc)
 
             if membership_changed:
                 self._load_scripts_into_flowbox(
