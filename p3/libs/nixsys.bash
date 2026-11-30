@@ -1232,6 +1232,56 @@ nix_gpu_configured() {
     return 1
 }
 
+# Home Manager's genericLinux target is what publishes the user profile's XDG
+# data directories (application menu entries, icons, MIME types) to the desktop
+# session via systemd user environment. On non-NixOS hosts LinuxToys enables it
+# so Nix-installed GUI applications get a launcher on KDE/GNOME and every other
+# desktop that reads XDG_DATA_DIRS. An explicit true or false from the user is
+# authoritative and stops the migration from rewriting the module again.
+_nix_generic_linux_configured() {
+    local path
+    for path in \
+        "$(_nix_hm_module)" \
+        "$(_nix_hm_config_file)" \
+        "$(_nix_hm_dir)/home.nix" \
+        "$(_nix_hm_dir)/default.nix" \
+        "$(_nix_hm_dir)/flake.nix"; do
+        [ -f "$path" ] || continue
+        grep -qsE '^[[:space:]]*(targets\.)?genericLinux\.enable[[:space:]]*=[[:space:]]*(lib\.)?(mkDefault[[:space:]]+|mkForce[[:space:]]+)?(true|false)([[:space:]]*;)?[[:space:]]*(#.*)?$' "$path" \
+            && return 0
+        # Nested form: genericLinux = { enable = true|false; ... };
+        awk '
+            function braces(line,   n, i) {
+                n = 0
+                for (i = 1; i <= length(line); i++) {
+                    if (substr(line, i, 1) == "{") n++
+                    else if (substr(line, i, 1) == "}") n--
+                }
+                return n
+            }
+            function enable_value(line) {
+                return line ~ /^[[:space:]]*enable[[:space:]]*=[[:space:]]*(lib\.)?(mkDefault[[:space:]]+|mkForce[[:space:]]+)?(true|false)([[:space:]]*;)?[[:space:]]*(#.*)?$/
+            }
+            function inline_enable(line) {
+                return line ~ /[{][[:space:]]*enable[[:space:]]*=[[:space:]]*(lib\.)?(mkDefault[[:space:]]+|mkForce[[:space:]]+)?(true|false)/
+            }
+            /(^|[[:space:]])(targets\.)?genericLinux[[:space:]]*=[[:space:]]*\{/ {
+                if (inline_enable($0)) { found = 1; exit }
+                depth = braces($0)
+                if (depth > 0) inblock = 1
+                next
+            }
+            inblock {
+                if (depth == 1 && enable_value($0)) { found = 1; exit }
+                depth += braces($0)
+                if (depth <= 0) inblock = 0
+            }
+            END { exit(found ? 0 : 1) }
+        ' "$path" && return 0
+    done
+    return 1
+}
+
 _nix_module_imports_nvidia() {
     local module
     module=$(_nix_module_for_scope home-manager)
@@ -1280,6 +1330,10 @@ _nix_migrate_gpu_modules() {
 
 nix_gpu64_setup_ready() {
     nix_gpu_configured || return 1
+    # The base genericLinux target publishes the profile's menu entries and
+    # icons; treat a module without it as stale so the login refresh and the
+    # setup path upgrade it too.
+    _nix_generic_linux_configured || return 1
     ! _nix_gpu_env_polluted || return 1
     [ -e /run/opengl-driver ] || return 1
     [ -e /etc/tmpfiles.d/non-nixos-gpu.conf ] \
@@ -1460,6 +1514,12 @@ _nix_ensure_gpu64_setup() {
         changed=1
     elif [ "$offload_needed" -eq 1 ] && ! _nix_module_imports_gpu_offload; then
         # Legacy modules predate the generated PRIME offload module.
+        _nix_write_gpu_module || return 1
+        changed=1
+    elif ! _nix_generic_linux_configured; then
+        # Older generated modules only enabled the GPU sub-target, so the
+        # Home Manager profile's menu entries and icons never reached the
+        # desktop session. Rewriting publishes the XDG data dirs too.
         _nix_write_gpu_module || return 1
         changed=1
     fi
@@ -1926,7 +1986,7 @@ _nix_render_module() {
     local scope="$1"
     shift
     local allow_unfree="" flakes_import="" gpu_enable="" maintenance=""
-    local flatpak_enable="" appimage_enable="" manage_nix_conf=1 services_import=""
+    local generic_linux="" flatpak_enable="" appimage_enable="" manage_nix_conf=1 services_import=""
     local nvidia_import="" offload_import=""
     _nix_should_allow_unfree && allow_unfree="  nixpkgs.config.allowUnfree = true;"
     if [ "$scope" != "system" ] && nix_gpu_supported; then
@@ -1934,6 +1994,15 @@ _nix_render_module() {
         offload_import=" ./linuxtoys-gpu-offload.nix"
     fi
     flakes_import="  imports = [ ./$(_nix_extensions_import_name "$scope") ./$(_nix_flakes_import_name "$scope") ./$(_nix_services_import_name "$scope")$nvidia_import$offload_import ];"    services_import="$flakes_import"
+    if [ "$scope" != "system" ] && ! nix_is_nixos; then
+        generic_linux=$(cat <<'EOF'
+  # Publish the Home Manager profile's XDG data dirs (application menu
+  # entries, icons, MIME types) to the desktop session so Nix-installed GUI
+  # apps are discoverable. A user's explicit genericLinux setting still wins.
+  targets.genericLinux.enable = lib.mkDefault true;
+EOF
+)
+    fi
     if [ "$scope" != "system" ] && ! nix_is_nixos \
         && _nix_user_nix_conf_is_external; then
         manage_nix_conf=0
@@ -1950,6 +2019,11 @@ EOF
     fi
     if [ "$scope" != "system" ] && nix_gpu_supported; then
         gpu_enable="  targets.genericLinux.gpu.enable = true;"
+    elif [ "$scope" != "system" ] && ! nix_is_nixos; then
+        # gregOS links its own kernel-matched driver stack. Enabling the base
+        # genericLinux target (below) would otherwise flip Home Manager's GPU
+        # target on through its own default, which gregOS must not run.
+        gpu_enable="  targets.genericLinux.gpu.enable = lib.mkDefault false;"
     fi
     if [ "$scope" != "system" ] && ! nix_is_nixos; then
         if [ "$manage_nix_conf" -eq 1 ]; then
@@ -2014,6 +2088,7 @@ EOF
 {
 $allow_unfree
 $gpu_enable
+$generic_linux
 $maintenance
 $services_import
   home.packages = [
@@ -2866,6 +2941,12 @@ _nix_rebuild() {
     # setup by hand.
     if nix_gpu_supported; then
         _nix_migrate_gpu_modules || return 1
+    fi
+    # Older generated modules predate the base genericLinux target that
+    # publishes the Home Manager profile's menu entries and icons. Upgrade them
+    # before the switch so already-installed Nix apps become discoverable.
+    if ! nix_is_nixos && ! _nix_generic_linux_configured; then
+        _nix_rewrite_module "$scope" || return 1
     fi
     directory=$(_nix_hm_dir)
     hm_config=$(_nix_hm_config_file)

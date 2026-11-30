@@ -1125,7 +1125,7 @@ def _revert_script_preamble(reverse_commands):
     script_dir = os.environ.get('SCRIPT_DIR', os.path.dirname(os.path.dirname(__file__)))
 
     lines = [
-        "#!/bin/bash",
+        "#!/usr/bin/env bash",
         "# architectures: x86_64, aarch64",
         "set -eo pipefail",
         f'SCRIPT_DIR="{script_dir}"',
@@ -1135,8 +1135,14 @@ def _revert_script_preamble(reverse_commands):
 
     # Pre-authorize privileged package operations before the terminal can be locked.
     # Keep the existing direct-sudo detection for other unconditional reversals.
+    # Nix reversals are deliberately not pre-authorized: nix_remove_packages
+    # writes the user module and rebuilds it as the user, and escalates only
+    # when the affected scope really needs root (system module/rebuild). Asking
+    # for root up front made every Home Manager removal depend on the zenity
+    # password dialog, which the hidden AppStream PTY cannot service on some
+    # hosts even though nothing privileged was going to run.
     needs_sudo = any(
-        cmd.strip().startswith(("sudo ", "pkg_remove ", "pkg_install ", "nix_remove_packages "))
+        cmd.strip().startswith(("sudo ", "pkg_remove ", "pkg_install "))
         for cmd in reverse_commands
     )
 
@@ -1215,8 +1221,33 @@ def _write_revert_script(lines, prefix):
     return temp_path
 
 
+_NIX_REVERSE_PREFIXES = ("nix_remove_packages ", "nix_remove_flakes ")
+
+
+def _nix_git_home_for(reverse_commands):
+    """Return the Nix history root when a reversal writes Nix modules.
+
+    The generated apply scripts already pin LINUXTOYS_NIX_GIT_HOME so a
+    sanitized terminal environment cannot split the history. Reversals that
+    call ``nix_remove_packages``/``nix_remove_flakes`` write the same managed
+    files and must use the same history root.
+    """
+    if not any(
+        command.strip().startswith(_NIX_REVERSE_PREFIXES)
+        for command in reverse_commands
+    ):
+        return ""
+    try:
+        from . import nix_git
+
+        return os.fspath(nix_git.STATE_ROOT)
+    except Exception:
+        return ""
+
+
 def _revert_entry(script_info, translations, *, action_key, action_default,
-                  desc_key, desc_default, registry_prefix, temp_path):
+                  desc_key, desc_default, registry_prefix, temp_path,
+                  nix_git_home=""):
     """Assemble the shared script_info-like return shape for revert entries."""
     script_name_display = script_info.get("name", "Script")
     name = (
@@ -1232,7 +1263,7 @@ def _revert_entry(script_info, translations, *, action_key, action_default,
         script_info.get("registry_name") or script_name_display
     ).strip()
 
-    return {
+    entry = {
         "icon": script_info.get("icon", "application-x-executable"),
         "name": name,
         "registry_name": f"{registry_prefix}: {registry_identity}",
@@ -1246,6 +1277,9 @@ def _revert_entry(script_info, translations, *, action_key, action_default,
         "is_script": True,
         "cleanup_path": temp_path,
     }
+    if nix_git_home:
+        entry["nix_git_home"] = nix_git_home
+    return entry
 
 
 def build_uninstall_script_entry(script_info, translations=None):
@@ -1335,6 +1369,7 @@ def build_uninstall_script_entry(script_info, translations=None):
         ),
         registry_prefix="Remove",
         temp_path=temp_path,
+        nix_git_home=_nix_git_home_for(reverse_commands),
     )
 
 
@@ -1404,6 +1439,7 @@ def build_auto_revert_script_entry(script_info, transmap_path, translations=None
         ),
         registry_prefix="Auto-revert",
         temp_path=temp_path,
+        nix_git_home=_nix_git_home_for(reverse_commands),
     )
 
 def _build_reverse_commands(
