@@ -1330,6 +1330,7 @@ pkg_fromfile () {
     local _ostreecheck=0
     local _skip_user=0
     local _guest=0
+    local arg
     local -a _filtered_args=()
     for arg in "$@"; do
         if [[ "$arg" == "--ostreecheck" ]]; then
@@ -1342,6 +1343,12 @@ pkg_fromfile () {
             # inert data on the Linux host; the preflight still requires
             # native package metadata and host-ISA payload evidence.
             _guest=1
+        elif [[ -f "$arg" ]]; then
+            # APT only recognises a local package when the argument carries a
+            # path separator: a bare relative filename is read as a package
+            # name and fails with "Unable to locate package <file>". Resolve
+            # every existing file so all managers receive an unambiguous path.
+            _filtered_args+=("$(realpath -- "$arg")")
         else
             _filtered_args+=("$arg")
         fi

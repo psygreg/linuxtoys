@@ -51,7 +51,7 @@ if is_debian; then
     esac
 
     wget "https://developer.download.nvidia.com/compute/cuda/repos/debian$debian_ver/x86_64/cuda-keyring_1.1-1_all.deb"
-    pkg_fromfile cuda-keyring_1.1-1_all.deb
+    pkg_fromfile "./cuda-keyring_1.1-1_all.deb"
     sudo apt update
     pkg_install nvidia-open cuda-toolkit
     initramfs_upd
