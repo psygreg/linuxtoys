@@ -1,9 +1,9 @@
 #!/bin/bash
 # name: Nix Packages
-# version: 1.2
+# version: 1.3
 # description: nixpkgs_desc
 # icon: nix.svg
-# compat: arch, cachy, fedora, debian, ubuntu, suse
+# compat: arch, cachy, fedora, debian, ubuntu, suse, solus
 # repo: https://github.com/NixOS/nixpkgs
 # revert: arch, cachy, fedora
 # systemd: yes
@@ -35,11 +35,17 @@ elif is_fedora; then
 	sysd_enable nix-daemon.service
 	sysd_start nix-daemon.service
 else
-	sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --no-daemon && {
-		[ -f ~/.bashrc ] && { prep_edit ~/.bashrc && \
-			echo -e "\nsource \${HOME}/.nix-profile/etc/profile.d/nix.sh" >> ~/.bashrc;
-		}
-	}
+	# Elsewhere use the official installer in multi-user (daemon) mode, the
+	# setup upstream recommends. It needs root, creates the build users,
+	# enables nix-daemon and installs its shell profile integration
+	# system-wide for new login shells.
+	nix_installer=$(mktemp) || die "Failed to create a temporary file for the Nix installer"
+	trap 'rm -f -- "$nix_installer"' EXIT
+	curl --proto '=https' --tlsv1.2 -fsSL -o "$nix_installer" \
+		https://nixos.org/nix/install ||
+		die "Failed to download the Nix installer"
+	sudo_ sh "$nix_installer" --daemon --yes ||
+		die "Failed to install Nix"
 fi
 
 # Nix packages' bubblewrap wrappers bind /etc/zoneinfo. Some distributions
