@@ -9,6 +9,7 @@ from .local_scripts import LocalScriptsCtl
 from .updater.update_dialog import scripts_blocked_by_version
 from . import (
     app_page,
+    appstream_parser,
     gtk_dialogs,
     nix_extensions,
     nix_metadata,
@@ -471,6 +472,10 @@ class NavCtl:
 
     def open_app_page(self, info, preserve_previous=False):
         """Open a repository entry's optional details page without altering checklist state."""
+        # A row from the standalone Nix Packages browser only knows its Nix
+        # source. Resolve the merged AppStream entry so the page can offer the
+        # other sources too, with the Nix source still selected by default.
+        info = appstream_parser.nix_entry_with_source_options(info)
         if nix_metadata.entry_has_nix(info):
             info = nix_metadata.enrich(info)
         old_page = self.main_stack.get_child_by_name("app_page")

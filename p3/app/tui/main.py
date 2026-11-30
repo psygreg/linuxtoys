@@ -46,7 +46,7 @@ from textual.widgets import (
     Tabs,
 )
 
-from app import homebrew_catalog, nix_catalog
+from app import appstream_parser, homebrew_catalog, nix_catalog
 from app.lang_utils import detect_system_language
 from app.registry_utils import parse_registry_file
 from app.updater import version_gate
@@ -520,6 +520,9 @@ class HomeScreen(
                     severity="warning",
                 )
                 return
+            # Nix category rows come from the standalone Nix snapshot. Keep the
+            # merged app's other sources available while selecting Nix here.
+            info = appstream_parser.nix_entry_with_source_options(info)
             await show_app_page(
                 self,
                 info,

@@ -1228,6 +1228,93 @@ def find_entry_by_nix_attr(attr):
     )
 
 
+def _is_nix_source_entry(entry):
+    return str(
+        entry.get("appstream_source") or entry.get("source") or ""
+    ).strip() == "nix"
+
+
+def nix_entry_with_source_options(info):
+    """Return a Nix catalog row with the merged app's full source selector.
+
+    The standalone Nix Packages browser is built from the host Nix snapshot and
+    only knows Nix sources. When the shared AppStream catalog merged the same
+    application with another source, its app page should still offer every
+    source while keeping the Nix entry selected, so opening the page from the
+    Nix category behaves like the merged entry with Nix preselected.
+
+    Args:
+        info: A materialized Nix catalog row (possibly already merged).
+
+    Returns:
+        dict: The Nix source entry carrying the merged ``source_options``, or
+        the original row when there is no merged application to borrow from.
+    """
+    if not isinstance(info, dict) or not _is_nix_source_entry(info):
+        return info
+    # Service rows are configuration entries, not package sources, and rows
+    # built for an installed Nix package already carry the merged selector.
+    if info.get("nix_service") or info.get("nix_service_scope"):
+        return info
+    if any(
+        isinstance(option, dict) and not _is_nix_source_entry(option)
+        for option in (info.get("source_options") or ())
+    ):
+        return info
+
+    attr = nix_metadata.nix_attr(info)
+    if not attr:
+        return info
+    merged = find_entry_by_nix_attr(attr)
+    if not isinstance(merged, dict):
+        return info
+    options = [
+        option
+        for option in (merged.get("source_options") or ())
+        if isinstance(option, dict)
+    ]
+    merged_is_nix = _is_nix_source_entry(merged)
+    if merged_is_nix and not any(
+        not _is_nix_source_entry(option) for option in options
+    ):
+        return info
+
+    candidates = ([merged] if merged_is_nix else []) + options
+    target_key = source_option_key(info)
+    selected = next(
+        (
+            candidate
+            for candidate in candidates
+            if _is_nix_source_entry(candidate)
+            and nix_metadata.nix_attr(candidate) == attr
+            and source_option_key(candidate) == target_key
+        ),
+        None,
+    )
+    if selected is None:
+        selected = next(
+            (
+                candidate
+                for candidate in candidates
+                if _is_nix_source_entry(candidate)
+                and nix_metadata.nix_attr(candidate) == attr
+            ),
+            None,
+        )
+    if selected is None:
+        return info
+
+    result = dict(selected)
+    if options:
+        result["source_options"] = options
+    # The TUI picks ``recommended_source`` when nothing is installed, and both
+    # UIs mark that source with the LinuxToys badge. Inside the Nix category the
+    # Nix entry is the recommended/default source, while another source still
+    # wins when it owns the current installation.
+    result["recommended_source"] = source_option_key(selected)
+    return result
+
+
 def get_entries_for_category(
     scripts_dir,
     category_path,
