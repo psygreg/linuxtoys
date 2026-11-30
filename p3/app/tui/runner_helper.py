@@ -2405,13 +2405,17 @@ class ManifestRunnerMixin:
         try:
             if action == "remove":
                 record = selection.get("record") or {}
-                script = nix_flakes.materialize_removal(record)
+                script = nix_flakes.materialize_removal(
+                    record, translations=translations
+                )
             else:
                 info = selection.get("info") or {}
                 scope = str(selection.get("scope") or "")
                 keys = list(selection.get("keys") or ())
                 nix_flakes.add_import(info, scope, keys)
-                script = nix_flakes.materialize_apply(scope)
+                script = nix_flakes.materialize_apply(
+                    scope, translations=translations
+                )
         except Exception as exc:  # noqa: BLE001
             self.notify(
                 f"✗ Could not update the Nix flake configuration: {exc}",

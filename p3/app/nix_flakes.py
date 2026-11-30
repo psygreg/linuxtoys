@@ -1172,11 +1172,14 @@ def render_system_flake(system, hostname, module_name="configuration.nix"):
 """
 
 
-def materialize_removal(record):
+def materialize_removal(record, translations=None):
     """Create a terminal script that removes one imported flake and rebuilds.
 
     State is mutated only when the script actually runs, so cancelling the
-    terminal leaves the import and its registry transaction untouched.
+    terminal leaves the import and its registry transaction untouched. The
+    terminal viewer renders the run's title and short description, so the
+    returned metadata carries localized text while the script header keeps
+    the stable English identity used by the execution registry.
     """
     if not isinstance(record, dict):
         raise FlakeError("No imported flake was selected")
@@ -1186,6 +1189,10 @@ def materialize_removal(record):
         raise FlakeError("Invalid imported flake record")
     from urllib.parse import quote
 
+    if translations is None:
+        from .lang_utils import load_translations
+
+        translations = load_translations()
     encoded = quote(record_id, safe="")
     label = str(
         record.get("description")
@@ -1196,14 +1203,21 @@ def materialize_removal(record):
     # The label lands in a shell comment; never let flake metadata inject a
     # newline that would turn the rest into executable lines.
     label = _CONTROL.sub(" ", label).strip() or "Nix flake"
-    name = f"Remove Nix flake: {label}"
+    stable_name = f"Remove Nix flake: {label}"
+    display_name = translations.get(
+        "nix_flake_remove_title", "Remove Nix flake: {name}"
+    ).format(name=label)
+    description = translations.get(
+        "nix_flake_remove_desc",
+        "Remove this imported flake and rebuild the Nix configuration.",
+    )
     script_fd, script_path = tempfile.mkstemp(
         prefix="linuxtoys-flake-remove-", suffix=".sh"
     )
     with os.fdopen(script_fd, "w", encoding="utf-8") as handle:
         handle.write(
             "#!/usr/bin/env bash\n"
-            f"# name: {name}\n"
+            f"# name: {stable_name}\n"
             "# description: Remove this imported flake and rebuild the Nix configuration.\n"
             "# icon: nix.svg\n"
             "# architectures: x86_64, aarch64\n"
@@ -1214,8 +1228,9 @@ def materialize_removal(record):
         )
     os.chmod(script_path, 0o700)
     return {
-        "name": name,
-        "description": "Remove this imported flake and rebuild the Nix configuration.",
+        "name": display_name,
+        "description": description,
+        "registry_name": stable_name,
         "icon": "nix.svg",
         "path": script_path,
         "version": "",
@@ -1303,8 +1318,14 @@ def _active_module_name(scope):
     return "configuration.nix" if scope == "system" else "home.nix"
 
 
-def materialize_apply(scope, name=None):
-    """Create a terminal script that publishes and rebuilds the flake module."""
+def materialize_apply(scope, name=None, translations=None):
+    """Create a terminal script that publishes and rebuilds the flake module.
+
+    The terminal viewer renders the run's title and short description, so the
+    returned metadata carries localized text. A caller-provided ``name`` (a
+    repository listing name) wins over the generic action title, and the script
+    header keeps the stable English identity used by the execution registry.
+    """
     if scope not in ("home-manager", "system"):
         raise FlakeError("Invalid flake install scope")
     if scope == "home-manager" and "home-manager" not in nix_catalog.scopes():
@@ -1316,7 +1337,18 @@ def materialize_apply(scope, name=None):
         raise FlakeError(
             "Nix flakes are only available on x86_64 and aarch64 hosts"
         )
-    display_name = _CONTROL.sub(" ", str(name or "")).strip() or "Import Nix flake"
+    if translations is None:
+        from .lang_utils import load_translations
+
+        translations = load_translations()
+    stable_name = _CONTROL.sub(" ", str(name or "")).strip() or "Import Nix flake"
+    display_name = stable_name
+    if not str(name or "").strip():
+        display_name = translations.get("nix_flake_import_title", stable_name)
+    description = translations.get(
+        "nix_flake_import_desc",
+        "Merge the imported flake outputs into the Nix configuration.",
+    )
     username, home, hostname = _account()
     module_text = render_module(scope)
     module_name = _active_module_name(scope)
@@ -1341,7 +1373,7 @@ def materialize_apply(scope, name=None):
     with os.fdopen(script_fd, "w", encoding="utf-8") as handle:
         handle.write(
             "#!/usr/bin/env bash\n"
-            f"# name: {display_name}\n"
+            f"# name: {stable_name}\n"
             "# description: Merge the imported flake outputs into the Nix configuration.\n"
             "# icon: nix.svg\n"
             "# architectures: x86_64, aarch64\n"
@@ -1357,7 +1389,8 @@ def materialize_apply(scope, name=None):
     os.chmod(script_path, 0o700)
     return {
         "name": display_name,
-        "description": "Merge the imported flake outputs into the Nix configuration.",
+        "description": description,
+        "registry_name": stable_name,
         "icon": "nix.svg",
         "path": script_path,
         "version": "",

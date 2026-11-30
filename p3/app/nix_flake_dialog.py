@@ -349,7 +349,9 @@ class NixFlakeDialog(Gtk.Dialog):
             return
         try:
             nix_flakes.add_import(self.info, scope, keys)
-            script = nix_flakes.materialize_apply(scope)
+            script = nix_flakes.materialize_apply(
+                scope, translations=self.translations
+            )
         except Exception as error:
             run_message_dialog(
                 self,
@@ -390,7 +392,9 @@ class NixFlakeDialog(Gtk.Dialog):
 
     def _on_remove_clicked(self, _button, record):
         try:
-            script = nix_flakes.materialize_removal(record)
+            script = nix_flakes.materialize_removal(
+                record, translations=self.translations
+            )
         except Exception as error:
             run_message_dialog(
                 self,
