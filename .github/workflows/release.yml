@@ -295,13 +295,30 @@ jobs:
               -o ArchLinuxARM-aarch64-latest.tar.gz.sig \
               'http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz.sig'
           export GNUPGHOME="$RUNNER_TEMP/lt-gpg"
-          mkdir -p "$GNUPGHOME"
+          keys_dir="$GNUPGHOME/alarm-keys"
+          mkdir -p "$keys_dir"
           chmod 700 "$GNUPGHOME"
           for fp in $ALARM_KEY_FPS; do
               curl -fsSL --retry 5 --retry-delay 5 \
                   "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x${fp}" \
-                  | gpg --import
+                  -o "$keys_dir/${fp}.asc"
           done
+          # Import only the material the check needs: import-clean drops the
+          # third-party certifications bundled in the keyserver copies, whose
+          # signers are absent from this throwaway keyring (gpg otherwise logs
+          # them as unchecked, rejected for using SHA1, or bad). Allowing weak
+          # key signatures applies to those same certifications, which
+          # import-clean then removes; the rootfs signature is unaffected.
+          gpg --batch --no-auto-check-trustdb \
+              --import-options import-clean \
+              --allow-weak-key-signatures \
+              --import "$keys_dir"/*.asc
+          # The pinned fingerprints are the trust anchor, so mark exactly those
+          # keys ultimately trusted instead of leaving gpg to report an empty
+          # web of trust for the isolated keyring.
+          for fp in $ALARM_KEY_FPS; do
+              printf '%s:6:\n' "$fp"
+          done | gpg --batch --quiet --import-ownertrust
           gpg --status-fd 1 --verify ArchLinuxARM-aarch64-latest.tar.gz.sig \
               ArchLinuxARM-aarch64-latest.tar.gz 2>/dev/null \
               | grep '^\[GNUPG:\] VALIDSIG' > validsig.txt || true
