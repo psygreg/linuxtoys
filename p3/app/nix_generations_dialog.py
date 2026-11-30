@@ -27,6 +27,7 @@ class NixGenerationsDialog(Gtk.Dialog):
         self._destroyed = False
         self._load_running = False
         self._load_token = 0
+        self._gc_running = False
         self._pages: dict[str, dict[str, Any]] = {}
         self._scopes: tuple[str, ...] = nix_generations.available_scopes()
         self.connect("destroy", self._on_destroy)
@@ -88,6 +89,11 @@ class NixGenerationsDialog(Gtk.Dialog):
         self.refresh_button.connect("clicked", self._on_refresh_clicked)
         self.refresh_button.set_sensitive(bool(self._scopes))
         action_area.pack_start(self.refresh_button, False, False, 0)
+        self.gc_button = Gtk.Button(
+            label=self._t("nix_generations_gc", "Collect garbage")
+        )
+        self.gc_button.connect("clicked", self._on_gc_clicked)
+        action_area.pack_start(self.gc_button, False, False, 0)
         self.add_button(
             self._t("script_runner_close", "Close"), Gtk.ResponseType.CLOSE
         )
@@ -124,6 +130,110 @@ class NixGenerationsDialog(Gtk.Dialog):
 
     def _on_refresh_clicked(self, _button: Any) -> None:
         self._refresh()
+
+    def _gc_confirm_message(self) -> str:
+        names = [self._scope_name(scope) for scope in self._scopes]
+        if names:
+            message = self._t(
+                "nix_generations_gc_confirm",
+                "Run Nix garbage collection for {scopes}? Only store paths "
+                "no longer referenced by any generation are removed. "
+                "Generations are kept, and the automatic cleanup settings "
+                "are unchanged.",
+            ).format(scopes=" and ".join(names))
+        else:
+            message = self._t(
+                "nix_generations_gc_confirm_generic",
+                "Run Nix garbage collection? Only store paths no longer "
+                "referenced by any generation are removed. Generations are "
+                "kept, and the automatic cleanup settings are unchanged.",
+            )
+        if nix_generations.SYSTEM_SCOPE in self._scopes:
+            message = (
+                f"{message} "
+                + self._t(
+                    "nix_generations_gc_confirm_admin",
+                    "Administrator authentication is required for the "
+                    "system store.",
+                )
+            )
+        return message
+
+    def _on_gc_clicked(self, _button: Any) -> None:
+        if self._destroyed or self._gc_running:
+            return
+        response = run_message_dialog(
+            self,
+            title=self._t(
+                "nix_generations_gc_confirm_title", "Run garbage collection"
+            ),
+            secondary_text=self._gc_confirm_message(),
+            message_type=Gtk.MessageType.QUESTION,
+            buttons=[
+                (
+                    self._t("cancel_btn_label", "Cancel"),
+                    Gtk.ResponseType.CANCEL,
+                ),
+                (
+                    self._t("nix_generations_gc", "Collect garbage"),
+                    Gtk.ResponseType.OK,
+                ),
+            ],
+            default_response=Gtk.ResponseType.CANCEL,
+        )
+        if response != Gtk.ResponseType.OK:
+            return
+        self._gc_running = True
+        self.gc_button.set_label(
+            self._t("nix_generations_gc_running", "Collecting garbage…")
+        )
+        self.gc_button.set_sensitive(False)
+        threading.Thread(
+            target=self._gc_worker,
+            daemon=True,
+            name="linuxtoys-nix-garbage-collection",
+        ).start()
+
+    def _gc_worker(self) -> None:
+        try:
+            result = nix_generations.collect_garbage()
+        except Exception as error:  # surface the exact collection failure
+            GLib.idle_add(self._on_gc_failed, str(error))
+        else:
+            GLib.idle_add(self._on_gc_completed, result)
+
+    def _on_gc_completed(self, _result: Any) -> bool:
+        if self._destroyed:
+            return False
+        self._gc_running = False
+        self.gc_button.set_label(
+            self._t(
+                "nix_generations_gc_completed",
+                "Garbage collection completed",
+            )
+        )
+        self.gc_button.set_sensitive(False)
+        return False
+
+    def _on_gc_failed(self, message: str) -> bool:
+        if self._destroyed:
+            return False
+        self._gc_running = False
+        self.gc_button.set_label(
+            self._t("nix_generations_gc", "Collect garbage")
+        )
+        self.gc_button.set_sensitive(True)
+        run_message_dialog(
+            self,
+            title=self._t(
+                "nix_generations_gc_failed", "Garbage collection failed"
+            ),
+            secondary_text=message,
+            message_type=Gtk.MessageType.ERROR,
+            buttons=[("OK", Gtk.ResponseType.OK)],
+            default_response=Gtk.ResponseType.OK,
+        )
+        return False
 
     @staticmethod
     def _set_status(page: dict[str, Any], text: str) -> None:

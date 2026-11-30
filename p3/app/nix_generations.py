@@ -3,7 +3,9 @@
 The GUI dialog and the generated terminal scripts share this module so the
 dialog lists exactly the generations the shell helpers act on. Listing is
 read-only; activating or deleting a generation is materialized as a terminal
-script, keeping privileged NixOS operations inside the normal ``sudo_`` flow.
+script, while manual garbage collection runs in-process through the normal
+``sudo_`` askpass flow. Both keep privileged NixOS operations inside the
+standard escalation path.
 """
 
 from __future__ import annotations
@@ -58,9 +60,9 @@ def _profile_path(scope: str) -> Path:
     raise GenerationError(f"Unknown Nix generation scope: {scope}")
 
 
-def _nix_env_binary() -> str | None:
-    """Locate ``nix-env``: it shares its directory with the Nix binary."""
-    found = shutil.which("nix-env")
+def _nix_binary(name: str) -> str | None:
+    """Locate a Nix CLI tool, including when the desktop PATH lacks Nix."""
+    found = shutil.which(name)
     if found:
         return found
     try:
@@ -68,19 +70,35 @@ def _nix_env_binary() -> str | None:
     except Exception:
         nix = None
     if nix:
-        sibling = Path(nix).with_name("nix-env")
+        sibling = Path(nix).with_name(name)
         if sibling.is_file() and os.access(sibling, os.X_OK):
             return str(sibling)
     for candidate in (
-        Path("~/.nix-profile/bin/nix-env").expanduser(),
-        Path("~/.local/state/nix/profile/bin/nix-env").expanduser(),
-        Path("/nix/var/nix/profiles/default/bin/nix-env"),
-        Path("/run/current-system/sw/bin/nix-env"),
-        Path("/usr/bin/nix-env"),
+        Path(f"~/.nix-profile/bin/{name}").expanduser(),
+        Path(f"~/.local/state/nix/profile/bin/{name}").expanduser(),
+        Path(f"/nix/var/nix/profiles/default/bin/{name}"),
+        Path(f"/run/current-system/sw/bin/{name}"),
+        Path(f"/usr/bin/{name}"),
     ):
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
     return None
+
+
+def _nix_system_binary(name: str) -> str | None:
+    """Prefer the system profile's tool when the pass runs through sudo."""
+    for candidate in (
+        Path(f"/run/current-system/sw/bin/{name}"),
+        Path(f"/nix/var/nix/profiles/default/bin/{name}"),
+    ):
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return _nix_binary(name)
+
+
+def _nix_env_binary() -> str | None:
+    """Locate ``nix-env``: it shares its directory with the Nix binary."""
+    return _nix_binary("nix-env")
 
 
 def _generation_link(profile: Path, generation: int) -> Path:
@@ -255,6 +273,114 @@ def scan() -> dict[str, dict[str, object]]:
         except Exception as error:  # surface the exact read failure
             result[scope] = {"generations": [], "error": str(error)}
     return result
+
+
+_GC_PRIVILEGED_SCRIPT = (
+    'source "$1/libs/linuxtoys.bash" || exit $?\n'
+    'sudo_ "$2"\n'
+)
+
+
+def _script_dir() -> Path:
+    """Return the LinuxToys tree containing the shell libraries."""
+    configured = os.environ.get("SCRIPT_DIR", "")
+    if configured:
+        candidate = Path(configured)
+        if (candidate / "libs" / "linuxtoys.bash").is_file():
+            return candidate
+    return Path(__file__).resolve().parents[1]
+
+
+def _gc_output(result: subprocess.CompletedProcess) -> str:
+    """Return a bounded summary of the collector output for error dialogs."""
+    lines = []
+    for stream in (result.stdout, result.stderr):
+        for line in str(stream or "").splitlines():
+            if line.strip():
+                lines.append(line.rstrip())
+    if len(lines) > 20:
+        lines = lines[-20:]
+    return "\n".join(lines)
+
+
+def _run_garbage_collection(binary: str, *, privileged: bool = False) -> str:
+    """Run one ``nix-collect-garbage`` pass and return its output summary."""
+    script_dir = _script_dir()
+    environment = os.environ.copy()
+    environment["SCRIPT_DIR"] = str(script_dir)
+    if privileged and os.geteuid() != 0:
+        # The system profile's roots belong to root, so this pass goes through
+        # the same askpass/sudo path as every other privileged LinuxToys action.
+        command = [
+            "/bin/bash",
+            "-c",
+            _GC_PRIVILEGED_SCRIPT,
+            "linuxtoys-nix-gc",
+            str(script_dir),
+            binary,
+        ]
+    else:
+        command = [binary]
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=7200,
+            env=environment,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise GenerationError(
+            "Nix garbage collection timed out after two hours."
+        ) from error
+    except (OSError, subprocess.SubprocessError) as error:
+        raise GenerationError(
+            f"Could not run nix-collect-garbage: {error}"
+        ) from error
+    output = _gc_output(result)
+    if result.returncode != 0:
+        raise GenerationError(
+            output
+            or f"nix-collect-garbage exited with status {result.returncode}."
+        )
+    return output
+
+
+def collect_garbage() -> dict[str, object]:
+    """Run a manual Nix garbage collection without deleting generations.
+
+    The unprivileged pass collects the caller's roots (Home Manager and the
+    user profile). On NixOS the system profile's roots belong to root, so a
+    second pass runs through the normal ``sudo_`` askpass flow when the system
+    scope exists. Neither pass calls ``--delete-old``/``--delete-older-than``:
+    generation cleanup remains owned by the subsystem's automatic maintenance.
+    """
+    binary = _nix_binary("nix-collect-garbage")
+    if not binary:
+        raise GenerationError("nix-collect-garbage is not available.")
+    scopes = available_scopes()
+    outputs = []
+    if os.geteuid() == 0:
+        # A single root pass covers every profile on the host.
+        output = _run_garbage_collection(binary)
+        if output:
+            outputs.append(output)
+    else:
+        output = _run_garbage_collection(binary)
+        if output:
+            outputs.append(output)
+        if SYSTEM_SCOPE in scopes:
+            system_binary = _nix_system_binary("nix-collect-garbage")
+            output = _run_garbage_collection(
+                system_binary or binary, privileged=True
+            )
+            if output:
+                outputs.append(output)
+    return {
+        "scopes": list(scopes),
+        "output": "\n".join(outputs),
+    }
 
 
 def _generation_number(generation: object) -> int:
