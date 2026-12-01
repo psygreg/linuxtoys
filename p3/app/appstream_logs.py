@@ -20,13 +20,18 @@ LOG_KEEP = 20
 # transcript when a dispatch command spans lines (the old shlex.quote output
 # preserved literal newlines). It is terminal noise, never job output.
 _PS2_LINE = re.compile(r"^\s*>\s*$")
+# Terminal protocol that predates the newer cleanup pass can still be present
+# in historical transcripts; drop it before reporting.
+_ANSI_ESCAPE = re.compile(
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_]|[ -/]+[0-?]*[@-~])"
+)
 
 
 def _clean_transcript_text(text):
-    """Drop PTY continuation prompts and collapse the blank runs they leave."""
+    """Drop PTY prompts/escapes and collapse the blank runs they leave."""
     lines = []
     blank = False
-    for line in str(text or "").splitlines():
+    for line in _ANSI_ESCAPE.sub("", str(text or "")).splitlines():
         if _PS2_LINE.match(line):
             continue
         if not line.strip():

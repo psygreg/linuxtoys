@@ -50,6 +50,11 @@ class AppStreamRunner:
     _ANSI_SINGLE_RE = re.compile(
         rb"\x1b[@-_]"
     )
+    # ESC with intermediate bytes, e.g. the character-set designation
+    # ESC ( B that otherwise survives as a literal "(B" in logs.
+    _ANSI_ESC_INTERMEDIATE_RE = re.compile(
+        rb"\x1b[ -/]+[0-?]*[@-~]"
+    )
 
     # Internal result used when the AUR pre-install inspection blocks a package.
     _AUR_SECURITY_BLOCKED = aur_security.AUR_SECURITY_BLOCKED
@@ -1497,6 +1502,7 @@ class AppStreamRunner:
         raw = cls._ANSI_OSC_RE.sub(b"", raw)
         raw = cls._ANSI_CSI_RE.sub(b"", raw)
         raw = cls._ANSI_SINGLE_RE.sub(b"", raw)
+        raw = cls._ANSI_ESC_INTERMEDIATE_RE.sub(b"", raw)
 
         # Model the two terminal editing controls that commonly leak into command
         # output. CR returns to column zero; for a textual log, normalizing it to

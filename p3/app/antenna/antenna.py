@@ -898,6 +898,42 @@ def _fit_title(title: str, limit: int = MAX_TITLE_LENGTH) -> str:
     return title[: max(0, limit - 1)].rstrip() + "\u2026"
 
 
+def _fit_appstream_history(
+    current_logs: str,
+    history: str,
+    *,
+    max_lines: int = 480,
+    max_bytes: int = 60_000,
+) -> str:
+    """Keep the current run's log intact and fit history below it.
+
+    The antenna server trims an oversized report from the front, so history
+    must never push the current run's output out of the payload. Keep the
+    newest history blocks and mark the cut when the budget is exhausted.
+    """
+    current_lines = len(current_logs.splitlines())
+    current_bytes = len(current_logs.encode("utf-8"))
+    line_budget = max(0, max_lines - current_lines)
+    byte_budget = max(0, max_bytes - current_bytes)
+    if not line_budget or not byte_budget:
+        return ""
+
+    kept = []
+    used = 0
+    lines = history.splitlines()
+    for line in lines:
+        line_bytes = len(line.encode("utf-8")) + 1
+        if len(kept) >= line_budget or used + line_bytes > byte_budget:
+            break
+        kept.append(line)
+        used += line_bytes
+    if not kept:
+        return ""
+    if len(kept) < len(lines):
+        kept.append("... (older AppStream job history truncated) ...")
+    return "\n".join(kept)
+
+
 def submit_issue(
     title: str,
     logs: str = "",
@@ -988,9 +1024,10 @@ def submit_issue(
             logs = logs + "\n" + registry_content
 
     # Background AppStream installs run without any terminal; their per-job
-    # transcripts are the only output a report can carry for them. They go
-    # before the terminal output: when the server trims a long report it keeps
-    # the end, which is where the terminal shows the failure.
+    # transcripts are the only output a report can carry for them. Keep the
+    # current run's terminal output first and append the older job transcripts
+    # as history below it, so the current failure is not mistaken for part of
+    # the last historical job block.
     try:
         from ..appstream_logs import appstream_log_context
 
@@ -998,7 +1035,9 @@ def submit_issue(
     except Exception:
         appstream_logs = ""
     if appstream_logs:
-        logs = appstream_logs + "\n\n" + logs
+        appstream_logs = _fit_appstream_history(logs, appstream_logs)
+        if appstream_logs:
+            logs = logs + "\n\n" + appstream_logs
 
     validated_app = None
     if related_app:
