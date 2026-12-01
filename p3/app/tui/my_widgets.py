@@ -598,6 +598,11 @@ class Terminal(Widget, can_focus=True):
         Exit codes 130 (SIGINT) and 100 (LinuxToys "cancelled")
         are reported as 100 and skip the pause.
 
+        The persistent bash keeps terminal echo disabled so the
+        injected line and markers never show up; echo is turned back
+        on for the command itself, so prompts inside scripts display
+        what the user types (the same feedback the GUI's VTE gives).
+
         Args:
             command: Script path (run as ``bash <script>``) or a full
                 argv list.
@@ -644,8 +649,10 @@ class Terminal(Widget, can_focus=True):
             f"_lt_s={shlex.quote(start_left)}; "
             f'_lt_s="$_lt_s"{shlex.quote(start_right)}; '
             'echo "$_lt_s"; '
+            "stty echo 2>/dev/null || true; "
             f"{quoted_command}; "
             "__lt_code=$?; "
+            "stty -echo 2>/dev/null || true; "
             'if [ "$__lt_code" -eq 130 ] || [ "$__lt_code" -eq 100 ]; then '
             "__lt_code=100; "
             "else "

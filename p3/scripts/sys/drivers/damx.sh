@@ -65,6 +65,8 @@ sudo bash setup.sh
 _damx_status=$?
 case "${_damx_status}" in
     0|2) info "$rebootmsg" ;;
-    100) info "$abortmsg" && exit 100 ;;
+    # 130 is SIGINT (Ctrl+C at the installer menu, relayed through sudo), so
+    # report it as a user cancellation instead of a failed installation.
+    100|130) info "$abortmsg" && exit 100 ;;
     *) die "Acer Manager installation unsuccessful" ;;
 esac
