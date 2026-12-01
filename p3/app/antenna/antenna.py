@@ -18,6 +18,13 @@ from urllib.parse import urlparse
  
 _REPORT_URL = "https://bug.linux.toys"
 
+# Keep the issue payload inside the antenna server's limits. The terminal
+# report path appends the full recent-script history, which can exceed the
+# server's context budget on hosts with long CPU/GPU names or many runs; the
+# server then rejected the whole report with a 422 before this was normalized.
+MAX_TITLE_LENGTH = 200
+MAX_CONTEXT_LENGTH = 500
+
 
 class EmptyReportError(Exception):
     """The server found no log text it could file, so nothing was submitted."""
@@ -841,6 +848,56 @@ def _rejected_for_logs(response) -> bool:
     )
 
 
+def _validation_error_fields(response) -> list[str]:
+    """Return the request fields named by a FastAPI/Pydantic 422 response."""
+    try:
+        detail = response.json().get("detail", [])
+    except (ValueError, AttributeError):
+        return []
+    if not isinstance(detail, list):
+        return []
+    fields = []
+    for item in detail:
+        if not isinstance(item, dict):
+            continue
+        loc = item.get("loc")
+        if not isinstance(loc, (list, tuple)):
+            continue
+        names = [str(part) for part in loc if part not in ("body", "query", "path")]
+        if names:
+            fields.append(".".join(names))
+    return fields
+
+
+def _fit_context(context: str, limit: int = MAX_CONTEXT_LENGTH) -> str:
+    """Trim a report context to the server budget without losing its head.
+
+    Context parts are joined with ``" | "`` and the most expendable part (the
+    recent-script history) is appended last, so drop whole trailing parts
+    first. A single oversized part is hard-truncated as a last resort.
+    """
+    text = context.strip()
+    if limit <= 0:
+        return ""
+    if len(text) <= limit:
+        return text
+    while len(text) > limit:
+        separator = text.rfind(" | ")
+        if separator <= 0:
+            break
+        text = text[:separator].rstrip()
+    if len(text) > limit:
+        text = text[: max(0, limit - 1)].rstrip() + "\u2026"
+    return text
+
+
+def _fit_title(title: str, limit: int = MAX_TITLE_LENGTH) -> str:
+    title = title.strip()
+    if len(title) <= limit:
+        return title
+    return title[: max(0, limit - 1)].rstrip() + "\u2026"
+
+
 def submit_issue(
     title: str,
     logs: str = "",
@@ -952,27 +1009,34 @@ def submit_issue(
                 validated_app = related_app
         except Exception:
             pass
+    context_extra = []
     if validated_app:
-        context = (
-            f"{context}\n\n"
-            f"Official application: {validated_app}"
-        ).strip()
-
+        context_extra.append(f"Official application: {validated_app}")
         repo_owner = _get_repo_owner_mention(validated_app)
     elif infer_related_app:
         repo_owner = _get_repo_owner_mention()
     else:
         repo_owner = ""
     if repo_owner:
-        context = (
-            f"{context}\n"
-            f"Upstream repository maintainer: {repo_owner}"
-        ).strip()
-        
+        context_extra.append(f"Upstream repository maintainer: {repo_owner}")
+
     # Preserve user language characters while dropping terminal control sequences.
     logs    = _strip_control_characters(logs)
-    title   = _strip_control_characters(title).strip()
+    title   = _fit_title(_strip_control_characters(title))
+    if not title:
+        title = "Bug Report from LinuxToys"
     context = _strip_control_characters(context).strip()
+
+    # Routing metadata must survive the context cap, so reserve its space
+    # before trimming the (larger, mostly historical) system context.
+    if context_extra:
+        suffix = "\n\n" + "\n\n".join(context_extra)
+        context = _fit_context(
+            context, max(0, MAX_CONTEXT_LENGTH - len(suffix))
+        ).rstrip()
+        context = f"{context}{suffix}".strip()
+    else:
+        context = _fit_context(context)
 
     # Never submit a bug report without logs.
     if not logs.strip():
@@ -1004,10 +1068,17 @@ def submit_issue(
         print("[IssueReporter] Could not file issue: Connection timeout", file=sys.stderr)
         raise
     except requests.exceptions.HTTPError as e:
-        if e.response is not None and e.response.status_code == 422 and _rejected_for_logs(e.response):
+        response = e.response
+        if response is not None and response.status_code == 422 and _rejected_for_logs(response):
             print("[IssueReporter] Report rejected: no readable log lines", file=sys.stderr)
             raise EmptyReportError() from e
-        print(f"[IssueReporter] Could not file issue: Server error ({e.response.status_code})", file=sys.stderr)
+        fields = _validation_error_fields(response) if response is not None else []
+        detail = f" [fields: {', '.join(fields)}]" if fields else ""
+        status = response.status_code if response is not None else "unknown"
+        print(
+            f"[IssueReporter] Could not file issue: Server error ({status}){detail}",
+            file=sys.stderr,
+        )
         raise
     except Exception as e:
         print(f"[IssueReporter] Could not file issue: {e}", file=sys.stderr)
