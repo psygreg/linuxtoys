@@ -553,7 +553,9 @@ class AppStreamRunner:
         )
         self._master_fd = self._process.stdout.fileno()
 
-        self._process.stdin.write(b"set +o history\n")
+        # Empty prompts keep multi-line shell commands (or a stray continuation)
+        # from leaking PS2 ">" markers into the captured job transcript.
+        self._process.stdin.write(b"set +o history\nPS1=; PS2=\n")
         self._process.stdin.flush()
 
     def _native_transaction_conflict(self, record):
@@ -989,10 +991,42 @@ class AppStreamRunner:
             self._append_transcript(record.get("name", "skill install"), reason)
             return 1, reason
 
+    @staticmethod
+    def _quote_shell_arg(value):
+        """Quote one argument without introducing literal newlines.
+
+        ``shlex.quote`` preserves newlines inside its single-quoted result,
+        which makes the interactive PTY shell treat one dispatch as several
+        continuation lines and print PS2 ``>`` prompts into the job log.
+        ANSI-C quoting keeps the command on one line.
+        """
+        text = str(value)
+        if not any(char in text for char in "\n\r\t") and not any(
+            ord(char) < 32 or ord(char) == 127 for char in text
+        ):
+            return shlex.quote(text)
+        escaped = []
+        for char in text:
+            if char == "\\":
+                escaped.append("\\\\")
+            elif char == "'":
+                escaped.append("\\'")
+            elif char == "\n":
+                escaped.append("\\n")
+            elif char == "\r":
+                escaped.append("\\r")
+            elif char == "\t":
+                escaped.append("\\t")
+            elif ord(char) < 32 or ord(char) == 127:
+                escaped.append(f"\\x{ord(char):02x}")
+            else:
+                escaped.append(char)
+        return "$'" + "".join(escaped) + "'"
+
     def _dispatch_argv(self, argv):
         token = uuid.uuid4().hex
         marker = f"__LINUXTOYS_APPSTREAM_DONE_{token}__"
-        command = " ".join(shlex.quote(str(part)) for part in argv)
+        command = " ".join(self._quote_shell_arg(part) for part in argv)
         mid = len(marker) // 2
         dispatch = (
             f"_lt_marker={shlex.quote(marker[:mid])};"
@@ -1274,9 +1308,9 @@ class AppStreamRunner:
         token = uuid.uuid4().hex
         marker = f"__LINUXTOYS_APPSTREAM_DONE_{token}__"
         assignments = " ".join(
-            f"{key}={shlex.quote(str(value))}" for key, value in env.items()
+            f"{key}={self._quote_shell_arg(value)}" for key, value in env.items()
         )
-        command = " ".join(shlex.quote(part) for part in argv)
+        command = " ".join(self._quote_shell_arg(part) for part in argv)
         marker_mid = len(marker) // 2
         marker_left = marker[:marker_mid]
         marker_right = marker[marker_mid:]
@@ -1413,16 +1447,20 @@ class AppStreamRunner:
         token = uuid.uuid4().hex
         marker = f"__LINUXTOYS_APPSTREAM_DONE_{token}__"
         assignments = " ".join(
-            f"{key}={shlex.quote(str(value))}" for key, value in env.items()
+            f"{key}={self._quote_shell_arg(value)}" for key, value in env.items()
         )
-        command = " ".join(shlex.quote(part) for part in argv)
+        command = " ".join(self._quote_shell_arg(part) for part in argv)
         marker_mid = len(marker) // 2
         marker_left = marker[:marker_mid]
         marker_right = marker[marker_mid:]
 
+        # Drop stale prompt/control traffic from the persistent shell before
+        # the removal transcript starts, exactly as _dispatch_path does.
+        start_marker = f"__LINUXTOYS_APPSTREAM_START_{token}__"
         dispatch = (
             f"_lt_marker={shlex.quote(marker_left)};"
             f"_lt_marker=\"$_lt_marker\"{shlex.quote(marker_right)}; "
+            f"printf '%s\\n' {shlex.quote(start_marker)}; "
             f"env {assignments} {command}; "
             f"_lt_status=$?; "
             f"printf '\\n%s:%s\\n' \"$_lt_marker\" \"$_lt_status\"\n"
@@ -1431,7 +1469,9 @@ class AppStreamRunner:
         try:
             self._process.stdin.write(dispatch.encode("utf-8"))
             self._process.stdin.flush()
-            exit_code, output = self._read_until_marker(marker, capture_output=True)
+            exit_code, output = self._read_until_marker(
+                marker, capture_output=True, start_marker=start_marker
+            )
             if output:
                 self._append_transcript(script_info.get("name") or "Removal", output + "\n")
 

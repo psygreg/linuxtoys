@@ -16,6 +16,28 @@ from .compat import get_linuxtoys_cache_dir
 LOG_DIRNAME = "appstream-logs"
 LOG_KEEP = 20
 
+# A continuation prompt from the persistent AppStream shell can leak into a
+# transcript when a dispatch command spans lines (the old shlex.quote output
+# preserved literal newlines). It is terminal noise, never job output.
+_PS2_LINE = re.compile(r"^\s*>\s*$")
+
+
+def _clean_transcript_text(text):
+    """Drop PTY continuation prompts and collapse the blank runs they leave."""
+    lines = []
+    blank = False
+    for line in str(text or "").splitlines():
+        if _PS2_LINE.match(line):
+            continue
+        if not line.strip():
+            if lines and not blank:
+                lines.append("")
+            blank = True
+            continue
+        lines.append(line.rstrip())
+        blank = False
+    return "\n".join(lines).strip()
+
 
 def appstream_log_path(name):
     """Filesystem path of one job's transcript, or "" when unavailable."""
@@ -81,7 +103,7 @@ def appstream_log_context(limit: int = 120) -> str:
     for entry in entries:
         try:
             with open(entry.path, "r", encoding="utf-8", errors="replace") as handle:
-                text = handle.read().strip()
+                text = _clean_transcript_text(handle.read())
         except OSError:
             continue
         if not text:
@@ -100,7 +122,7 @@ def latest_appstream_log_tail(name, limit: int = 40) -> str:
     path = os.path.join(directory, f"{safe or 'job'}.log")
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            lines = handle.read().splitlines()
+            lines = _clean_transcript_text(handle.read()).splitlines()
     except OSError:
         return ""
     if len(lines) > limit:
