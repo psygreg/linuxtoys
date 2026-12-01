@@ -1662,6 +1662,27 @@ def _nix_catalog_index():
     return catalog
 
 
+def warm_nix_runtime_catalog():
+    """Build and cache the Rust catalog used by Nix category views.
+
+    Category browsing uses its own generation cache (``_NIX_RUNTIME_CACHE``)
+    because it is also keyed by the selected scopes and API category map. The
+    startup/refresh worker warms it so the first Nix category entry never
+    constructs a 23k-package catalog on the GTK thread.
+    """
+    try:
+        _nix_catalog_index()
+        # Warm the composed exclusion set (service-backed attributes, wrapper
+        # variants and installed rows) so the first category view does not
+        # build it on the GTK thread.
+        _nix_package_excluded(include_installed=True)
+    except Exception:
+        pass
+
+
+nix_catalog.register_catalog_warmer(warm_nix_runtime_catalog)
+
+
 class NixEntriesView:
     """Keep a generation alive and decode only requested category slices."""
     def __init__(self, catalog, excluded=()):

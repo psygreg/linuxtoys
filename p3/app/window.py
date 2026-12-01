@@ -4215,26 +4215,103 @@ class AppWindow(
             if tabs is not None:
                 tabs.set_visible_child_name("available")
 
+    @staticmethod
+    def _category_footer_tab(view):
+        """Return the currently selected Available/Installed footer tab."""
+        tabs = getattr(view, "_linuxtoys_category_tabs", None)
+        if tabs is not None:
+            name = str(tabs.get_visible_child_name() or "")
+            if name in ("available", "installed"):
+                return name
+        return "available"
+
+    @staticmethod
+    def _nix_top_tab_kind(view):
+        """Return the selected Packages/Services top tab kind."""
+        tabs = getattr(view, "_linuxtoys_nix_top_tabs", None)
+        if tabs is not None:
+            name = str(tabs.get_visible_child_name() or "")
+            if name == "services":
+                return "service"
+        return "package"
+
+    def _load_category_footer_tab(self, view, category_info, tab, defer_initial):
+        """Populate one Available/Installed footer flowbox."""
+        flowbox = getattr(view, f"_linuxtoys_{tab}_flowbox", None)
+        if flowbox is None and tab == "available" and self.scripts_view is view:
+            flowbox = self.scripts_flowbox
+        if flowbox is not None:
+            self._load_scripts_into_flowbox(
+                flowbox,
+                category_info,
+                defer_initial=defer_initial,
+            )
+
+    def _watch_category_footer_tabs(self, view, category_info):
+        """Populate the Installed footer tab only when it is first selected."""
+        tabs = getattr(view, "_linuxtoys_category_tabs", None)
+        if tabs is None or getattr(tabs, "_linuxtoys_lazy_footers", False):
+            return
+        tabs._linuxtoys_lazy_footers = True
+
+        def on_footer_changed(stack, _pspec, target_view=view, info=category_info):
+            tab = str(stack.get_visible_child_name() or "")
+            if tab not in ("available", "installed"):
+                return
+            flowbox = getattr(target_view, f"_linuxtoys_{tab}_flowbox", None)
+            if flowbox is None:
+                return
+            if getattr(flowbox, "_linuxtoys_lazy_state", None) is not None:
+                return
+            self._load_category_footer_tab(
+                target_view, info, tab, defer_initial=False
+            )
+
+        tabs.connect("notify::visible-child", on_footer_changed)
+
     def _load_category_view_flowboxes(self, view, category_info, defer_initial=True):
-        """Populate both tabs of a tabbed category view, then refresh the switcher."""
+        """Populate the visible tabs of a category view, then refresh the switcher."""
         inner_views = getattr(view, "_linuxtoys_nix_views", None)
         if inner_views:
-            for inner in inner_views.values():
-                self._load_category_view_flowboxes(
-                    inner, category_info, defer_initial=defer_initial
-                )
+            kind = self._nix_top_tab_kind(view)
+            inner = inner_views.get(kind) or next(iter(inner_views.values()))
+            for candidate in inner_views.values():
+                candidate._linuxtoys_nix_loaded = candidate is inner
+                if candidate is inner:
+                    continue
+                # Cancel pending population for the hidden top tab; it is
+                # rebuilt on first selection.
+                for tab in ("available", "installed"):
+                    flowbox = getattr(
+                        candidate, f"_linuxtoys_{tab}_flowbox", None
+                    )
+                    if flowbox is None:
+                        continue
+                    flowbox._linuxtoys_population_generation = (
+                        getattr(flowbox, "_linuxtoys_population_generation", 0)
+                        + 1
+                    )
+                    flowbox._linuxtoys_lazy_state = None
+            self._load_category_view_flowboxes(
+                inner, category_info, defer_initial=defer_initial
+            )
             return
-        available_flowbox = getattr(view, "_linuxtoys_available_flowbox", None)
-        if available_flowbox is None and self.scripts_view is view:
-            available_flowbox = self.scripts_flowbox
-        installed_flowbox = getattr(view, "_linuxtoys_installed_flowbox", None)
-        for flowbox in (available_flowbox, installed_flowbox):
+
+        tab = self._category_footer_tab(view)
+        self._load_category_footer_tab(view, category_info, tab, defer_initial)
+        # The other footer tab is built lazily on first selection. Invalidate
+        # any previous population here so refreshes still pick up new rows.
+        for other in ("available", "installed"):
+            if other == tab:
+                continue
+            flowbox = getattr(view, f"_linuxtoys_{other}_flowbox", None)
             if flowbox is not None:
-                self._load_scripts_into_flowbox(
-                    flowbox,
-                    category_info,
-                    defer_initial=defer_initial,
+                flowbox._linuxtoys_population_generation = (
+                    getattr(flowbox, "_linuxtoys_population_generation", 0) + 1
                 )
+                flowbox._linuxtoys_lazy_state = None
+        view._linuxtoys_nix_loaded = True
+        self._watch_category_footer_tabs(view, category_info)
         self._update_category_tabs_visibility(view, category_info)
 
     def _create_nix_category_browser(self, content_name):
@@ -4321,6 +4398,17 @@ class AppWindow(
         name = str(stack.get_visible_child_name() or "")
         kind = "service" if name == "services" else "package"
         self._set_nix_active_top_view(page, kind)
+        # The inactive Packages/Services tab stays unpopulated until it is
+        # selected; this keeps opening the category to one collection's worth
+        # of data and cards.
+        views = getattr(page, "_linuxtoys_nix_views", None) or {}
+        view = views.get(kind)
+        if view is not None and not getattr(view, "_linuxtoys_nix_loaded", False):
+            self._load_category_view_flowboxes(
+                view,
+                getattr(page, "_linuxtoys_category_info", None) or {},
+                defer_initial=False,
+            )
         # The inactive Packages/Services tab keeps its cards alive. A removal
         # applied in the other tab must not leave it showing an Installed row
         # with a stale action, so reconcile the now-active tab on switch.

@@ -323,8 +323,8 @@ def has_api_metadata(info):
 
 
 def index_needs_refresh():
-    payload = _read_index()
-    if payload is None:
+    payload = _load_index_payload()
+    if not payload:
         return True
     if not payload.get("categories"):
         # An older index has no API categories yet; refresh once so NixOS

@@ -22,8 +22,8 @@ def get_icon_path(icon_name):
     Get the absolute path to an icon file.
     Tries the requested file, then falls back to .png if .svg fails to render.
 
-    Results are memoized per name: validation fully decodes the image with
-    GdkPixbuf, which is too expensive to repeat for every list/card row.
+    Results are memoized per name: probing the image header uses GdkPixbuf's
+    format detection, and repeating it for every list/card row is unnecessary.
 
     Args:
         icon_name: Name of the icon file (e.g., 'app-icon.png')
@@ -39,8 +39,13 @@ def get_icon_path(icon_name):
     def _validate(path):
         try:
             from .gtk_common import GdkPixbuf
-            GdkPixbuf.Pixbuf.new_from_file(path)
-            return True
+            # Header-only probing is enough to reject unsupported/corrupt
+            # formats here. Fully decoding the pixbuf made the first Nix card
+            # pay a 40-70 ms SVG/PNG rasterization on the GTK thread even
+            # though the native card loader decodes the icon itself.
+            if GdkPixbuf.Pixbuf.get_file_info(path) is None:
+                return False
+            return os.path.getsize(path) > 0
         except Exception:
             return False
 

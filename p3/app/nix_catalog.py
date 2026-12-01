@@ -182,6 +182,12 @@ _FILTERED_EXTENSIONS = None
 _FILTERED_SERVICES = None
 _SERVICE_BACKUP_PATH = CACHE_DIR / "hidden-services.json"
 _SERVICE_BACKUP_SCHEMA = 1
+_CATALOG_WARMERS = []
+# ``nix config show`` costs ~15-20 ms. The setup readiness check runs on the
+# GTK thread every time the Nix category is entered, so cache the answer and
+# invalidate it whenever the setup script is materialized.
+_FLAKES_CACHE = {"executable": None, "value": None, "checked": 0.0}
+_FLAKES_CACHE_TTL = 300.0
 logger = logging.getLogger(__name__)
 
 
@@ -463,21 +469,36 @@ def _nix_snapshot_command(executable, system):
     ]
 
 
-def _warm_binary_snapshot(path):
-    """Build the compact Rust cache from a validated raw snapshot."""
+def register_catalog_warmer(callback):
+    """Register a callback that warms a derived catalog after a snapshot warmup.
+
+    GUI/AppStream callers register their Rust runtime-catalog warmer here
+    without making the core catalog module import a GTK-facing module.
+    """
+    if callback not in _CATALOG_WARMERS:
+        _CATALOG_WARMERS.append(callback)
+
+
+def _warm_binary_snapshot(path=None):
+    """Build and cache the compact Rust catalog from a validated snapshot.
+
+    Building the catalog is the same work the first category view used to do
+    on the GTK thread. Doing it here (startup/refresh workers) also populates
+    ``_CATALOG_CACHE`` so the first UI lookup reuses the loaded catalog.
+    """
     try:
-        categories, nixos = catalog_metadata()
-        _catalog_rs.NixCatalog(
-            os.fspath(path),
-            scopes(),
-            json.dumps(
-                categories,
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            ),
-            nixos,
-        )
+        if not binary_snapshot_available():
+            # A missing/stale compact cache must be rebuilt even when the
+            # in-memory catalog still matches the source metadata.
+            _CATALOG_CACHE["key"] = None
+            _CATALOG_CACHE["catalog"] = None
+        if _catalog() is None:
+            return
+        for warmer in tuple(_CATALOG_WARMERS):
+            try:
+                warmer()
+            except Exception:
+                pass
     except Exception:
         pass
 
@@ -510,6 +531,13 @@ def refresh_all_async(force=False, callback=None):
                 path = load_or_refresh(force=force)
             except Exception as error:
                 logger.warning("Nix catalog background refresh failed: %s", error)
+            if path is not None:
+                # Warm the setup readiness probe too; otherwise the first Nix
+                # category entry spawns ``nix config show`` on the GTK thread.
+                try:
+                    _flakes_enabled()
+                except Exception:
+                    pass
             if callback is not None:
                 try:
                     callback(path is not None)
@@ -602,23 +630,6 @@ def load_or_refresh(force=False):
                     RAW_PATH.with_suffix(".bin").unlink()
                 except OSError:
                     pass
-                # Warm the compact Rust cache on this worker so opening the
-                # category never pays the normalization cost on the GTK thread.
-                try:
-                    categories, nixos = catalog_metadata()
-                    _catalog_rs.NixCatalog(
-                        os.fspath(RAW_PATH),
-                        scopes(),
-                        json.dumps(
-                            categories,
-                            ensure_ascii=False,
-                            sort_keys=True,
-                            separators=(",", ":"),
-                        ),
-                        nixos,
-                    )
-                except Exception:
-                    pass
             except Exception as error:
                 logger.warning(
                     "Nix package list refresh failed; retaining cached data: %s", error
@@ -630,10 +641,6 @@ def load_or_refresh(force=False):
                     except OSError:
                         pass
         path = cached_path()
-        if path is not None and not binary_snapshot_available():
-            # The raw snapshot may already be fresh while the compact Rust cache
-            # is missing (first run after an upgrade, for example).
-            _warm_binary_snapshot(path)
     if path is not None:
         # Extension/service discovery is much cheaper than the package
         # snapshot but still a Nix evaluation. Refresh it alongside the
@@ -659,18 +666,17 @@ def load_or_refresh(force=False):
             logger.warning(
                 "Could not remove incompatible Nix service packages: %s", error
             )
-        if path is not None and not binary_snapshot_available():
+        if path is not None:
             # Discovery may have filtered plugin/wrapper rows out of the raw
             # snapshot and invalidated the compact cache. Rebuild it before
-            # callers check readiness, or the category would look unavailable.
+            # callers check readiness, and warm the runtime catalog used by
+            # category views so the first Nix entry is decode-only.
             _warm_binary_snapshot(path)
     return path
 
 
-def _flakes_enabled():
-    executable = nix_executable()
-    if not executable:
-        return False
+def _query_flakes_enabled(executable):
+    """Ask Nix whether the flakes experimental feature is enabled."""
     for args in (["config", "show", "experimental-features"], ["show-config"]):
         try:
             result = subprocess.run(
@@ -694,6 +700,31 @@ def _flakes_enabled():
         values = result.stdout.replace(",", " ").split()
         return "flakes" in values
     return False
+
+
+def _invalidate_flakes_cache():
+    _FLAKES_CACHE.update(
+        {"executable": None, "value": None, "checked": 0.0}
+    )
+
+
+def _flakes_enabled():
+    executable = nix_executable()
+    if not executable:
+        return False
+    now = time.time()
+    cached = _FLAKES_CACHE
+    if (
+        cached["value"] is not None
+        and cached["executable"] == executable
+        and now - cached["checked"] < _FLAKES_CACHE_TTL
+    ):
+        return bool(cached["value"])
+    value = _query_flakes_enabled(executable)
+    cached.update(
+        {"executable": executable, "value": value, "checked": time.time()}
+    )
+    return value
 
 
 def _unfree_enabled():
@@ -1484,6 +1515,7 @@ def _materialize_script(function, name, description):
 
 def materialize_setup():
     """Script that checks/offers flakes, unfree, home-manager and GPU setup."""
+    _invalidate_flakes_cache()
     return _materialize_script(
         "nix_setup",
         "Nix package management setup",
@@ -1494,6 +1526,7 @@ def materialize_setup():
 
 def materialize_subsystem_enable():
     """Script that prepares the Nix subsystem without interactive questions."""
+    _invalidate_flakes_cache()
     script = _materialize_script(
         "nix_subsystem_ensure",
         "Enable Nix subsystem",
