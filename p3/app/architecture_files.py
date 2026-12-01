@@ -720,8 +720,15 @@ def _cpio(handle: _Readable, payload: Payload) -> None:
 # flatpak/ostree's own at deployment, so the ref carries the architecture
 # evidence and no ELF walk is due here. Anything unreadable or structurally
 # unsound is refused fail-closed.
+#
+# This is ostree's OSTREE_STATIC_DELTA_SUPERBLOCK_FORMAT:
+#   "(a{sv}tayay" + OSTREE_COMMIT_GVARIANT_STRING + "aya(uayttay)a(yaytt))"
+# with OSTREE_COMMIT_GVARIANT_STRING = "(a{sv}aya(say)sstayay)". It must
+# stay byte-identical to the format libflatpak's flatpak_bundle_load
+# parses; an invalid type string makes GLib's checked build return NULL
+# before any bytes are read.
 _FLATPAK_SUPERBLOCK_TYPE = (
-    "(a{sv}tayay(a{sv}aya(saytayscanasy))aya(uayttay)a(yaytt))"
+    "(a{sv}tayay(a{sv}aya(say)sstayay)aya(uayttay)a(yaytt))"
 )
 _FLATPAK_BUNDLE_MAGIC = 0xE5890001
 
@@ -734,6 +741,11 @@ def flatpak_bundle_ref(file: Path) -> str:
     try:
         from gi.repository import GLib
 
+        # Validate before construction: a checked GLib build asserts and
+        # returns NULL here, which would surface as a bare "constructor
+        # returned NULL" warning instead of a diagnosable refusal.
+        if not GLib.VariantType.string_is_valid(_FLATPAK_SUPERBLOCK_TYPE):
+            raise ValueError("invalid flatpak superblock type")
         delta = GLib.Variant.new_from_bytes(
             GLib.VariantType.new(_FLATPAK_SUPERBLOCK_TYPE),
             GLib.MappedFile.new(str(file), False).get_bytes(),
