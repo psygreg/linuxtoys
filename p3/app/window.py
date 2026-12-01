@@ -2362,6 +2362,13 @@ class AppWindow(
         if not info.get("is_appstream_entry") or self._appstream_registry_managed(info):
             return ItemWidgetFactory._on_item_remove_clicked(self, button, info)
 
+        # Observed installs are removed without the registry path, so their
+        # dependency protection must be checked here as well.
+        blockers = installed_packages.dependency_blockers(info)
+        if blockers:
+            self._show_dependency_blocked_dialog(info, blockers)
+            return
+
         observed = installed_packages.match(info)
         if observed is None:
             return ItemWidgetFactory._on_item_remove_clicked(self, button, info)

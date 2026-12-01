@@ -2,7 +2,7 @@ import os
 from . import installed_packages, reboot_helper
 from .compat import should_enable_manual_revert, get_revert_capability
 from .gtk_common import Gdk, GLib, Gtk, Vte
-from .gtk_dialogs import run_message_dialog
+from .gtk_dialogs import pango_bold, run_message_dialog
 from .term_header import InfosHead
 from .term_reporting import BugReporting
 from .term_runner import TerminalRunner
@@ -223,20 +223,29 @@ class TermRunScripts(Gtk.Box, TerminalRunner, BugReporting):
 
     def _show_remove_not_available_dialog_with_reasons(self, blockers):
         """Dependency-protected removal: explain what still needs the feature."""
-        response = run_message_dialog(
-            self,
-            title=self.translations.get(
-                "dependency_block_title",
-                "Removal Blocked",
-            ),
-            secondary_text=self.translations.get(
+        message = installed_packages.homebrew_dependency_message(
+            self.removable_script_info,
+            self.translations,
+            package_formatter=pango_bold,
+        )
+        secondary_markup = message is not None
+        if message is None:
+            message = self.translations.get(
                 "dependency_block_message",
                 "Installed software still depends on '{name}'. "
                 "Remove it first:\n\n{blockers}",
             ).format(
                 name=self.removable_script_info.get("name", "This feature"),
                 blockers="\n".join(f"• {blocker}" for blocker in blockers),
+            )
+        response = run_message_dialog(
+            self,
+            title=self.translations.get(
+                "dependency_block_title",
+                "Removal Blocked",
             ),
+            secondary_text=message,
+            secondary_markup=secondary_markup,
             message_type=Gtk.MessageType.WARNING,
             buttons=[
                 ("OK", Gtk.ResponseType.OK),

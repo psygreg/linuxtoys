@@ -1968,12 +1968,20 @@ class AppPageView(Gtk.Box):
             blockers = installed_packages.dependency_blockers(
                 self._selected_install_info
             )
-            sensitive = not blockers
+            homebrew_blocked = bool(
+                (
+                    installed_packages.homebrew_dependency_details(
+                        self._selected_install_info
+                    )
+                    or {}
+                ).get("dependents")
+            )
+            # Homebrew dependency blocks stay clickable so the removal handler
+            # can explain the formula's dependents instead of failing silently.
+            sensitive = not blockers or homebrew_blocked
             button.set_tooltip_text(
-                self.translations.get(
-                    "dependency_block_button_tooltip",
-                    "Removal blocked: installed software still depends "
-                    "on this feature",
+                installed_packages.dependency_block_tooltip(
+                    self._selected_install_info, self.translations
                 )
                 if blockers
                 else None

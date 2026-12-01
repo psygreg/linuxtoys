@@ -196,7 +196,7 @@ class ScriptRunnerMixin:
             installed_packages.dependency_blockers, script_info
         )
         if blockers:
-            self._notify_removal_blocked(script_name, blockers)
+            self._notify_removal_blocked(script_name, blockers, script_info)
             return
         capability = await asyncio.to_thread(
             self._revert_capability, script_info
@@ -228,17 +228,23 @@ class ScriptRunnerMixin:
         )
 
     def _notify_removal_blocked(
-        self, script_name: str, blockers: list[str]
+        self, script_name: str, blockers: list[str], script_info: dict | None = None
     ) -> None:
         """Warn that installed software still depends on an item."""
-        message = translations.get(
-            "dependency_block_message",
-            "Installed software still depends on '{name}'. "
-            "Remove it first:\n\n{blockers}",
-        ).format(
-            name=script_name,
-            blockers="\n".join(f"• {item}" for item in blockers),
+        message = installed_packages.homebrew_dependency_message(
+            script_info,
+            translations,
+            package_formatter=lambda value: f"[bold]{value}[/bold]",
         )
+        if message is None:
+            message = translations.get(
+                "dependency_block_message",
+                "Installed software still depends on '{name}'. "
+                "Remove it first:\n\n{blockers}",
+            ).format(
+                name=script_name,
+                blockers="\n".join(f"• {item}" for item in blockers),
+            )
         self.notify(
             message,
             title=translations.get(
@@ -1955,7 +1961,7 @@ class AppstreamRunnerMixin:
                 self._resolve_appstream_removal, entry
             )
             if blockers:
-                self._notify_removal_blocked(name, blockers)
+                self._notify_removal_blocked(name, blockers, entry)
                 return
             if not remove_info:
                 self._notify_removal_not_available()

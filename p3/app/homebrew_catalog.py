@@ -21,13 +21,17 @@ from .atomic_io import atomic_write_bytes, atomic_write_json
 CACHE_DIR = Path(os.path.expanduser("~/.cache/linuxtoys/homebrew-catalog"))
 FORMULA_PATH = CACHE_DIR / "formula.json"
 SIGNAL_PATH = CACHE_DIR / "source-changed"
+DEPENDENCY_PATH = CACHE_DIR / "dependency-graph.json"
 API_URL = "https://formulae.brew.sh/api/formula.json"
 POPULARITY_URL = "https://formulae.brew.sh/api/analytics/install-on-request/homebrew-core/365d.json"
 MAX_AGE = 14 * 24 * 60 * 60
 MAX_BYTES = 64 * 1024 * 1024
 _LOCK = threading.RLock()
+_DEPENDENCY_LOCK = threading.RLock()
 logger = logging.getLogger(__name__)
 _VALIDATED_SNAPSHOT = None
+_DEPENDENCY_GRAPH = {"loaded": False, "graph": None}
+_CHAIN_LIMIT = 20
 
 
 
@@ -237,6 +241,251 @@ def installed_names():
         return {line.strip().casefold() for line in result.stdout.splitlines() if line.strip()}
     except (OSError, subprocess.SubprocessError):
         return set()
+
+
+def _formula_dependencies(formula):
+    """Return the direct installed dependencies declared by one formula.
+
+    Homebrew's ``runtime_dependencies`` carries the full runtime closure, with
+    ``declared_directly`` marking the edges belonging to this formula. Older
+    Brew releases omit that marker, so their formula metadata is used instead.
+    """
+    installed = [
+        entry for entry in formula.get("installed") or ()
+        if isinstance(entry, dict)
+    ]
+    runtime = []
+    direct_marker_seen = False
+    for entry in installed:
+        for dependency in entry.get("runtime_dependencies") or ():
+            if not isinstance(dependency, dict):
+                continue
+            name = str(
+                dependency.get("full_name") or dependency.get("name") or ""
+            ).strip()
+            if "declared_directly" in dependency:
+                direct_marker_seen = True
+                if not dependency.get("declared_directly"):
+                    continue
+            if name:
+                runtime.append(name)
+    if runtime or direct_marker_seen:
+        return runtime
+
+    declared = []
+    for key in ("dependencies", "recommended_dependencies"):
+        for dependency in formula.get(key) or ():
+            name = str(dependency or "").strip()
+            if name:
+                declared.append(name)
+    return declared
+
+
+def _entry_installed_on_request(entry):
+    """Read direct-install state across current and legacy Brew JSON."""
+    if "installed_on_request" in entry:
+        return bool(entry.get("installed_on_request"))
+    if "installed_as_dependency" in entry:
+        return not bool(entry.get("installed_as_dependency"))
+    return False
+
+
+def _parse_dependency_graph(payload):
+    """Build the installed-formula graph from ``brew info --json=v2`` output."""
+    rows = payload.get("formulae") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError("Invalid Homebrew installed metadata")
+
+    formulae = {}
+    aliases = {}
+    raw_dependencies = {}
+    for formula in rows:
+        if not isinstance(formula, dict):
+            continue
+        name = str(formula.get("name") or "").strip()
+        if not name:
+            continue
+        key = name.casefold()
+        full_name = str(formula.get("full_name") or name).strip() or name
+        installed = [
+            entry for entry in formula.get("installed") or ()
+            if isinstance(entry, dict)
+        ]
+        installed_on_request = any(
+            _entry_installed_on_request(entry) for entry in installed
+        )
+        formulae[key] = {
+            "name": name,
+            "full_name": full_name,
+            "installed_on_request": installed_on_request,
+            "dependencies": [],
+        }
+        raw_dependencies[key] = _formula_dependencies(formula)
+        for alias in (
+            name,
+            full_name,
+            *(formula.get("aliases") or ()),
+            *(formula.get("oldnames") or ()),
+        ):
+            alias = str(alias or "").strip()
+            if alias:
+                aliases[alias.casefold()] = key
+
+    for key, dependencies in raw_dependencies.items():
+        resolved = set()
+        for dependency in dependencies:
+            dependency_key = aliases.get(
+                dependency.casefold(), dependency.casefold()
+            )
+            if dependency_key in formulae and dependency_key != key:
+                resolved.add(dependency_key)
+        formulae[key]["dependencies"] = sorted(resolved)
+
+    return {"version": 1, "formulae": formulae, "aliases": aliases}
+
+
+def _valid_dependency_graph(graph):
+    if not isinstance(graph, dict):
+        return False
+    formulae = graph.get("formulae")
+    aliases = graph.get("aliases")
+    if not isinstance(formulae, dict) or not isinstance(aliases, dict):
+        return False
+    return all(
+        isinstance(record, dict)
+        and isinstance(record.get("dependencies"), list)
+        for record in formulae.values()
+    )
+
+
+def _read_dependency_graph():
+    try:
+        graph = json.loads(DEPENDENCY_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return None
+    return graph if _valid_dependency_graph(graph) else None
+
+
+def dependency_graph():
+    """Return the cached installed-formula graph without invoking Brew.
+
+    The graph is collected on the installed-packages refresh worker and persisted
+    next to the other Homebrew caches, so removal checks on the UI thread stay
+    fast and still work before the first refresh of a session.
+    """
+    with _DEPENDENCY_LOCK:
+        if _DEPENDENCY_GRAPH["loaded"]:
+            return _DEPENDENCY_GRAPH["graph"]
+        graph = _read_dependency_graph()
+        if graph is None:
+            graph = {"version": 1, "formulae": {}, "aliases": {}}
+        _DEPENDENCY_GRAPH["graph"] = graph
+        _DEPENDENCY_GRAPH["loaded"] = True
+        return graph
+
+
+def refresh_dependency_graph():
+    """Collect installed formula dependencies from Brew and persist them.
+
+    Runs on the installed-packages refresh worker. Any failure keeps the
+    previous graph, because a transient Brew problem must not turn dependency
+    protection off.
+    """
+    executable = brew_executable()
+    if not executable:
+        return dependency_graph()
+    try:
+        result = subprocess.run(
+            [executable, "info", "--json=v2", "--installed"],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=60,
+            check=False,
+            env={**os.environ, "HOMEBREW_NO_AUTO_UPDATE": "1"},
+        )
+        if result.returncode:
+            return dependency_graph()
+        graph = _parse_dependency_graph(json.loads(result.stdout))
+    except (OSError, subprocess.SubprocessError, ValueError, UnicodeError) as error:
+        logger.warning("Homebrew dependency refresh failed: %s", error)
+        return dependency_graph()
+
+    try:
+        atomic_write_json(DEPENDENCY_PATH, graph, separators=(",", ":"), fsync=True)
+    except OSError as error:
+        logger.warning("Could not persist Homebrew dependency graph: %s", error)
+    with _DEPENDENCY_LOCK:
+        _DEPENDENCY_GRAPH["graph"] = graph
+        _DEPENDENCY_GRAPH["loaded"] = True
+    return graph
+
+
+def _reverse_dependencies(formulae):
+    reverse = {}
+    for name, record in formulae.items():
+        for dependency in record.get("dependencies") or ():
+            if dependency in formulae:
+                reverse.setdefault(dependency, set()).add(name)
+    return reverse
+
+
+def _dependency_chains(start, formulae, reverse):
+    """Shortest dependency paths from *start* up to top-level formulae."""
+    chains = []
+
+    def walk(node, path, seen):
+        if len(chains) >= _CHAIN_LIMIT:
+            return
+        parents = sorted(reverse.get(node, ()), key=str.casefold)
+        record = formulae.get(node) or {}
+        if not parents or record.get("installed_on_request"):
+            chains.append(path)
+            return
+        for parent in parents:
+            if parent in seen:
+                continue
+            walk(parent, [*path, parent], seen | {parent})
+
+    walk(start, [start], {start})
+    return chains
+
+
+def dependency_details(package):
+    """Describe installed Homebrew dependents for one formula.
+
+    Returns ``None`` when the formula is not in the installed graph. The
+    ``dependents`` list holds direct installed dependents; ``chains`` holds the
+    paths from each dependent up to the package that was explicitly installed.
+    """
+    name = str(package or "").strip()
+    if not name:
+        return None
+    graph = dependency_graph()
+    formulae = graph.get("formulae") or {}
+    aliases = graph.get("aliases") or {}
+    key = aliases.get(name.casefold(), name.casefold())
+    record = formulae.get(key)
+    if record is None:
+        return None
+
+    reverse = _reverse_dependencies(formulae)
+    dependents = sorted(reverse.get(key, ()), key=str.casefold)
+    chains = []
+    seen_chains = set()
+    for dependent in dependents:
+        for chain in _dependency_chains(dependent, formulae, reverse):
+            token = tuple(chain)
+            if token not in seen_chains:
+                seen_chains.add(token)
+                chains.append(chain)
+    return {
+        "package": str(record.get("name") or name),
+        "full_name": str(record.get("full_name") or record.get("name") or name),
+        "installed_on_request": bool(record.get("installed_on_request")),
+        "dependents": dependents,
+        "chains": chains,
+    }
 
 
 def materialize_install(info):

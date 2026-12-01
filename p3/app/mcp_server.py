@@ -3456,6 +3456,9 @@ class JobManager:
                     pass
         blockers = installed_packages.dependency_blockers(entry)
         if blockers:
+            message = installed_packages.homebrew_dependency_message(entry)
+            if message:
+                return 1, f"Cannot remove '{job.name}' yet. {message}"
             return 1, "Cannot remove '{}' yet — installed software still depends on it: {}".format(
                 job.name, "; ".join(blockers)
             )

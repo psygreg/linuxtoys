@@ -139,17 +139,23 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
         action = gui_rs.card_child(row, "linuxtoys-list-row-action")
         if action is not None:
             # Dependency protection overlay: the row stays listed as installed,
-            # but removal is switched off while dependents exist.
+            # and removal is switched off while dependents exist. Homebrew
+            # formula blocks stay clickable so the reason can be explained.
             blockers = installed_packages.dependency_blockers(info)
             pending = nix_queue.removal_pending(info)
-            action.set_sensitive(not blockers)
+            homebrew_blocked = bool(
+                (
+                    installed_packages.homebrew_dependency_details(info) or {}
+                ).get("dependents")
+            )
+            # Homebrew dependency blocks stay clickable so the user can read
+            # the reason and the packages that need the formula.
+            action.set_sensitive(not blockers or homebrew_blocked)
             self._set_action_mode(action, pending and not blockers)
             if blockers:
                 action.set_tooltip_text(
-                    self.parent_window.translations.get(
-                        "dependency_block_button_tooltip",
-                        "Removal blocked: installed software still depends "
-                        "on this feature",
+                    installed_packages.dependency_block_tooltip(
+                        info, self.parent_window.translations
                     )
                 )
             elif pending:

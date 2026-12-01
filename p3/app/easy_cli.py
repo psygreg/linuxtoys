@@ -488,6 +488,10 @@ def _run_uninstall_entry(script_info, translations):
     blockers = installed_packages.dependency_blockers(script_info)
     if blockers:
         name = script_info.get("name", "unknown")
+        message = installed_packages.homebrew_dependency_message(script_info)
+        if message:
+            print(f"✗ Cannot remove '{name}' yet. {message}")
+            return 1
         print(f"✗ Cannot remove '{name}' yet — installed software still depends on it:")
         for blocker in blockers:
             print(f"   • {blocker}")

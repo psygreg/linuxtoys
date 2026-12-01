@@ -1,4 +1,5 @@
 from __future__ import annotations
+from html import escape as _html_escape
 from typing import Iterable, Optional, Tuple, Union
 from .gtk_common import Gtk, GLib, get_toplevel_window
 from .lang_utils import create_translator
@@ -7,11 +8,18 @@ from .lang_utils import create_translator
 DialogButton = Tuple[str, Gtk.ResponseType]
 DialogButtonSpec = Union[DialogButton, Tuple[str, Gtk.ResponseType, str]]
 
+
+def pango_bold(text: str) -> str:
+    """Render one plain-text value in Pango bold markup."""
+    return f"<b>{_html_escape(str(text), quote=False)}</b>"
+
+
 def run_message_dialog(
     parent: Optional[Gtk.Widget],
     *,
     title: str,
     secondary_text: str = "",
+    secondary_markup: bool = False,
     message_type: Gtk.MessageType = Gtk.MessageType.INFO,
     buttons: Optional[Iterable[DialogButtonSpec]] = None,
     buttons_type: Gtk.ButtonsType = Gtk.ButtonsType.NONE,
@@ -22,6 +30,7 @@ def run_message_dialog(
     ``buttons`` adds custom button rows (optionally with a style class such
     as ``destructive-action``); ``buttons_type`` selects one of GTK's
     built-in localized button sets instead. They are mutually exclusive.
+    Set ``secondary_markup`` when ``secondary_text`` carries Pango markup.
     """
     parent_window = get_toplevel_window(parent) if parent else None
 
@@ -47,7 +56,10 @@ def run_message_dialog(
     dialog = Gtk.MessageDialog(**kwargs)
 
     if secondary_text:
-        dialog.format_secondary_text(secondary_text)
+        if secondary_markup:
+            dialog.format_secondary_markup(secondary_text)
+        else:
+            dialog.format_secondary_text(secondary_text)
 
     for button in buttons or []:
         label, response = button[0], button[1]

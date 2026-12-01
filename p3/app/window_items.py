@@ -18,7 +18,7 @@ from . import (
     official_index,
     installed_packages,
 )
-from .gtk_dialogs import run_message_dialog
+from .gtk_dialogs import pango_bold, run_message_dialog
 from .source_badges import badge_tooltip_text
 from .updater.update_dialog import scripts_blocked_by_version
 from . import gui_rs
@@ -835,12 +835,25 @@ class ItemWidgetFactory:
 
         removable = bool(removable)
         info = getattr(event_box, "info", None) or {}
+        block_info = info
+        if info.get("is_appstream_entry"):
+            block_info = installed_packages.installed_source(info) or info
         queue_action = removable and nix_queue.removal_pending(info)
         # Dependency protection overlay: provider features stay recognized as
         # installed (installed-card styling), but the removal control is
-        # switched off while dependents exist.
-        blockers = installed_packages.dependency_blockers(info)
+        # switched off while dependents exist. Homebrew formula blocks stay
+        # clickable so the reason can be explained.
+        blockers = installed_packages.dependency_blockers(block_info)
         blocked = removable and bool(blockers)
+        # Homebrew dependency blocks keep the control clickable so the user can
+        # read the reason and the packages that need the formula; the removal
+        # handler refuses before anything runs.
+        homebrew_blocked = bool(
+            (
+                installed_packages.homebrew_dependency_details(block_info)
+                or {}
+            ).get("dependents")
+        )
 
         row = remove_btn.get_parent()
         if row is not None:
@@ -862,13 +875,11 @@ class ItemWidgetFactory:
         if removable:
             remove_btn.set_no_show_all(False)
             remove_btn.show()
-            remove_btn.set_sensitive(not blocked)
+            remove_btn.set_sensitive(not blocked or homebrew_blocked)
             if blocked:
                 remove_btn.set_tooltip_text(
-                    self.translations.get(
-                        "dependency_block_button_tooltip",
-                        "Removal blocked: installed software still depends "
-                        "on this feature",
+                    installed_packages.dependency_block_tooltip(
+                        block_info, self.translations
                     )
                 )
             elif queue_action:
@@ -915,6 +926,32 @@ class ItemWidgetFactory:
         for flowbox in list(flowboxes):
             self._refresh_flowbox_removable_states(flowbox)
 
+    def _show_dependency_blocked_dialog(self, info, blockers):
+        """Explain why a removal is protected, including Homebrew chains."""
+        message = installed_packages.homebrew_dependency_message(
+            info, self.translations, package_formatter=pango_bold
+        )
+        secondary_markup = message is not None
+        if message is None:
+            message = self.translations.get(
+                "dependency_block_message",
+                "Installed software still depends on '{name}'. "
+                "Remove it first:\n\n{blockers}",
+            ).format(
+                name=info.get("name", "This feature"),
+                blockers="\n".join(f"• {blocker}" for blocker in blockers),
+            )
+        run_message_dialog(
+            self,
+            title=self.translations.get(
+                "dependency_block_title", "Removal Blocked"
+            ),
+            secondary_text=message,
+            secondary_markup=secondary_markup,
+            message_type=Gtk.MessageType.WARNING,
+            buttons=[("OK", Gtk.ResponseType.OK)],
+        )
+
     def _on_item_remove_clicked(self, button, item_info):
         """Handle remove button click on a script item."""
         # Check if reboot is required before proceeding
@@ -933,26 +970,9 @@ class ItemWidgetFactory:
         # Provider features (Homebrew, Flathub, Snapcraft, Paru, Gear Lever)
         # stay listed as installed, but their removal is blocked while
         # anything installed through them still exists.
-        blockers = installed_packages.dependency_blockers(item_info)
+        blockers = installed_packages.dependency_blockers(remove_info)
         if blockers:
-            run_message_dialog(
-                self,
-                title=self.translations.get(
-                    "dependency_block_title", "Removal Blocked"
-                ),
-                secondary_text=self.translations.get(
-                    "dependency_block_message",
-                    "Installed software still depends on '{name}'. "
-                    "Remove it first:\n\n{blockers}",
-                ).format(
-                    name=item_info.get("name", "This feature"),
-                    blockers="\n".join(
-                        f"• {blocker}" for blocker in blockers
-                    ),
-                ),
-                message_type=Gtk.MessageType.WARNING,
-                buttons=[("OK", Gtk.ResponseType.OK)],
-            )
+            self._show_dependency_blocked_dialog(remove_info, blockers)
             return
 
         # AppStream removals use the same persistent hidden PTY as installs.

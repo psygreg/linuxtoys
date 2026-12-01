@@ -201,6 +201,10 @@ def refresh():
     flatpak = _collect_flatpak()
     snap = _collect_snap()
     homebrew = homebrew_catalog.installed_names()
+    if homebrew_catalog.enabled():
+        # Keep the formula dependency graph in step with the installed snapshot
+        # so removal checks can explain Brew's dependency protection.
+        homebrew_catalog.refresh_dependency_graph()
     nix = nix_catalog.installed_names() if nix_catalog.enabled() else set()
     if manager:
         _atomic_lines(manager, native)
@@ -773,6 +777,111 @@ def _plural(count, singular, plural):
     return f"{count} {singular}" if count == 1 else f"{count} {plural}"
 
 
+def homebrew_dependency_details(script_info):
+    """Return installed Homebrew dependency details for one formula entry."""
+    if not isinstance(script_info, dict):
+        return None
+    if _provider_kind(script_info) is not None:
+        # Homebrew itself is a provider feature, not a formula with dependents.
+        return None
+    source = str(script_info.get("appstream_source") or "").strip()
+    package = str(
+        script_info.get("homebrew_name")
+        or (script_info.get("package-name") if source == "homebrew" else "")
+        or ""
+    ).strip()
+    if not package or (source != "homebrew" and not script_info.get("homebrew_name")):
+        return None
+    try:
+        return homebrew_catalog.dependency_details(package)
+    except Exception:
+        # A corrupt or missing graph must never break the removal UI.
+        return None
+
+
+def homebrew_dependency_message(
+    script_info, translations=None, package_formatter=None
+):
+    """Build the localized explanation shown when Homebrew dependents exist.
+
+    ``package_formatter`` lets a surface render each dependent package name in
+    its own markup (for example GTK bold markup or Textual rich markup) while
+    plain callers keep the default text.
+    """
+    details = homebrew_dependency_details(script_info)
+    dependents = (details or {}).get("dependents") or ()
+    if not details or not dependents:
+        return None
+    translations = translations or {}
+
+    def package_name(value):
+        return package_formatter(value) if package_formatter else value
+
+    name = details.get("package") or "package"
+    if details.get("installed_on_request"):
+        reason_default = (
+            "Homebrew cannot remove '{name}' while other installed packages "
+            "depend on it."
+        )
+        reason_key = "homebrew_dependency_block_reason_requested"
+    else:
+        reason_default = (
+            "Homebrew installed '{name}' automatically as a dependency. It "
+            "cannot be removed while the packages that need it remain installed."
+        )
+        reason_key = "homebrew_dependency_block_reason"
+
+    lines = [
+        translations.get(reason_key, reason_default).format(name=name),
+        "",
+        translations.get(
+            "homebrew_dependency_block_dependents",
+            "Installed packages that depend on it:",
+        ),
+    ]
+    lines.extend(f"• {package_name(dependent)}" for dependent in dependents)
+
+    chains = [
+        chain for chain in details.get("chains") or ()
+        if len(chain) > 1
+    ]
+    if chains:
+        lines.extend([
+            "",
+            translations.get(
+                "homebrew_dependency_block_chains", "Dependency chains:"
+            ),
+        ])
+        lines.extend(
+            "• " + " → ".join(package_name(package) for package in chain)
+            for chain in chains
+        )
+
+    lines.extend([
+        "",
+        translations.get(
+            "homebrew_dependency_block_hint",
+            "Remove those packages first if you want to remove '{name}'.",
+        ).format(name=name),
+    ])
+    return "\n".join(lines)
+
+
+def dependency_block_tooltip(script_info, translations=None):
+    """Return the remove-control tooltip for a dependency-blocked item."""
+    translations = translations or {}
+    details = homebrew_dependency_details(script_info)
+    if details and details.get("dependents"):
+        return translations.get(
+            "homebrew_dependency_block_button_tooltip",
+            "Removal blocked: other installed Homebrew packages depend on this one",
+        )
+    return translations.get(
+        "dependency_block_button_tooltip",
+        "Removal blocked: installed software still depends on this feature",
+    )
+
+
 _CALL_SCRIPT_RE = re.compile(r"\bcall_script\s+([A-Za-z0-9_.:-]+)")
 _DEPENDENCY_GRAPH_TTL_SECONDS = 30.0
 _DEPENDENCY_GRAPH = {"built": None, "callers": {}, "declarers": {}}
@@ -912,6 +1021,19 @@ def dependency_blockers(script_info):
                                     "installed AppImages"),
             }
             blockers.append(labels[provider])
+
+    homebrew = homebrew_dependency_details(script_info)
+    if homebrew and homebrew.get("dependents"):
+        dependents = homebrew["dependents"]
+        blockers.append(
+            _plural(
+                len(dependents),
+                "installed Homebrew package depends on it",
+                "installed Homebrew packages depend on it",
+            )
+            + ": "
+            + ", ".join(dependents)
+        )
 
     registry_names = {
         str(name or "").strip().casefold()
