@@ -38,7 +38,45 @@ else
 	# Elsewhere use the official installer in multi-user (daemon) mode, the
 	# setup upstream recommends. It needs root, creates the build users,
 	# enables nix-daemon and installs its shell profile integration
-	# system-wide for new login shells.
+	# system-wide for new login shells. The AppImage has no declared native
+	# dependencies, so make sure its downloader and archive tools exist here
+	# instead of assuming the host image ships them. The check must be for
+	# the system copy, not the AppImage's bundled PATH: the installer runs
+	# through sudo, whose reset PATH only reaches host locations.
+	nix_installer_tool_visible() {
+		local tool="$1" directory
+		for directory in \
+			/usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin; do
+			[ -x "$directory/$tool" ] && return 0
+		done
+		return 1
+	}
+	installer_packages=()
+	for installer_tool in curl tar xz; do
+		nix_installer_tool_visible "$installer_tool" && continue
+		case "$installer_tool" in
+			xz)
+				if is_debian || is_ubuntu; then
+					installer_packages+=(xz-utils)
+				else
+					installer_packages+=(xz)
+				fi
+				;;
+			*) installer_packages+=("$installer_tool") ;;
+		esac
+	done
+	if [ ! -e /etc/ssl/certs/ca-certificates.crt ] \
+		&& [ ! -e /etc/pki/tls/certs/ca-bundle.crt ]; then
+		installer_packages+=(ca-certificates)
+	fi
+	((${#installer_packages[@]})) && {
+		pkg_install "${installer_packages[@]}" ||
+			die "Failed to install the Nix installer dependencies"
+	}
+	for installer_tool in curl tar xz; do
+		nix_installer_tool_visible "$installer_tool" ||
+			die "The Nix installer requires $installer_tool, but it is unavailable"
+	done
 	nix_installer=$(mktemp) || die "Failed to create a temporary file for the Nix installer"
 	trap 'rm -f -- "$nix_installer"' EXIT
 	curl --proto '=https' --tlsv1.2 -fsSL -o "$nix_installer" \

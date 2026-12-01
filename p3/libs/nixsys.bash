@@ -13,8 +13,68 @@ _NIX_OFFLOAD_REQUIRED=0
 _NIX_OFFLOAD_INSTALL=""
 _NIX_OFFLOAD_CARD=""
 _NIX_HM_NIX_CONF_BACKUP=""
+_NIX_JQ_READY=0
+
+# Nix tools normally arrive through the shell profile, but the GUI may be
+# started from a desktop launcher whose PATH has neither the default profile
+# nor the user profile. Home Manager's own wrapper calls nix-build (and other
+# Nix commands) by name, so running it with only the absolute home-manager
+# path made every switch fail with "nix-build: command not found" on hosts
+# such as Solus. Put every existing Nix bin directory on PATH once; callers
+# that resolve a binary through an absolute fallback therefore still give the
+# child the matching environment.
+_nix_path_prepend() {
+    local directory
+    for directory in \
+        "$HOME/.nix-profile/bin" \
+        "$HOME/.local/state/nix/profile/bin" \
+        "/nix/var/nix/profiles/default/bin" \
+        "/run/current-system/sw/bin"; do
+        [ -d "$directory" ] || continue
+        case ":$PATH:" in
+            *":$directory:"*) ;;
+            *) PATH="$directory:$PATH" ;;
+        esac
+    done
+    export PATH
+}
+
+# Host tools invoked by the elevated helpers must be visible through the
+# system PATH sudo uses. A command that only exists in a user/Nix profile is
+# not enough for an elevated script, so treat it as missing and install the
+# distribution package.
+_nix_system_tool_path() {
+    local tool="$1" directory path
+    for directory in \
+        /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin \
+        /run/current-system/sw/bin; do
+        if [ -x "$directory/$tool" ]; then
+            printf '%s\n' "$directory/$tool"
+            return 0
+        fi
+    done
+    # A manager may install into another system-wide prefix; only accept a
+    # resolved path outside the user's home and the Nix store profiles.
+    path=$(command -v "$tool" 2>/dev/null) || return 1
+    case "$path" in
+        /*) ;;
+        *) return 1 ;;
+    esac
+    case "$path" in
+        /home/*|"$HOME"/*|/nix/*|/root/.nix-profile/*|/root/.local/state/*)
+            return 1
+            ;;
+    esac
+    printf '%s\n' "$path"
+    return 0
+}
+
+_nix_system_tool_available() {
+    _nix_system_tool_path "$1" >/dev/null
+}
 
 _nix_bin() {
+    _nix_path_prepend
     command -v nix 2>/dev/null || {
         for candidate in /nix/var/nix/profiles/default/bin/nix \
             "$HOME/.nix-profile/bin/nix" \
@@ -455,6 +515,7 @@ _nix_valid_attr() {
 }
 
 _nix_hm_bin() {
+    _nix_path_prepend
     command -v home-manager 2>/dev/null || {
         for candidate in "$HOME/.nix-profile/bin/home-manager" \
             "$HOME/.local/state/nix/profile/bin/home-manager"; do
@@ -464,6 +525,7 @@ _nix_hm_bin() {
 }
 
 _nix_env_bin() {
+    _nix_path_prepend
     command -v nix-env 2>/dev/null || {
         local nix candidate
         nix=$(_nix_bin) || return 1
@@ -1602,7 +1664,7 @@ _nix_resume_pending_dependencies() {
     [ -s "$file" ] || return 0
     while IFS= read -r tool; do
         [ -n "$tool" ] || continue
-        if ! command -v "$tool" >/dev/null 2>&1; then
+        if ! _nix_system_tool_available "$tool"; then
             printf 'Nix setup is waiting for a pending rpm-ostree deployment.\n' >&2
             printf 'Reboot to apply the dependency deployment; Nix setup will resume afterwards.\n' >&2
             return 100
@@ -1613,24 +1675,104 @@ _nix_resume_pending_dependencies() {
     return 0
 }
 
+# Host package providing one of the unprivileged helpers the Nix subsystem
+# calls. Distro naming differences are resolved here.
+_nix_host_tool_package() {
+    case "$1" in
+        readelf) printf '%s\n' binutils ;;
+        awk) printf '%s\n' gawk ;;
+        *) printf '%s\n' "$1" ;;
+    esac
+}
+
+# Ensure the named commands are available to the current (unprivileged) Nix
+# workflow. The Nix package wrapper already carries jq/git/curl on NixOS; on
+# other hosts an AppImage may have no host copies, so install the distro
+# packages before a Nix action promises to work. Only the elevated GPU helper
+# needs a system-visible copy, which _nix_ensure_gpu32_tools enforces.
+_nix_ensure_host_tools() {
+    local tool package
+    local -a missing_tools=() missing_packages=()
+    for tool in "$@"; do
+        command -v "$tool" >/dev/null 2>&1 && continue
+        missing_tools+=("$tool")
+        package=$(_nix_host_tool_package "$tool")
+        case " ${missing_packages[*]-} " in
+            *" $package "*) ;;
+            *) missing_packages+=("$package") ;;
+        esac
+    done
+    ((${#missing_tools[@]})) || return 0
+
+    _nix_resume_pending_dependencies || return $?
+    if nix_is_nixos; then
+        printf 'The Nix subsystem requires: %s.\n' "${missing_tools[*]}" >&2
+        printf 'Add them to environment.systemPackages, then retry.\n' >&2
+        return 1
+    fi
+    if ! declare -F pkg_install >/dev/null 2>&1; then
+        printf 'The Nix subsystem requires: %s.\n' "${missing_tools[*]}" >&2
+        printf 'Install them, then retry.\n' >&2
+        return 1
+    fi
+
+    local rc=0
+    ( pkg_install --ostreecheck "${missing_packages[@]}" ) || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        for tool in "${missing_tools[@]}"; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+                printf 'The Nix subsystem requires %s, but it is still unavailable after installation.\n' "$tool" >&2
+                return 1
+            fi
+        done
+        _nix_clear_pending_dependencies
+        return 0
+    fi
+    if [ "$rc" -eq 100 ] && is_ostree && _nix_ostree_pending_deployment; then
+        _nix_mark_pending_dependencies "${missing_tools[@]}" || true
+        return 100
+    fi
+    _nix_clear_pending_dependencies
+    printf 'The Nix subsystem dependencies could not be installed: %s.\n' "${missing_tools[*]}" >&2
+    return 1
+}
+
+_nix_ensure_jq() {
+    [ "$_NIX_JQ_READY" = "1" ] && return 0
+    _nix_ensure_host_tools jq || return $?
+    _NIX_JQ_READY=1
+}
+
+_nix_gpu32_tools_ready() {
+    _nix_system_tool_available patchelf \
+        && _nix_system_tool_available readelf \
+        && _nix_system_tool_available jq \
+        && _nix_system_tool_available awk
+}
+
 _nix_ensure_gpu32_tools() {
     local -a packages=() tools=()
     local rc=0
     _nix_resume_pending_dependencies || return $?
-    if ! command -v patchelf >/dev/null 2>&1; then
+    if ! _nix_system_tool_available patchelf; then
         packages+=(patchelf)
         tools+=(patchelf)
     fi
-    if ! command -v readelf >/dev/null 2>&1; then
+    if ! _nix_system_tool_available readelf; then
         packages+=(binutils)
         tools+=(readelf)
     fi
-    if ! command -v jq >/dev/null 2>&1; then
+    if ! _nix_system_tool_available jq; then
         packages+=(jq)
         tools+=(jq)
     fi
+    if ! _nix_system_tool_available awk; then
+        packages+=(gawk)
+        tools+=(awk)
+    fi
     ((${#packages[@]})) || {
         _nix_clear_pending_dependencies
+        _NIX_JQ_READY=1
         return 0
     }
     if declare -F pkg_install >/dev/null 2>&1; then
@@ -1639,10 +1781,9 @@ _nix_ensure_gpu32_tools() {
         # run, then park the missing tools for the post-reboot resume.
         ( pkg_install --ostreecheck "${packages[@]}" ) || rc=$?
         if [ "$rc" -eq 0 ]; then
-            if command -v patchelf >/dev/null 2>&1 \
-                && command -v readelf >/dev/null 2>&1 \
-                && command -v jq >/dev/null 2>&1; then
+            if _nix_gpu32_tools_ready; then
                 _nix_clear_pending_dependencies
+                _NIX_JQ_READY=1
                 return 0
             fi
             if is_ostree; then
@@ -1652,10 +1793,9 @@ _nix_ensure_gpu32_tools() {
             return 1
         fi
         if [ "$rc" -eq 100 ]; then
-            if command -v patchelf >/dev/null 2>&1 \
-                && command -v readelf >/dev/null 2>&1 \
-                && command -v jq >/dev/null 2>&1; then
+            if _nix_gpu32_tools_ready; then
                 _nix_clear_pending_dependencies
+                _NIX_JQ_READY=1
                 return 0
             fi
             if is_ostree && _nix_ostree_pending_deployment; then
@@ -2669,6 +2809,7 @@ _nix_restore_user_nix_conf() {
 
 _nix_install_home_manager() {
     local bin
+    _nix_path_prepend
     bin=$(_nix_bin) || return 1
     [ -n "$bin" ] || return 1
     # Nix 2.29 renamed `nix profile install` to `add`; newer releases print a
@@ -2682,7 +2823,7 @@ _nix_install_home_manager() {
         "$bin" --extra-experimental-features "nix-command flakes" \
             profile install nixpkgs#home-manager || return 1
     fi
-    export PATH="$HOME/.nix-profile/bin:$HOME/.local/state/nix/profile/bin:$PATH"
+    _nix_path_prepend
     nix_home_manager_available
 }
 
@@ -2693,6 +2834,7 @@ nix_setup() {
         return 1
     fi
     _nix_resume_pending_dependencies || return $?
+    _nix_ensure_host_tools jq git || return $?
 
     # Remove the legacy host-wide driver exports even if the rest of setup
     # cannot complete; they are what breaks host applications such as KWin.
@@ -2872,6 +3014,7 @@ nix_install_repo_flake() {
         printf 'Nix is not installed.\n' >&2
         return 1
     }
+    _nix_ensure_host_tools jq git || return $?
     if ! nix_flakes_enabled; then
         _nix_enable_flakes || {
             printf 'Could not enable Nix flakes.\n' >&2
@@ -2902,6 +3045,7 @@ nix_install_repo_flake() {
 _nix_rebuild() {
     local scope="$1" directory rc system_config hm_config
     local -a hm_command current
+    _nix_path_prepend
     _NIX_GPU_SETUP_ATTEMPTED=0
     if [ "${LINUXTOYS_NIX_DRY_RUN:-0}" = "1" ]; then
         printf 'Skipping %s rebuild (dry run).\n' "$scope"
@@ -2985,6 +3129,7 @@ _nix_rebuild() {
 }
 
 _nix_channel_bin() {
+    _nix_path_prepend
     command -v nix-channel 2>/dev/null || {
         local nix candidate
         nix=$(_nix_bin) || return 1
@@ -3024,6 +3169,7 @@ _nix_update_channels() {
 # GPU-driver warning is captured and the non-NixOS setup is refreshed.
 nix_update() {
     nix_available || return 0
+    _nix_ensure_host_tools jq git || return $?
     local rc=0 directory elevated hm_config
     # Remove the legacy host-wide driver exports before any rebuild: they are
     # what made host applications such as KWin load the Nix driver copy.
@@ -3175,6 +3321,7 @@ nix_import_flake_module() {
         printf 'Nix is not installed.\n' >&2
         return 1
     }
+    _nix_ensure_host_tools jq git || return $?
     if ! nix_flakes_enabled; then
         _nix_enable_flakes || {
             printf 'Could not enable Nix flakes.\n' >&2
@@ -3250,6 +3397,7 @@ nix_remove_flakes() {
         printf 'Nix is not installed.\n' >&2
         return 1
     }
+    _nix_ensure_jq || return $?
     if ! nix_flakes_enabled; then
         _nix_enable_flakes || {
             printf 'Could not enable Nix flakes.\n' >&2
@@ -3298,12 +3446,13 @@ nix_subsystem_ensure() {
     local hm_backend=0 system_backend=0 status=0
     nix_available || return 1
     _nix_resume_pending_dependencies || return $?
+    _nix_ensure_host_tools jq git || return $?
     if [ "${LINUXTOYS_NIX_DRY_RUN:-0}" != "1" ] \
         && nix_gpu_supported && _nix_gpu_env_polluted; then
         _nix_cleanup_gpu_env \
             || printf 'Warning: could not remove the legacy Nix graphics environment overrides.\n' >&2
     fi
-    export PATH="$HOME/.nix-profile/bin:$HOME/.local/state/nix/profile/bin:$PATH"
+    _nix_path_prepend
     if ! nix_flakes_enabled; then
         _nix_enable_flakes || return 1
     fi
@@ -3357,6 +3506,7 @@ nix_remove_packages() {
         _nix_valid_attr "$target" && remove_targets["$target"]=1
     done
     ((${#remove_targets[@]})) || return 1
+    _nix_ensure_jq || return $?
     for scope in home-manager system; do
         if [ "$scope" = "system" ]; then
             _nix_system_paths_resolved || continue
@@ -3476,8 +3626,8 @@ nix_import_manifest() {
         printf 'The Nix manifest package file is empty or missing.\n' >&2
         return 1
     }
-    command -v jq >/dev/null 2>&1 || {
-        printf 'jq is required to import Nix manifest packages.\n' >&2
+    _nix_ensure_host_tools jq git || {
+        printf 'jq and git are required to import Nix manifest packages.\n' >&2
         return 1
     }
     bundle=$(jq -r '.bundle // empty' "$json" 2>/dev/null) || bundle=""
@@ -3693,8 +3843,8 @@ nix_apply_operations() {
         printf 'No pending Nix operations (queue: %s).\n' "$queue"
         return 0
     }
-    command -v jq >/dev/null 2>&1 || {
-        printf 'jq is required to read the Nix queue.\n' >&2
+    _nix_ensure_host_tools jq git || {
+        printf 'jq and git are required to apply the Nix queue.\n' >&2
         return 1
     }
     # An unreadable queue is not an empty queue. Repair it first so a damaged

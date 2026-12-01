@@ -338,6 +338,20 @@ verify_deployed_vte() {
     _msg info "Deployed Vte typelib and library present in the AppDir."
 }
 
+verify_bundled_cli_tools() {
+    local tool path missing=0
+    for tool in curl tar xz gzip jq zenity script; do
+        path="$(find "$APPDIR" -maxdepth 3 \
+            \( -type f -o -type l \) -name "$tool" -print -quit 2>/dev/null)"
+        if [[ -z "$path" ]]; then
+            _msg error "quick-sharun did not deploy the required CLI tool: $tool"
+            missing=1
+        fi
+    done
+    [[ "$missing" -eq 0 ]] || exit 1
+    _msg info "Bundled CLI tools present (curl, tar, xz, gzip, jq, zenity, script)."
+}
+
 replace_upstream_glycin() {
     _msg info "Replacing upstream Glycin deployment with glycin-ng..."
 
@@ -503,9 +517,15 @@ unset UPINFO || true
 
 # Deploy the entry point into bin/, the GTK3 zenity helper used by LinuxToys,
 # jq, required by scripts/sysup.sh (Fedora release upgrades) and the
-# OpenLinkHub peripheral helper for JSON parsing. Sharun itself becomes the
-# AppRun (added by quick-sharun). This follows pkgforge's proven LinuxToys
-# recipe, but against our source-built AppDir rather than the AUR package.
+# OpenLinkHub peripheral helper for JSON parsing, plus curl and the archive
+# tools the self-updater and the Nix installer call directly. The AppImage has
+# no declared native dependencies, so hosts that ship none of these (Solus'
+# AppImage route, for example) must still be able to update and bootstrap Nix.
+# git is deliberately not bundled: its exec-path helpers live outside the
+# binary, so the Nix subsystem installs the host package instead.
+# Sharun itself becomes the AppRun (added by quick-sharun). This follows
+# pkgforge's proven LinuxToys recipe, but against our source-built AppDir
+# rather than the AUR package.
 WEBP_PIXBUF_LOADER="$(
     find /usr/lib/gdk-pixbuf-2.0 -type f \
         -name 'libpixbufloader-webp.so' \
@@ -538,11 +558,17 @@ fi
         "$APP_BIN/linuxtoys" \
         /usr/bin/zenity \
         /usr/bin/jq \
+        /usr/bin/curl \
+        /usr/bin/tar \
+        /usr/bin/xz \
+        /usr/bin/gzip \
         /usr/bin/script \
         /usr/lib/libappstream.so.5 \
         "$WEBP_PIXBUF_LOADER" \
         "$VTE_LIB"
 )
+
+verify_bundled_cli_tools
 
 # The AppStream typelib needs no manual bundling: with DEPLOY_PYTHON and the
 # detected GTK, quick-sharun deploys libgirepository and then copies the whole

@@ -27,6 +27,12 @@
 
 set -euo pipefail
 
+# Run through sudo may reset PATH to the privileged default; make the host
+# locations explicit so tools installed by LinuxToys are found regardless of
+# the caller's user/Nix profile. A user-profile-only jq is not usable here.
+PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+export PATH
+
 bundle_root="${LINUXTOYS_NIX_GPU32_BUNDLE:-/var/lib/linuxtoys/nix-graphics-32}"
 runtime="${LINUXTOYS_NIX_GPU32_RUNTIME:-/run/opengl-driver-32}"
 service_name=linuxtoys-nix-graphics.service
@@ -67,12 +73,12 @@ require_root() {
 
 tools_ready() {
     local missing=() tool
-    for tool in patchelf readelf jq; do
+    for tool in patchelf readelf jq awk; do
         command -v "${tool}" >/dev/null 2>&1 || missing+=("${tool}")
     done
     if ((${#missing[@]})); then
         warn "Missing graphics bundle tools: ${missing[*]}"
-        warn "Install patchelf, binutils and jq, then retry."
+        warn "Install patchelf, binutils, jq and gawk, then retry."
         return 1
     fi
 }
