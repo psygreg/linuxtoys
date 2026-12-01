@@ -47,10 +47,11 @@ import threading
 import time
 from pathlib import Path
 
-from . import nix_catalog
+from . import _catalog_rs, nix_catalog
 from .atomic_io import atomic_write_text
 
 SERVICES_PATH = nix_catalog.CACHE_DIR / "services.json"
+SERVICES_BINARY_PATH = SERVICES_PATH.with_suffix(".bin")
 MAX_BYTES = 32 * 1024 * 1024
 SCHEMA = 4
 STATE_PREFIX = "# LinuxToys services state: "
@@ -62,6 +63,7 @@ _ATTR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_'-]*$")
 _PATH_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_'-]*(\.[A-Za-z_][A-Za-z0-9_'-]*)*$")
 _LOCK = threading.RLock()
 _CACHE = {"path": None, "mtime": None, "services": {}}
+_RUST_CACHE = {"key": None, "catalog": None}
 _ENTRY_CACHE = {"path": None, "mtime": None, "scopes": (), "entries": ()}
 _HM_SOURCE_CACHE = {"binary": None, "source": None}
 _LAST_FAILURE = 0.0
@@ -347,8 +349,36 @@ def _path_state(path):
         return None
 
 
-def cache_valid():
-    """Whether the cache file's header and payload shape are current."""
+def _rust_catalog():
+    """Return the catalog-rs service catalog for the current cache file.
+
+    The Rust loader reads ``services.bin`` when it matches the JSON snapshot
+    and only parses the snapshot when the binary is missing or stale. The
+    object is cached here so later reads do not touch either file again.
+    """
+    system = nix_catalog.linux_arch()
+    if not system:
+        return None
+    state = _path_state(SERVICES_PATH)
+    if state is None:
+        return None
+    key = (os.fspath(SERVICES_PATH), state, SCHEMA, system)
+    with _LOCK:
+        if _RUST_CACHE["key"] == key:
+            return _RUST_CACHE["catalog"]
+        try:
+            catalog = _catalog_rs.NixServiceCatalog(
+                os.fspath(SERVICES_PATH), SCHEMA, system
+            )
+        except Exception:
+            return None
+        _RUST_CACHE["key"] = key
+        _RUST_CACHE["catalog"] = catalog
+        return catalog
+
+
+def _cache_valid_json():
+    """Validate the JSON snapshot directly (fallback without catalog-rs)."""
     try:
         if not 0 < SERVICES_PATH.stat().st_size <= MAX_BYTES:
             return False
@@ -364,16 +394,34 @@ def cache_valid():
         and isinstance(payload.get("services"), dict)
     ):
         return False
-    # Every discovery level must be present, even when it has no services.
-    # Older caches that only evaluated the local install level must refresh so
-    # system-only service packages can be recognised and refused/hidden on
-    # non-NixOS hosts.
     present = {
         str(scope)
         for scope, entries in payload["services"].items()
         if isinstance(entries, dict)
     }
     return set(discovery_scopes()) <= present
+
+
+def cache_valid():
+    """Whether the cached service catalog is current for this host.
+
+    A matching Rust binary carries the source header and discovery scopes, so
+    the JSON snapshot is not parsed again on every readiness check.
+    """
+    catalog = _rust_catalog()
+    if catalog is None:
+        return _cache_valid_json()
+    try:
+        expected_hm_source = os.fspath(home_manager_source() or "")
+        if str(catalog.hm_source() or "") != expected_hm_source:
+            return False
+        # Every discovery level must be present, even when it has no services.
+        # Older caches that only evaluated the local install level must refresh
+        # so system-only service packages can be recognised and refused/hidden
+        # on non-NixOS hosts.
+        return set(discovery_scopes()) <= set(catalog.scopes())
+    except Exception:
+        return False
 
 
 def needs_refresh():
@@ -515,7 +563,12 @@ def _clean_services(raw):
     return scoped
 
 
-def _read_services(path):
+def _read_services_json(path):
+    """Parse and validate the service snapshot in Python.
+
+    Only the fallback path uses this; the Rust catalog serves the normal read
+    from ``services.bin``.
+    """
     try:
         if not 0 < path.stat().st_size <= MAX_BYTES:
             return {}
@@ -527,6 +580,18 @@ def _read_services(path):
     if str(payload.get("system") or "") != nix_catalog.linux_arch():
         return {}
     return _clean_services(payload.get("services"))
+
+
+def _read_services(path):
+    """Read the discovery cache, preferring the catalog-rs binary catalog."""
+    if os.fspath(path) == os.fspath(SERVICES_PATH):
+        catalog = _rust_catalog()
+        if catalog is not None:
+            try:
+                return catalog.services()
+            except Exception:
+                pass
+    return _read_services_json(path)
 
 
 def cache_available():
@@ -565,6 +630,14 @@ def service_capabilities(name):
     value = str(name or "").strip()
     if not value:
         return {}
+    if not nix_catalog.enabled():
+        return {}
+    catalog = _rust_catalog()
+    if catalog is not None:
+        try:
+            return catalog.capabilities(value)
+        except Exception:
+            pass
     services = cached_services()
     return {
         scope: services[scope][value]
@@ -612,8 +685,20 @@ def service_for_name(name, scope=None):
 
 def available_service_attrs():
     """Attributes managed as services at a level available on this host."""
+    available = scopes()
+    if not available:
+        return set()
+    catalog = _rust_catalog()
+    if catalog is not None:
+        try:
+            names = set()
+            for scope in available:
+                names.update(catalog.scope_names(scope))
+            return names
+        except Exception:
+            pass
     names = set()
-    for scope in scopes():
+    for scope in available:
         names.update(cached_scope_services(scope))
     return names
 
@@ -743,20 +828,28 @@ def service_catalog_entries():
             and _ENTRY_CACHE["scopes"] == available
         ):
             return [dict(entry) for entry in _ENTRY_CACHE["entries"]]
-        services = _read_services(SERVICES_PATH)
-        names = set()
-        for scope in available:
-            names.update(services.get(scope, {}))
-        entries = []
-        for name in sorted(names, key=str.casefold):
-            capabilities = {
-                scope: services[scope][name]
-                for scope in available
-                if name in services.get(scope, {})
-            }
-            entry = _service_entry(name, capabilities)
-            if entry is not None:
-                entries.append(entry)
+        catalog = _rust_catalog()
+        entries = None
+        if catalog is not None:
+            try:
+                entries = list(catalog.catalog_entries(list(available)))
+            except Exception:
+                entries = None
+        if entries is None:
+            services = _read_services(SERVICES_PATH)
+            names = set()
+            for scope in available:
+                names.update(services.get(scope, {}))
+            entries = []
+            for name in sorted(names, key=str.casefold):
+                capabilities = {
+                    scope: services[scope][name]
+                    for scope in available
+                    if name in services.get(scope, {})
+                }
+                entry = _service_entry(name, capabilities)
+                if entry is not None:
+                    entries.append(entry)
         _ENTRY_CACHE.update(
             {
                 "path": os.fspath(SERVICES_PATH),
@@ -777,6 +870,16 @@ def unavailable_service_attrs():
     """
     if nix_catalog.is_nixos():
         return set()
+    if not nix_catalog.enabled():
+        return set()
+    catalog = _rust_catalog()
+    if catalog is not None:
+        try:
+            home = set(catalog.scope_names("home-manager"))
+            system = set(catalog.scope_names("system"))
+            return system - home
+        except Exception:
+            pass
     services = cached_services()
     home = set(services.get("home-manager") or ())
     system = set(services.get("system") or ())
@@ -1022,7 +1125,15 @@ def load_or_refresh(force=False):
                 mode=0o600,
                 fsync=True,
             )
+            # The new snapshot invalidates the binary catalog. Remove the old
+            # one and rebuild it below on this worker instead of on the GTK
+            # thread that first opens the category.
+            try:
+                SERVICES_BINARY_PATH.unlink()
+            except OSError:
+                pass
             with _LOCK:
+                _RUST_CACHE.update({"key": None, "catalog": None})
                 _CACHE["path"] = os.fspath(SERVICES_PATH)
                 _CACHE["mtime"] = _path_state(SERVICES_PATH)
                 _CACHE["services"] = services
@@ -1036,11 +1147,15 @@ def load_or_refresh(force=False):
                     os.utime(SERVICES_PATH, None)
                     with _LOCK:
                         _CACHE["mtime"] = _path_state(SERVICES_PATH)
+                        _RUST_CACHE.update({"key": None, "catalog": None})
             except Exception as error:
                 logger.warning(
                     "Could not update incompatible Nix service packages: %s",
                     error,
                 )
+            # Warm the compact Rust cache so the first category entry reads a
+            # matching binary instead of paying the normalization cost.
+            _rust_catalog()
             _LAST_FAILURE = 0.0
             return SERVICES_PATH
         except Exception as error:

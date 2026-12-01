@@ -12,6 +12,7 @@ mod scripts;
 mod snap_ratings;
 mod aur;
 mod nix;
+mod nix_services;
 
 #[pymodule]
 fn _catalog_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -48,5 +49,6 @@ fn _catalog_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<aur::AurCatalog>()?;
     m.add_function(wrap_pyfunction!(nix::nix_snapshot_valid, m)?)?;
     m.add_class::<nix::NixCatalog>()?;
+    m.add_class::<nix_services::NixServiceCatalog>()?;
     Ok(())
 }
