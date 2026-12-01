@@ -865,7 +865,11 @@ pkg_exists () {
                 pkg_notfound+=("$pak")
             fi
         elif is_solus; then
-            if eopkg list-installed | grep -qw "$pak"; then
+            # Match the package column exactly: grep -w also matches sibling
+            # packages whose names contain the word (jq-devel for jq), which
+            # made pkg_install skip a package whose command was still absent.
+            if eopkg list-installed 2>/dev/null \
+                | awk -v package="$pak" '$1 == package { found = 1; exit } END { exit !found }'; then
                 pkg_found+=("$pak")
             else
                 pkg_notfound+=("$pak")
