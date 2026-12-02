@@ -45,3 +45,15 @@
 - A bug was reported with the nix subsystem:
 - The preflight simulates with `--no-remove`, but the real install (`apt-get install -y`) allows apt to replace the old driver packages.
 - Pending operations were kept.
+
+## 2026-12-02 18:49 — session ses_dc82
+- `p3/libs/nixsys.bash` and `.ai/ARCHITECTURE.md` are staged but not committed.
+- If neither an existing channel nor a registry nixpkgs can be found, the rebuild now stops early with an actionable message instead of Home Manager's confusing traceback.
+- at /nix/store/4dj7q6qzx7gfwr24j9pwj0mm25ifky12-home-manager-source/modules/default.nix:60:5:
+- `py_compile` and `git diff --check` pass.
+- With no nixpkgs channel and no `nixpkgs` entry in `NIX_PATH`, that import fails exactly as logged:
+
+## 2026-12-02 18:52 — session ses_dc82
+- The warning is emitted only when the Python helper **actually ran and failed** — a missing `git`/`jq`/`python3` returns silently before that.
+- Flake-based Home Manager configurations were unaffected; only the classic `-f` path was.
+- The nixpkgs error is the already-fixed #1619 issue; this report is from 7.12.10, which predates that commit.

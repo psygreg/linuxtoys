@@ -28,6 +28,8 @@ _nix_path_prepend() {
     for directory in \
         "$HOME/.nix-profile/bin" \
         "$HOME/.local/state/nix/profile/bin" \
+        "${XDG_STATE_HOME:-$HOME/.local/state}/nix/profiles/profile/bin" \
+        "${XDG_STATE_HOME:-$HOME/.local/state}/nix/profiles/home-manager/bin" \
         "/nix/var/nix/profiles/default/bin" \
         "/run/current-system/sw/bin"; do
         [ -d "$directory" ] || continue
@@ -78,7 +80,8 @@ _nix_bin() {
     command -v nix 2>/dev/null || {
         for candidate in /nix/var/nix/profiles/default/bin/nix \
             "$HOME/.nix-profile/bin/nix" \
-            "$HOME/.local/state/nix/profile/bin/nix"; do
+            "$HOME/.local/state/nix/profile/bin/nix" \
+            "${XDG_STATE_HOME:-$HOME/.local/state}/nix/profiles/profile/bin/nix"; do
             [ -x "$candidate" ] && { printf '%s\n' "$candidate"; return 0; }
         done
     }
@@ -518,7 +521,12 @@ _nix_hm_bin() {
     _nix_path_prepend
     command -v home-manager 2>/dev/null || {
         for candidate in "$HOME/.nix-profile/bin/home-manager" \
-            "$HOME/.local/state/nix/profile/bin/home-manager"; do
+            "$HOME/.local/state/nix/profile/bin/home-manager" \
+            "${XDG_STATE_HOME:-$HOME/.local/state}/nix/profiles/profile/bin/home-manager" \
+            "${XDG_STATE_HOME:-$HOME/.local/state}/nix/profiles/home-manager/bin/home-manager" \
+            "/nix/var/nix/profiles/per-user/${USER:-$(id -un)}/profile/bin/home-manager" \
+            "/nix/var/nix/profiles/default/bin/home-manager" \
+            "/run/current-system/sw/bin/home-manager"; do
             [ -x "$candidate" ] && { printf '%s\n' "$candidate"; return 0; }
         done
     }
@@ -555,6 +563,9 @@ _nix_env_bin() {
         [ -x "$candidate" ] && { printf '%s\n' "$candidate"; return 0; }
         for candidate in "$HOME/.nix-profile/bin/nix-env" \
             "$HOME/.local/state/nix/profile/bin/nix-env" \
+            "${XDG_STATE_HOME:-$HOME/.local/state}/nix/profiles/profile/bin/nix-env" \
+            "${XDG_STATE_HOME:-$HOME/.local/state}/nix/profiles/home-manager/bin/nix-env" \
+            "/nix/var/nix/profiles/per-user/${USER:-$(id -un)}/profile/bin/nix-env" \
             "/nix/var/nix/profiles/default/bin/nix-env" \
             "/run/current-system/sw/bin/nix-env"; do
             [ -x "$candidate" ] && { printf '%s\n' "$candidate"; return 0; }
@@ -2386,6 +2397,9 @@ _nix_gc_tool() {
     local name="$1" candidate
     for candidate in "$HOME/.nix-profile/bin/$name" \
         "$HOME/.local/state/nix/profile/bin/$name" \
+        "${XDG_STATE_HOME:-$HOME/.local/state}/nix/profiles/profile/bin/$name" \
+        "${XDG_STATE_HOME:-$HOME/.local/state}/nix/profiles/home-manager/bin/$name" \
+        "/nix/var/nix/profiles/per-user/${USER:-$(id -un)}/profile/bin/$name" \
         "/nix/var/nix/profiles/default/bin/$name"; do
         [ -x "$candidate" ] && { printf '%s\n' "$candidate"; return 0; }
     done
@@ -3065,7 +3079,7 @@ nix_install_repo_flake() {
 # ---------------------------------------------------------------------------
 
 _nix_rebuild() {
-    local scope="$1" directory rc system_config hm_config nixpkgs_path nix_path
+    local scope="$1" directory rc system_config hm_config hm_bin nixpkgs_path nix_path
     local -a hm_command hm_env current
     _nix_path_prepend
     _NIX_GPU_SETUP_ATTEMPTED=0
@@ -3101,6 +3115,13 @@ _nix_rebuild() {
         _nix_paths_error home-manager
         return 1
     fi
+    # A missing executable must fail here, with a clear message: building the
+    # command array around an empty _nix_hm_bin used to execute an empty
+    # command ("line N: : command not found") instead of reporting the cause.
+    hm_bin=$(_nix_hm_bin) || {
+        printf 'Home Manager is not installed or its profile is not on PATH; cannot rebuild the home-manager scope. Run the Nix subsystem setup and retry.\n' >&2
+        return 1
+    }
     # A generated GPU module from an older LinuxToys release can make the whole
     # Home Manager evaluation recurse. Rewrite it before any switch (package
     # install, update, flake import) so users are not stuck until they rerun
@@ -3118,7 +3139,7 @@ _nix_rebuild() {
     hm_config=$(_nix_hm_config_file)
     export NIX_CONFIG="${NIX_CONFIG:+$NIX_CONFIG$'\n'}extra-experimental-features = nix-command flakes"
     if _nix_hm_flake_active; then
-        hm_command=("$(_nix_hm_bin)" switch --flake "$directory")
+        hm_command=("$hm_bin" switch --flake "$directory")
     else
         # Classic mode still evaluates home-manager's own `import <nixpkgs>`.
         # Supply that search-path entry explicitly; a flake-installed Home
@@ -3131,11 +3152,11 @@ _nix_rebuild() {
         [ -n "${NIX_PATH:-}" ] && nix_path="$nix_path:$NIX_PATH"
         hm_env=(env "NIX_PATH=$nix_path")
         if [ -n "$hm_config" ]; then
-            hm_command=("${hm_env[@]}" "$(_nix_hm_bin)" switch -f "$hm_config")
+            hm_command=("${hm_env[@]}" "$hm_bin" switch -f "$hm_config")
         elif [ -f "$directory/home.nix" ]; then
-            hm_command=("${hm_env[@]}" "$(_nix_hm_bin)" switch -f "$directory/home.nix")
+            hm_command=("${hm_env[@]}" "$hm_bin" switch -f "$directory/home.nix")
         elif [ -f "$directory/default.nix" ]; then
-            hm_command=("${hm_env[@]}" "$(_nix_hm_bin)" switch -f "$directory/default.nix")
+            hm_command=("${hm_env[@]}" "$hm_bin" switch -f "$directory/default.nix")
         else
             printf 'No Home Manager configuration found in %s.\n' "$directory" >&2
             return 1

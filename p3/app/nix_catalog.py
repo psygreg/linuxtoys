@@ -194,11 +194,15 @@ logger = logging.getLogger(__name__)
 
 def nix_executable():
     """Discover the Nix client without relying on a desktop session PATH."""
+    state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
+        "~/.local/state"
+    )
     candidates = [
         shutil.which("nix"),
         os.environ.get("NIX_BIN"),
         os.path.expanduser("~/.nix-profile/bin/nix"),
         os.path.expanduser("~/.local/state/nix/profile/bin/nix"),
+        os.path.join(state_home, "nix/profiles/profile/bin/nix"),
         "/nix/var/nix/profiles/default/bin/nix",
         "/run/current-system/sw/bin/nix",
         "/usr/bin/nix",
@@ -239,10 +243,26 @@ def home_manager_bin():
     candidate = shutil.which("home-manager")
     if candidate:
         return candidate
-    for entry in (
+    state_home = Path(
+        os.environ.get("XDG_STATE_HOME")
+        or os.path.expanduser("~/.local/state")
+    )
+    user = os.environ.get("USER") or os.environ.get("LOGNAME") or ""
+    entries = [
         Path(os.path.expanduser("~/.nix-profile/bin/home-manager")),
         Path(os.path.expanduser("~/.local/state/nix/profile/bin/home-manager")),
-    ):
+        state_home / "nix/profiles/profile/bin/home-manager",
+        state_home / "nix/profiles/home-manager/bin/home-manager",
+        Path("/nix/var/nix/profiles/default/bin/home-manager"),
+        Path("/run/current-system/sw/bin/home-manager"),
+    ]
+    if user:
+        entries.append(
+            Path(
+                f"/nix/var/nix/profiles/per-user/{user}/profile/bin/home-manager"
+            )
+        )
+    for entry in entries:
         if entry.is_file() and os.access(entry, os.X_OK):
             return os.fspath(entry)
     return None

@@ -224,15 +224,7 @@ in
 
 
 def _home_manager_binary():
-    candidates = [
-        shutil.which("home-manager"),
-        os.path.expanduser("~/.nix-profile/bin/home-manager"),
-        os.path.expanduser("~/.local/state/nix/profile/bin/home-manager"),
-    ]
-    for candidate in candidates:
-        if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return os.path.abspath(candidate)
-    return None
+    return nix_catalog.home_manager_bin()
 
 
 def home_manager_source():

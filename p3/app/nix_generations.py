@@ -73,9 +73,14 @@ def _nix_binary(name: str) -> str | None:
         sibling = Path(nix).with_name(name)
         if sibling.is_file() and os.access(sibling, os.X_OK):
             return str(sibling)
+    state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
+        "~/.local/state"
+    )
     for candidate in (
         Path(f"~/.nix-profile/bin/{name}").expanduser(),
         Path(f"~/.local/state/nix/profile/bin/{name}").expanduser(),
+        Path(state_home) / f"nix/profiles/profile/bin/{name}",
+        Path(state_home) / f"nix/profiles/home-manager/bin/{name}",
         Path(f"/nix/var/nix/profiles/default/bin/{name}"),
         Path(f"/run/current-system/sw/bin/{name}"),
         Path(f"/usr/bin/{name}"),

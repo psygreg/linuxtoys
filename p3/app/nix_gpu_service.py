@@ -244,10 +244,15 @@ def _refresh_environment() -> dict[str, str]:
     env["LINUXTOYS_NIX_GPU_BOOT_REFRESH"] = "1"
     path_entries = []
     nix = nix_catalog.nix_executable()
+    state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
+        "~/.local/state"
+    )
     candidates = [
         os.path.dirname(nix) if nix else "",
         os.path.expanduser("~/.nix-profile/bin"),
         os.path.expanduser("~/.local/state/nix/profile/bin"),
+        os.path.join(state_home, "nix/profiles/profile/bin"),
+        os.path.join(state_home, "nix/profiles/home-manager/bin"),
         "/nix/var/nix/profiles/default/bin",
     ]
     for candidate in candidates:
