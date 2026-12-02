@@ -198,6 +198,14 @@ def apt_plan(packages: list[str]) -> None:
     its dependency/recommendation) names it, and the host can execute 32-bit
     code. Foreign non-x86 labels still refuse the whole plan. On aarch64 hosts
     the same planned label stays refused.
+
+    Removals are part of the plan apt actually executes when a package
+    transition replaces its predecessor (the NVIDIA driver branches are the
+    common case: installing nvidia-driver-620-open removes the 595 packages).
+    The gated command is a plain `apt-get install`, so the simulation must not
+    pass --no-remove: doing so rejected valid replacements with apt's
+    "Packages need to be removed but remove is disabled" before the install
+    could ever run.
     """
     arch = host()
 
@@ -209,7 +217,7 @@ def apt_plan(packages: list[str]) -> None:
 
     try:
         result = subprocess.run(
-            ["apt-get", "--simulate", "--no-remove", "install", *packages],
+            ["apt-get", "--simulate", "install", *packages],
             check=True,
             capture_output=True,
             text=True,

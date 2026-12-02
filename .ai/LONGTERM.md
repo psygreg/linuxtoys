@@ -22,3 +22,12 @@
 - The culprit is line 108: `release_upgrade()` calls `pkg_install jq` just to parse `releases.json`.
 - - `bash -n p3/scripts/sysup.sh` passes; `shellcheck` reports only the pre-existing i18n variable warnings.
 - `pkg_install` is a feature-install helper, which is why the log showed `Packages jq already installed, skipping.` during a pure system update.
+
+## 2026-12-02 18:08 — session ses_dc82
+- Architecture preflight refused: apt cannot plan the install of nvidia-driver-620-open: E: Packages need to be removed but remove is disabled.
+- The old `cd $HOME; sudo rm -rf davincibox` never removed the cached clone and could have deleted an unrelated `~/davincibox`.
+- `check_disk_space` didn't catch it because it checks `$HOME` and `/var` (the real disk), not the tmpfs directory the download actually used.
+- - `dv_atom_in` now calls `prep_tmp_noram` before cloning, so the download/extraction happens in `$HOME/.cache/linuxtoys/tmp` — the same filesystem `check_disk_space` validates.
+- `bash -n` passes, and shellcheck only reports pre-existing warnings.
+- The bug was only in the local OSTree installer.
+- Another bug, this time with Nvidia driver installation and architecture preflight:
