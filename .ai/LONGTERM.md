@@ -31,3 +31,17 @@
 - `bash -n` passes, and shellcheck only reports pre-existing warnings.
 - The bug was only in the local OSTree installer.
 - Another bug, this time with Nvidia driver installation and architecture preflight:
+
+## 2026-12-02 18:22 — session ses_dc82
+- - Confirmed no call to `pkg_install` or `jq` remains in the function.
+- fedora_version=$(curl -fsSL https://fedoraproject.org/releases.json 2>/dev/null |
+- - `bash -n p3/scripts/sysup.sh` passes; `shellcheck` reports only the pre-existing i18n variable warnings.
+
+## 2026-12-02 18:28 — session ses_dc82
+- The simulated `Remv` lines are ignored by the architecture check; all planned `Inst` packages still have their architectures validated, so foreign-ISA refusals are unchanged.
+- `--no-remove` makes apt abort whenever the plan needs to remove anything:
+- The change is staged but not committed; `.ai/LONGTERM.md` was modified by the memory system and left unstaged.
+- Removed `--no-remove` from the simulation so it mirrors the actual install command, and documented why.
+- A bug was reported with the nix subsystem:
+- The preflight simulates with `--no-remove`, but the real install (`apt-get install -y`) allows apt to replace the old driver packages.
+- Pending operations were kept.

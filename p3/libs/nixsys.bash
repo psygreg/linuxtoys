@@ -524,6 +524,28 @@ _nix_hm_bin() {
     }
 }
 
+# Home Manager's classic (-f) mode evaluates its own `import <nixpkgs>`.
+# LinuxToys installs Home Manager from the nixpkgs flake, which does not create
+# the nixpkgs channel that lookup normally comes from, so a host without a
+# pre-existing channel aborts with "file 'nixpkgs' was not found in the Nix
+# search path". Resolve the search path entry for the switch: keep a channel
+# the user already configured, otherwise use the registered nixpkgs flake.
+_nix_nixpkgs_path() {
+    local bin path
+    bin=$(_nix_bin) || return 1
+    if path=$("$bin" --extra-experimental-features "nix-command flakes" \
+        eval --raw --impure --expr '<nixpkgs>' 2>/dev/null) \
+        && [ -n "$path" ] && [ -d "$path" ]; then
+        printf '%s\n' "$path"
+        return 0
+    fi
+    path=$("$bin" --extra-experimental-features "nix-command flakes" \
+        eval --raw --impure \
+        --expr '(builtins.getFlake "nixpkgs").outPath' 2>/dev/null) || return 1
+    [ -n "$path" ] && [ -d "$path" ] || return 1
+    printf '%s\n' "$path"
+}
+
 _nix_env_bin() {
     _nix_path_prepend
     command -v nix-env 2>/dev/null || {
@@ -3043,8 +3065,8 @@ nix_install_repo_flake() {
 # ---------------------------------------------------------------------------
 
 _nix_rebuild() {
-    local scope="$1" directory rc system_config hm_config
-    local -a hm_command current
+    local scope="$1" directory rc system_config hm_config nixpkgs_path nix_path
+    local -a hm_command hm_env current
     _nix_path_prepend
     _NIX_GPU_SETUP_ATTEMPTED=0
     if [ "${LINUXTOYS_NIX_DRY_RUN:-0}" = "1" ]; then
@@ -3097,15 +3119,27 @@ _nix_rebuild() {
     export NIX_CONFIG="${NIX_CONFIG:+$NIX_CONFIG$'\n'}extra-experimental-features = nix-command flakes"
     if _nix_hm_flake_active; then
         hm_command=("$(_nix_hm_bin)" switch --flake "$directory")
-    elif [ -n "$hm_config" ]; then
-        hm_command=("$(_nix_hm_bin)" switch -f "$hm_config")
-    elif [ -f "$directory/home.nix" ]; then
-        hm_command=("$(_nix_hm_bin)" switch -f "$directory/home.nix")
-    elif [ -f "$directory/default.nix" ]; then
-        hm_command=("$(_nix_hm_bin)" switch -f "$directory/default.nix")
     else
-        printf 'No Home Manager configuration found in %s.\n' "$directory" >&2
-        return 1
+        # Classic mode still evaluates home-manager's own `import <nixpkgs>`.
+        # Supply that search-path entry explicitly; a flake-installed Home
+        # Manager does not come with a nixpkgs channel.
+        nixpkgs_path=$(_nix_nixpkgs_path) || {
+            printf 'Could not find a nixpkgs source for the classic Home Manager configuration. Add a nixpkgs channel or set NIX_PATH.\n' >&2
+            return 1
+        }
+        nix_path="nixpkgs=$nixpkgs_path"
+        [ -n "${NIX_PATH:-}" ] && nix_path="$nix_path:$NIX_PATH"
+        hm_env=(env "NIX_PATH=$nix_path")
+        if [ -n "$hm_config" ]; then
+            hm_command=("${hm_env[@]}" "$(_nix_hm_bin)" switch -f "$hm_config")
+        elif [ -f "$directory/home.nix" ]; then
+            hm_command=("${hm_env[@]}" "$(_nix_hm_bin)" switch -f "$directory/home.nix")
+        elif [ -f "$directory/default.nix" ]; then
+            hm_command=("${hm_env[@]}" "$(_nix_hm_bin)" switch -f "$directory/default.nix")
+        else
+            printf 'No Home Manager configuration found in %s.\n' "$directory" >&2
+            return 1
+        fi
     fi
     _NIX_HM_NIX_CONF_BACKUP=""
     if ! nix_is_nixos; then
