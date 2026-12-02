@@ -12,6 +12,66 @@ from . import version_gate
 from ..dev_mode import is_dev_mode_enabled
 
 
+def installed_appimage_paths() -> list[str]:
+    """Return executable LinuxToys AppImages referenced by desktop entries.
+
+    Gear Lever (the AppImage route's integrator) rewrites TryExec/Exec to the
+    integrated file's absolute path, optionally wrapped in an ``env`` command.
+    The self-updater removes the previous AppImage only after the replacement
+    launcher is verified, so the running process's APPIMAGE path is stale on
+    success: this discovers the new launcher to restart into. Newest first.
+    """
+    applications = os.path.join(
+        os.path.expanduser("~"), ".local", "share", "applications"
+    )
+    try:
+        names = os.listdir(applications)
+    except OSError:
+        return []
+
+    paths: list[str] = []
+    seen: set[str] = set()
+    for name in names:
+        if not name.endswith(".desktop"):
+            continue
+        try:
+            with open(
+                os.path.join(applications, name), encoding="utf-8", errors="replace"
+            ) as handle:
+                lines = handle.readlines()
+        except OSError:
+            continue
+        if not any("linuxtoys" in line.lower() for line in lines):
+            continue
+        for line in lines:
+            if not line.startswith(("TryExec=", "Exec=")):
+                continue
+            try:
+                tokens = shlex.split(line.split("=", 1)[1], posix=True)
+            except ValueError:
+                continue
+            for token in tokens:
+                # `env VAR=/path/appimage /path/appimage` carries the token in
+                # the assignment first; the executable itself follows.
+                candidate = (
+                    token.split("=", 1)[-1]
+                    if "=" in token and not token.startswith("/")
+                    else token
+                )
+                if not candidate.lower().endswith(".appimage"):
+                    continue
+                if not os.path.isabs(candidate):
+                    continue
+                if candidate in seen:
+                    continue
+                if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                    seen.add(candidate)
+                    paths.append(candidate)
+
+    paths.sort(key=lambda path: os.path.getmtime(path), reverse=True)
+    return paths
+
+
 def get_current_version():
     """Read the installed version from the LinuxToys CLI when available."""
     try:

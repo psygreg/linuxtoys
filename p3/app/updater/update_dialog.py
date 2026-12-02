@@ -6,7 +6,7 @@ import webbrowser
 from ..gtk_common import Gdk, GLib, Gtk, Pango
 
 from . import __version__
-from .update_helper import build_update_script
+from .update_helper import build_update_script, installed_appimage_paths
 from ..lang_utils import _
 
 
@@ -130,9 +130,30 @@ class UpdateDialog(Gtk.Dialog):
         except OSError:
             pass
 
-        appimage = os.environ.get("APPIMAGE")
-        if appimage and os.path.isfile(appimage) and os.access(appimage, os.X_OK):
-            os.execv(appimage, [appimage, *sys.argv[1:]])
+        # The update removed the file the running process was started from
+        # once the replacement was verified, so APPIMAGE is stale on success.
+        # Prefer the newly integrated launcher (newest desktop entry) and keep
+        # APPIMAGE as the fallback when the update left it in place.
+        current = os.environ.get("APPIMAGE")
+        candidates = installed_appimage_paths()
+        if current:
+            current_real = os.path.realpath(current)
+            candidates = [
+                path
+                for path in candidates
+                if os.path.realpath(path) != current_real
+            ] + [current]
+        for appimage in candidates:
+            if not (
+                appimage
+                and os.path.isfile(appimage)
+                and os.access(appimage, os.X_OK)
+            ):
+                continue
+            try:
+                os.execv(appimage, [appimage, *sys.argv[1:]])
+            except OSError:
+                continue
 
         os.execv(sys.executable, [sys.executable, *sys.argv])
         return False

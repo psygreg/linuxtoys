@@ -23,6 +23,49 @@ _lt_note() { printf "\e[0;36m[INFO]\e[m %s\n" "${1}"; }
 
 _lt_warn() { printf "\e[0;33m[WARN]\e[m %s\n" "${1}"; }
 
+# Run a host program without the AppImage shim environment.
+#
+# The LinuxToys AppImage puts quick-sharun's bwrap wrapper at $APPDIR/bin/bwrap
+# and prepends $APPDIR/bin to PATH. Flatpak builds that resolve bubblewrap from
+# PATH (Solus builds it with -Dsystem_bubblewrap=bwrap) pick that wrapper up
+# instead of the host bwrap; the wrapper injects `--setenv PATH <AppImage
+# PATH>` into the sandbox, so /app/bin is no longer searched and every
+# `flatpak run` dies with "bwrap: execvp <command>: No such file or directory".
+# Drop the AppImage mount from PATH and the sharun variables for the call.
+# NATIVE installs never set APPDIR/SHARUN_DIR, so this is a no-op there.
+# Mirrors _lt_host_exec in p3/libs/linuxtoys.bash (install.sh is also used
+# standalone, before that library is available).
+_lt_host_exec () {
+	local _entry _path=""
+	local -a _parts=() _kept=()
+
+	if [ -z "${APPDIR:-}" ] && [ -z "${SHARUN_DIR:-}" ]; then
+		"$@"
+		return $?
+	fi
+
+	IFS=: read -r -a _parts <<< "${PATH:-}"
+	for _entry in "${_parts[@]}"; do
+		[ -n "$_entry" ] || continue
+		if [ -n "${APPDIR:-}" ] &&
+			{ [ "$_entry" = "$APPDIR" ] || [[ $_entry == "$APPDIR"/* ]]; }; then
+			continue
+		fi
+		if [ -n "${SHARUN_DIR:-}" ] &&
+			{ [ "$_entry" = "$SHARUN_DIR" ] || [[ $_entry == "$SHARUN_DIR"/* ]]; }; then
+			continue
+		fi
+		_kept+=("$_entry")
+	done
+	for _entry in "${_kept[@]}"; do
+		_path="${_path:+$_path:}$_entry"
+	done
+
+	env -u APPDIR -u SHARUN_DIR -u ARGV0 -u APPIMAGE -u APPIMAGE_EXTRACT_AND_RUN \
+		-u LD_LIBRARY_PATH -u LD_PRELOAD -u LD_AUDIT -u PYTHONHOME -u PYTHONPATH \
+		PATH="$_path" "$@"
+}
+
 # ---------------------------------------------------------------------------
 # Native package-manager guard.
 #
@@ -300,78 +343,82 @@ _lt_arch_installed () {
 	return 1
 }
 
+# Print the AppImage paths referenced by one desktop entry's TryExec/Exec.
+# Gear Lever wraps the real executable in an `env VAR=...` command and may
+# quote a path containing spaces, so match the .appimage token itself instead
+# of assuming argv[1] is the path; a LinuxToys fallback entry uses the plain
+# path.
+_lt_appimage_entry_paths () {
+	local entry="$1" key exec_line path
+	[ -f "$entry" ] || return 0
+	for key in TryExec Exec; do
+		exec_line=$(grep -m1 -h "^${key}=" "$entry" 2>/dev/null) || continue
+		[ -n "$exec_line" ] || continue
+		exec_line=${exec_line#*=}
+		path=$(printf '%s\n' "$exec_line" |
+			grep -oiE "\"[^\"]*\.appimage\"|'[^']*\.appimage'|[^[:space:]]*\.appimage" |
+			head -n1) || true
+		[ -n "$path" ] || continue
+		path=${path%\"}
+		path=${path#\"}
+		path=${path%\'}
+		path=${path#\'}
+		# An env assignment can carry the .appimage token before the real
+		# executable (APPIMAGE=/path/appimage /path/appimage).
+		if [[ $path != /* && $path == *=* ]]; then
+			path=${path#*=}
+			path=${path%\"}
+			path=${path#\"}
+			path=${path%\'}
+			path=${path#\'}
+		fi
+		printf '%s\n' "$path"
+	done
+	return 0
+}
+
 # AppImage paths referenced by installed LinuxToys desktop entries (user
 # entries first). Gear Lever, the AppImage route's integrator, points the
 # entry's Exec at the integrated file itself.
 _lt_appimage_paths () {
-	local dir entry key exec_line path
+	local dir entry path
 	for dir in "${HOME}/.local/share/applications" /usr/share/applications; do
 		[ -d "$dir" ] || continue
 		while IFS= read -r entry; do
 			[ -n "$entry" ] || continue
-			for key in TryExec Exec; do
-				exec_line=$(grep -m1 -h "^${key}=" "$entry" 2>/dev/null) || continue
-				[ -n "$exec_line" ] || continue
-				exec_line=${exec_line#*=}
-				# Gear Lever wraps the real executable in an `env VAR=...`
-				# command and may quote a path containing spaces. Match the
-				# .appimage token itself instead of assuming argv[1] is the
-				# path; a LinuxToys fallback entry uses the plain path.
-				path=$(printf '%s\n' "$exec_line" |
-					grep -oiE "\"[^\"]*\.appimage\"|'[^']*\.appimage'|[^[:space:]]*\.appimage" |
-					head -n1) || true
-				[ -n "$path" ] || continue
-				path=${path%\"}
-				path=${path#\"}
-				path=${path%\'}
-				path=${path#\'}
-				# An env assignment can carry the .appimage token before the
-				# real executable (APPIMAGE=/path/appimage /path/appimage).
-				if [[ $path != /* && $path == *=* ]]; then
-					path=${path#*=}
-					path=${path%\"}
-					path=${path#\"}
-					path=${path%\'}
-					path=${path#\'}
-				fi
+			while IFS= read -r path; do
 				case "${path,,}" in
 					*linuxtoys*)
 						printf '%s\n' "$path"
 						break
 						;;
 				esac
-			done
+			done < <(_lt_appimage_entry_paths "$entry")
 		done < <(grep -ils -- 'linuxtoys' "$dir"/*.desktop 2>/dev/null)
 	done
 	return 0
-}
-
-# Whether at least one integrated LinuxToys AppImage launcher points at an
-# executable file. Used to prove Gear Lever's exit status actually produced an
-# installation instead of a silent no-op.
-_lt_appimage_integrated () {
-	local path
-	while IFS= read -r path; do
-		[ -f "$path" ] && [ -x "$path" ] && return 0
-	done < <(_lt_appimage_paths)
-	return 1
 }
 
 # Drop the user-level launch artifacts that reference one AppImage path.
 # Gear Lever removes its own entry when it successfully removes an AppImage;
 # LinuxToys fallback integrations are not known to Gear Lever, so the desktop
 # entry and ~/.local/bin link must be scrubbed here after the file is removed.
+# Compare the parsed path exactly: AppImage names are versioned and one version
+# can be a prefix of another (7.12.1 vs 7.12.10), so a substring match could
+# delete the launcher that was just installed.
 _lt_appimage_cleanup_artifacts () {
-	local target="$1" entry link link_target
+	local target="$1" entry link link_target reference matched
 	local applications_dir="${HOME}/.local/share/applications"
 	[ -n "$target" ] || return 0
 
 	if [ -d "$applications_dir" ]; then
 		for entry in "$applications_dir"/*.desktop; do
 			[ -f "$entry" ] || continue
-			# Match the absolute path in Exec or TryExec; Gear Lever wraps the
-			# executable in `env ...` and may quote paths with spaces.
-			if grep -Fq -- "$target" "$entry"; then
+			matched=0
+			while IFS= read -r reference; do
+				[ "$reference" = "$target" ] && { matched=1; break; }
+			done < <(_lt_appimage_entry_paths "$entry")
+			if [ "$matched" -eq 1 ]; then
 				rm -f -- "$entry" || return 1
 			fi
 		done
@@ -388,6 +435,41 @@ _lt_appimage_cleanup_artifacts () {
 		done
 	fi
 	return 0
+}
+
+# All known LinuxToys AppImage paths: launcher references plus unintegrated
+# files in the managed folder. Deduplicated, existing paths only.
+_lt_appimage_installed_paths () {
+	local path
+	local -A seen=()
+	while IFS= read -r path; do
+		[ -n "$path" ] || continue
+		[ -e "$path" ] || [ -L "$path" ] || continue
+		[ -n "${seen[$path]:-}" ] && continue
+		seen[$path]=1
+		printf '%s\n' "$path"
+	done < <(
+		_lt_appimage_paths
+		find "${HOME}/AppImages" -maxdepth 1 -type f -iname 'linuxtoys*.AppImage' -print 2>/dev/null || true
+	)
+}
+
+# Remove any LinuxToys AppImage that appeared after the existing installation
+# was snapshotted (the argument names an associative array holding those known
+# paths). Used only after a failed or unverifiable integration, so the previous
+# working installation is never touched.
+_lt_appimage_drop_unverified () {
+	local -n _known="$1"
+	local _candidate
+	while IFS= read -r _candidate; do
+		[ -n "$_candidate" ] || continue
+		[ -n "${_known[$_candidate]:-}" ] && continue
+		_lt_note "Cleaning up incomplete integration: ${_candidate}"
+		_lt_appimage_cleanup_artifacts "$_candidate" >/dev/null 2>&1 || true
+		if [ -e "$_candidate" ] || [ -L "$_candidate" ]; then
+			rm -f -- "$_candidate" || true
+		fi
+	done < <(_lt_appimage_installed_paths)
 }
 
 # The release version baked into the referenced AppImage file names
@@ -814,66 +896,112 @@ osappimage() {
 	chmod +x "${_appimage_file}" || error "Failed to make the AppImage executable."
 	mkdir -p "${HOME}/AppImages" || error "Failed to create ${HOME}/AppImages."
 
-	# Gear Lever's update/replace flow has proven unreliable for LinuxToys.
-	# Remove every existing integrated LinuxToys AppImage first, then perform
-	# a clean integration. The paths come from the desktop entries as well as
-	# ~/AppImages because Gear Lever's AppImage folder is a user setting and a
-	# LinuxToys fallback integration is not known to Gear Lever at all.
-	local -a _installed_appimages=()
-	local _installed_appimage _installed_path
-	declare -A _installed_seen=()
-	while IFS= read -r _installed_path; do
-		[ -n "$_installed_path" ] || continue
-		[ -e "$_installed_path" ] || [ -L "$_installed_path" ] || continue
-		[ -n "${_installed_seen[$_installed_path]:-}" ] && continue
-		_installed_seen[$_installed_path]=1
-		_installed_appimages+=("$_installed_path")
-	done < <(
-		_lt_appimage_paths
-		find "${HOME}/AppImages" -maxdepth 1 -type f -iname 'linuxtoys*.AppImage' -print 2>/dev/null || true
-	)
-
-	if [ "${#_installed_appimages[@]}" -gt 0 ]; then
-		# An interrupted or older update can leave more than one LinuxToys
-		# AppImage behind. They all belong to this app, so remove every one
-		# before integrating the replacement instead of refusing forever.
-		for _installed_appimage in "${_installed_appimages[@]}"; do
-			printf "\e[0;36m[INFO]\e[m Removing existing LinuxToys AppImage: %s...\n" "${_installed_appimage}"
-			# --yes skips Gear Lever's prompt (the piped "y" covers older CLI
-			# builds without it); filter its benign GLib sandbox warnings the
-			# same way packages.bash's _gearlever_filter_output does.
-			# Absolute path: Gear Lever's CLI matches the file argument by exact
-			# string equality against the integrated desktop entry's path.
-			# A fallback-integrated AppImage is not known to Gear Lever and
-			# prints "not integrated"; that is not a failure, the direct
-			# removal below is the normal path for it.
-			_output=$(echo "y" | flatpak run it.mijorus.gearlever --remove --yes \
-				"$_installed_appimage" 2>&1) || true
-			printf '%s\n' "${_output}" | grep -vE \
-				'^\*\* \([^)]+\): |^Gtk-Message: |^This AppImage is not integrated$|^Error: AppImage not integrated$' || true
-
-			if [ -e "$_installed_appimage" ] || [ -L "$_installed_appimage" ]; then
-				rm -f -- "$_installed_appimage" ||
-					error "Failed to remove existing LinuxToys AppImage: ${_installed_appimage}"
-			fi
-			_lt_appimage_cleanup_artifacts "$_installed_appimage" ||
-				error "Failed to remove launch artifacts for: ${_installed_appimage}"
-		done
-	fi
+	# Integrate the replacement BEFORE removing the existing installation so a
+	# failed integration or launcher verification leaves the working AppImage
+	# and its desktop entry untouched. The old files are removed only after the
+	# new launcher is proven installed. The paths come from desktop entries as
+	# well as ~/AppImages because Gear Lever's AppImage folder is a user
+	# setting and a LinuxToys fallback integration is unknown to Gear Lever.
+	local -a _previous_appimages=() _after_appimages=() _launcher_paths=()
+	local -A _previous_seen=()
+	local _previous_appimage _new_appimage _path_found
+	while IFS= read -r _previous_appimage; do
+		[ -n "$_previous_appimage" ] || continue
+		[ -n "${_previous_seen[$_previous_appimage]:-}" ] && continue
+		_previous_seen[$_previous_appimage]=1
+		_previous_appimages+=("$_previous_appimage")
+	done < <(_lt_appimage_installed_paths)
 
 	printf "\e[0;36m[INFO]\e[m Integrating LinuxToys with Gear Lever...\n"
-	_output=$(echo "y" | flatpak run it.mijorus.gearlever --integrate --yes "${_appimage_file}" 2>&1) || {
+	# --yes skips Gear Lever's prompt (the piped "y" covers older CLI builds
+	# without it); filter its benign GLib sandbox warnings the same way
+	# packages.bash's _gearlever_filter_output does. _lt_host_exec keeps the
+	# AppImage's bwrap wrapper off the host flatpak's PATH: on Solus, flatpak
+	# resolves bwrap from PATH, and the wrapper's injected `--setenv PATH`
+	# hides /app/bin in the sandbox ("bwrap: execvp gearlever: No such file
+	# or directory").
+	_output=$(printf 'y\n' | _lt_host_exec flatpak run it.mijorus.gearlever \
+		--integrate --yes "${_appimage_file}" 2>&1) || {
 		printf '%s\n' "${_output}" | grep -vE '^\*\* \([^)]+\): |^Gtk-Message: ' || true
-		error "Failed to integrate LinuxToys AppImage with Gear Lever."
+		_lt_appimage_drop_unverified _previous_seen
+		error "Failed to integrate LinuxToys AppImage with Gear Lever. The existing installation was left untouched."
 	}
 	printf '%s\n' "${_output}" |
 		grep -vE '^\*\* \([^)]+\): |^Gtk-Message: ' || true
+
+	mapfile -t _after_appimages < <(_lt_appimage_installed_paths)
 	if [[ "$_output" == *"This AppImage is already integrated"* ]]; then
-		error "Gear Lever still reports an installed LinuxToys AppImage; the previous launcher could not be replaced."
+		# A repair or same-version run integrates byte-identical content.
+		# Keep the matching installed copy (and its launcher) in place.
+		_new_appimage=""
+		for _previous_appimage in "${_after_appimages[@]}"; do
+			if cmp -s -- "${_appimage_file}" "$_previous_appimage"; then
+				_new_appimage="$_previous_appimage"
+				break
+			fi
+		done
+		[ -n "$_new_appimage" ] ||
+			error "Gear Lever reported the AppImage as already integrated, but no matching LinuxToys installation was found."
+	else
+		# Gear Lever prints the final destination path. It moves or copies
+		# the file into its configured AppImage folder, so the temporary
+		# input path is not what the launcher points at.
+		_new_appimage=$(printf '%s\n' "${_output}" |
+			sed -n 's/ was integrated successfully$//p' | tail -n1)
+		if [ -z "$_new_appimage" ]; then
+			# Older Gear Lever builds omit the confirmation line: the new
+			# launcher is the only installed path that was not there before.
+			for _previous_appimage in "${_after_appimages[@]}"; do
+				[ -n "${_previous_seen[$_previous_appimage]:-}" ] && continue
+				_new_appimage="$_previous_appimage"
+				break
+			done
+		fi
+		if [ -z "$_new_appimage" ] || [ ! -f "$_new_appimage" ] || [ ! -x "$_new_appimage" ]; then
+			_lt_appimage_drop_unverified _previous_seen
+			error "Gear Lever did not produce a working LinuxToys launcher. The existing installation was left untouched."
+		fi
 	fi
-	if ! _lt_appimage_integrated; then
-		error "Gear Lever did not produce an installed LinuxToys launcher."
+
+	# A desktop entry referencing the new file is what proves the integration
+	# actually produced the menu launcher Gear Lever reported. Check launcher
+	# paths, not the installed file list: the latter also contains files in
+	# ~/AppImages that no desktop entry points at yet.
+	mapfile -t _launcher_paths < <(_lt_appimage_paths)
+	if [ -n "$_new_appimage" ]; then
+		_path_found=0
+		for _previous_appimage in "${_launcher_paths[@]}"; do
+			[ "$_previous_appimage" = "$_new_appimage" ] && _path_found=1
+		done
+		if [ "$_path_found" -eq 0 ]; then
+			_lt_appimage_drop_unverified _previous_seen
+			error "Gear Lever integrated an AppImage but no LinuxToys launcher references it. The existing installation was left untouched."
+		fi
 	fi
+
+	# Remove the previous AppImages only now that the new launcher is verified.
+	# A removal failure never turns a working update into a failed one: it only
+	# leaves an extra launcher that a later run can clear.
+	for _previous_appimage in "${_previous_appimages[@]}"; do
+		[ -n "$_new_appimage" ] && [ "$_previous_appimage" = "$_new_appimage" ] && continue
+		printf "\e[0;36m[INFO]\e[m Removing previous LinuxToys AppImage: %s...\n" "${_previous_appimage}"
+		# Absolute path: Gear Lever's CLI matches the file argument by exact
+		# string equality against the integrated desktop entry's path. A
+		# fallback-integrated AppImage is not known to Gear Lever and prints
+		# "not integrated"; that is not a failure, the direct removal below is
+		# the normal path for it.
+		_output=$(printf 'y\n' | _lt_host_exec flatpak run it.mijorus.gearlever \
+			--remove --yes "$_previous_appimage" 2>&1) || true
+		printf '%s\n' "${_output}" | grep -vE \
+			'^\*\* \([^)]+\): |^Gtk-Message: |^This AppImage is not integrated$|^Error: AppImage not integrated$' || true
+
+		if [ -e "$_previous_appimage" ] || [ -L "$_previous_appimage" ]; then
+			rm -f -- "$_previous_appimage" ||
+				_lt_warn "Failed to remove previous LinuxToys AppImage: ${_previous_appimage}"
+		fi
+		_lt_appimage_cleanup_artifacts "$_previous_appimage" ||
+			_lt_warn "Failed to remove launch artifacts for: ${_previous_appimage}"
+	done
 
 	# Only remove the native installation after the replacement is verified
 	# and integrated. A failed download or integration must leave the working
@@ -891,7 +1019,7 @@ osappimage() {
 		eopkg list-installed linuxtoys >/dev/null 2>&1; then
 		printf "\e[0;36m[INFO]\e[m Removing existing eopkg LinuxToys installation...\n"
 		sudo eopkg remove -y linuxtoys ||
-			error "Failed to remove the existing eopkg LinuxToys installation."
+			_lt_warn "Failed to remove the existing eopkg LinuxToys installation; its desktop entry may keep appearing alongside the AppImage."
 	fi
 
 	info "LinuxToys installed or updated!"

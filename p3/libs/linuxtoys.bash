@@ -944,6 +944,47 @@ zeninf() { info "$@"; }
 nonfatal() { error "$@"; }
 fatal() { die "$@"; }
 
+# Run a host program without the AppImage shim environment.
+#
+# The LinuxToys AppImage puts quick-sharun's bwrap wrapper at $APPDIR/bin/bwrap
+# and prepends $APPDIR/bin to PATH. Flatpak builds that resolve bubblewrap from
+# PATH (Solus builds it with -Dsystem_bubblewrap=bwrap) pick that wrapper up
+# instead of the host bwrap; the wrapper injects `--setenv PATH <AppImage
+# PATH>` into the sandbox, so /app/bin is no longer searched and every
+# `flatpak run` dies with "bwrap: execvp <command>: No such file or directory".
+# Drop the AppImage mount from PATH and the sharun variables for the call.
+# NATIVE packages never set APPDIR/SHARUN_DIR, so this is a no-op there.
+_lt_host_exec () {
+    local _entry _path=""
+    local -a _parts=() _kept=()
+
+    if [[ -z ${APPDIR:-} && -z ${SHARUN_DIR:-} ]]; then
+        "$@"
+        return $?
+    fi
+
+    IFS=: read -r -a _parts <<< "${PATH:-}"
+    for _entry in "${_parts[@]}"; do
+        [[ -n $_entry ]] || continue
+        if [[ -n ${APPDIR:-} ]] &&
+            { [[ $_entry == "$APPDIR" ]] || [[ $_entry == "$APPDIR"/* ]]; }; then
+            continue
+        fi
+        if [[ -n ${SHARUN_DIR:-} ]] &&
+            { [[ $_entry == "$SHARUN_DIR" ]] || [[ $_entry == "$SHARUN_DIR"/* ]]; }; then
+            continue
+        fi
+        _kept+=("$_entry")
+    done
+    for _entry in "${_kept[@]}"; do
+        _path=${_path:+$_path:}$_entry
+    done
+
+    env -u APPDIR -u SHARUN_DIR -u ARGV0 -u APPIMAGE -u APPIMAGE_EXTRACT_AND_RUN \
+        -u LD_LIBRARY_PATH -u LD_PRELOAD -u LD_AUDIT -u PYTHONHOME -u PYTHONPATH \
+        PATH="$_path" "$@"
+}
+
 # --- Utils ---
 _lang_() {
     local lang="${LANG:0:2}"

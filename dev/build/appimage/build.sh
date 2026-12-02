@@ -515,6 +515,14 @@ export USE_HOST_DRIVERS_EXPERIMENTAL=1
 unset ADD_HOOKS || true
 unset UPINFO || true
 
+# quick-sharun also installs its bwrap wrapper as $APPDIR/bin/bwrap (used by
+# WebKit and other self-sandboxing children). Host tools that resolve bwrap
+# from PATH must not see it: Flatpak builds configured with
+# -Dsystem_bubblewrap=bwrap (Solus) would then inject the AppImage PATH into
+# the app sandbox and fail with "bwrap: execvp gearlever: No such file or
+# directory". The runtime routes every flatpak run through _lt_host_exec
+# (p3/libs/linuxtoys.bash and install.sh) to keep that wrapper off PATH.
+
 # Deploy the entry point into bin/, the GTK3 zenity helper used by LinuxToys,
 # jq, required by scripts/sysup.sh (Fedora release upgrades) and the
 # OpenLinkHub peripheral helper for JSON parsing, plus curl and the archive

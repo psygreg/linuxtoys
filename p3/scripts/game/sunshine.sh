@@ -33,5 +33,5 @@ if is_nvidia; then
         pkg_install nvidia-vaapi-driver
     fi
 fi
-sudo -i sh -c 'flatpak run --command=additional-install.sh dev.lizardbyte.app.Sunshine'
+_lt_host_exec sudo -i sh -c 'flatpak run --command=additional-install.sh dev.lizardbyte.app.Sunshine'
 zeninf "$finishmsg"

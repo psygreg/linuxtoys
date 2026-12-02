@@ -12,7 +12,7 @@ if question "PhotoGIMP" "$msg253"; then
     # does not reliably reach the flatpak sandbox (flatpak run may return
     # while the instance is still alive), so kill it explicitly and wait
     # until the instance is really gone before patching.
-    timeout 15 flatpak run org.gimp.GIMP
+    _lt_host_exec timeout 15 flatpak run org.gimp.GIMP
     # GIMP's first start can leave more than one window/instance behind (the
     # main window plus a startup helper), so keep killing every org.gimp.GIMP
     # instance until flatpak ps lists none of them.
@@ -28,7 +28,7 @@ if question "PhotoGIMP" "$msg253"; then
     unzip PhotoGIMP-linux.zip
     # rename fixes a bug applying it due to version mismatch
     mv "$(find PhotoGIMP-linux/.config/GIMP -mindepth 1 -maxdepth 1 -type d -print -quit)" \
-        "PhotoGIMP-linux/.config/GIMP/$(flatpak run org.gimp.GIMP --version | grep -oE '[0-9]+\.[0-9]+' | head -n1)"
+        "PhotoGIMP-linux/.config/GIMP/$(_lt_host_exec flatpak run org.gimp.GIMP --version | grep -oE '[0-9]+\.[0-9]+' | head -n1)"
     copy_ -rf PhotoGIMP-linux/.config/* ~/.config/ || fatal "Unable to copy .config files"
     copy_ -rf PhotoGIMP-linux/.local/* ~/.local/ || fatal "Unable to copy .local files"
 fi

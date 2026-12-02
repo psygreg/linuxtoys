@@ -2637,7 +2637,7 @@ _pkg_appimage_gearlever_previous () {
     # Desktop names carry a "(version)" or "(hash)" suffix from KEEP-update
     # naming, so match on the bare app name.
     list_path=""
-    list_json=$(flatpak run it.mijorus.gearlever --list-installed --json 2>/dev/null)
+    list_json=$(_lt_host_exec flatpak run it.mijorus.gearlever --list-installed --json 2>/dev/null)
     if [[ -n "$list_json" ]]; then
         list_path=$(printf '%s' "$list_json" | python3 -c '
 import json, sys
@@ -2658,7 +2658,7 @@ for app in data.get("installed", []):
     # Fallback: the legacy space-padded table where the absolute AppImage path
     # ends each record. Applies to builds without --json output.
     if [[ -z "$list_path" ]]; then
-        flatpak run it.mijorus.gearlever --list-installed 2>/dev/null |
+        _lt_host_exec flatpak run it.mijorus.gearlever --list-installed 2>/dev/null |
             awk -v target="$app_name" '
             {
                 # Gear Lever ends each record with the absolute AppImage path.
@@ -2693,7 +2693,7 @@ _pkg_appimage_gearlever_lookup () {
     [[ -n "$file_name" ]] || return 0
 
     local list_json
-    list_json=$(flatpak run it.mijorus.gearlever --list-installed --json 2>/dev/null)
+    list_json=$(_lt_host_exec flatpak run it.mijorus.gearlever --list-installed --json 2>/dev/null)
     if [[ -n "$list_json" ]]; then
         printf '%s' "$list_json" | python3 -c '
 import json, os, sys
@@ -2713,7 +2713,7 @@ for app in data.get("installed", []):
 
     # Legacy fallback: space-padded table with the absolute AppImage path as
     # the last field (builds without --json output).
-    flatpak run it.mijorus.gearlever --list-installed 2>/dev/null |
+    _lt_host_exec flatpak run it.mijorus.gearlever --list-installed 2>/dev/null |
         awk -v wanted="$file_name" '
         BEGIN { IGNORECASE = 1 }
         {
@@ -3052,7 +3052,7 @@ pkg_appimage () {
         # of dropping the file.
         for appimage_file in "$@"; do
             _file_output=""
-            _file_output=$(echo "y" | flatpak run it.mijorus.gearlever --integrate --yes "$appimage_file" 2>&1) || true
+            _file_output=$(echo "y" | _lt_host_exec flatpak run it.mijorus.gearlever --integrate --yes "$appimage_file" 2>&1) || true
             output+="$(printf '%s\n' "$_file_output" | _gearlever_filter_output)"$'\n'
 
             # Gear Lever refuses to integrate a byte-identical copy (it prints
@@ -3311,7 +3311,7 @@ pkg_appimage_rm () {
                 # benign GLib warnings on every start, and its raw prompt or
                 # confirmation lines would otherwise leak unfiltered into the
                 # terminal viewer.
-                _remove_output=$(echo "y" | flatpak run it.mijorus.gearlever --remove --yes \
+                _remove_output=$(echo "y" | _lt_host_exec flatpak run it.mijorus.gearlever --remove --yes \
                     "$appimage_file" 2>&1) || true
                 printf '%s\n' "$_remove_output" | _gearlever_filter_output
             done
