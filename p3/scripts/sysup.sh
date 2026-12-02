@@ -105,8 +105,15 @@ release_upgrade() {
     if is_ubuntu; then
         { do-release-upgrade -c && return 0; } || return 1
     elif is_fedora; then
-        pkg_install jq
-        fedora_version=$(curl -s https://fedoraproject.org/releases.json | jq -r '.[] | select(.version | test("Beta") | not) | .version' | sort -rn | head -1)
+        # releases.json is a flat array of objects whose only field needed here
+        # is "version". Extract it with grep/sed instead of jq: a system update
+        # must never install a package just to check for the next release, and
+        # jq is not part of the Fedora base install.
+        fedora_version=$(curl -fsSL https://fedoraproject.org/releases.json 2>/dev/null |
+            grep -o '"version"[[:space:]]*:[[:space:]]*"[^"]*"' |
+            sed 's/.*"\([^"]*\)"$/\1/' |
+            grep -v 'Beta' |
+            sort -rn | head -1)
         if [[ -z "$fedora_version" ]]; then
             return 1  # Failed to fetch version info
         fi
