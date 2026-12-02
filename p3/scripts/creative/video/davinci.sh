@@ -140,12 +140,21 @@ davinciboxatom () {
 
     # installation
     dv_atom_in () {
+        # Download into the disk-backed cache, not /tmp: Fedora mounts /tmp as
+        # a tmpfs sized to half of RAM, and the ~4 GiB Resolve archive plus
+        # its extraction does not fit there on low-memory machines (an 8 GiB
+        # host gets a ~3.8 GiB /tmp, so curl fails partway through the file).
+        # This also makes the destination the filesystem check_disk_space checks.
+        prep_tmp_noram
+        local clone_dir
+        clone_dir="$(pwd)/davincibox"
+        rm -rf -- "$clone_dir"
         check_disk_space "$_upkgname"
         sudo_rq
         dv_atom_deps
-        git clone https://github.com/zelikos/davincibox.git
+        git clone https://github.com/zelikos/davincibox.git || fatal "Failed to download DaVinciBox."
         sleep 1
-        cd davincibox
+        cd davincibox || fatal "Failed to enter DaVinciBox directory."
         getresolve
         unzip "$_archive_name.zip"
         chmod +x setup.sh
@@ -162,8 +171,10 @@ davinciboxatom () {
             distrobox stop davincibox
         fi
         dv_rusticl_container
-        cd $HOME
-        sudo rm -rf davincibox #cleanup
+        # Remove the actual clone. The old 'cd $HOME; rm -rf davincibox' never
+        # touched the cached clone and could delete an unrelated ~/davincibox.
+        cd "$HOME"
+        rm -rf -- "$clone_dir" # cleanup
 
         if [ "$_upkgname" = "davinci-resolve-studio" ]; then
             export AUTO_DVBOX=1
