@@ -584,6 +584,23 @@ def materialize_appstream_by_target(target, script_dir):
     if entry is None:
         return None
 
+    source = str(
+        entry.get("appstream_source")
+        or entry.get("source")
+        or entry.get("type")
+        or ""
+    ).strip()
+    if source == "nix":
+        # Nix catalog rows are not package transactions; route them through
+        # the subsystem's queued install/apply path instead of composing a
+        # native/Flatpak install script.
+        attr = str(entry.get("nix_name") or "").strip()
+        return materialize_nix_by_target(
+            f"nix:{attr}" if attr else target,
+            script_dir,
+            name=str(entry.get("name") or ""),
+        )
+
     # create_install_script() deliberately handles only the ordinary AppStream
     # package transaction. Keep overlays in the same order as AppStreamRunner:
     # pre -> dependencies -> install -> Flatpak overrides -> post.
@@ -628,6 +645,124 @@ def materialize_appstream_by_target(target, script_dir):
         "name": str(entry.get("name") or target),
         "appstream_id": str(entry.get("appstream_id") or target),
         "source": str(entry.get("appstream_source") or ""),
+    }
+
+
+def materialize_nix_by_target(target, script_dir, name=None):
+    """Resolve a Nix package for nested call_script execution.
+
+    ``nix:<attr>`` targets are trusted as top-level nixpkgs attributes so a
+    setup script can request a package before the catalog snapshot has warmed.
+    Plain names are resolved against the Nix catalog by attribute or display
+    name, refreshing a cold/stale snapshot once before giving up. ``name``
+    carries the display name an AppStream match already resolved.
+    """
+    import sys
+
+    script_dir = os.path.abspath(script_dir)
+    if script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
+
+    from app import nix_catalog, nix_metadata
+
+    if not nix_catalog.enabled():
+        return None
+
+    raw = str(target or "").strip()
+    explicit = raw.casefold().startswith("nix:")
+    value = raw[4:].strip() if explicit else raw
+    if not value:
+        return None
+
+    attr = ""
+    if explicit:
+        try:
+            attr = nix_catalog.validate_attr(value)
+        except ValueError:
+            return None
+    else:
+        def resolve_catalog_attr():
+            try:
+                found = nix_catalog.package_attr(value)
+            except Exception:
+                found = ""
+            if found:
+                return found
+            try:
+                candidate = nix_catalog.validate_attr(value)
+            except ValueError:
+                return ""
+            try:
+                return candidate if nix_catalog.attr_available(candidate) else ""
+            except Exception:
+                return ""
+
+        attr = resolve_catalog_attr()
+        if not attr:
+            # A cold or stale snapshot must not turn a known display name
+            # into "not found"; refresh once and retry the catalog lookup.
+            try:
+                refresh_needed = (
+                    nix_catalog.cached_path() is None
+                    or nix_catalog.needs_refresh()
+                )
+            except Exception:
+                refresh_needed = False
+            if refresh_needed:
+                try:
+                    nix_catalog.load_or_refresh()
+                except Exception:
+                    pass
+                attr = resolve_catalog_attr()
+    if not attr:
+        return None
+
+    try:
+        scopes = nix_catalog.scopes()
+    except Exception:
+        scopes = []
+    if nix_catalog.is_nixos() and "system" in scopes:
+        scope = "system"
+    elif "home-manager" in scopes:
+        scope = "home-manager"
+    elif "system" in scopes:
+        scope = "system"
+    else:
+        scope = "system" if nix_catalog.is_nixos() else "home-manager"
+
+    info = {
+        "name": attr,
+        "appstream_source": "nix",
+        "appstream_id": f"nix:{attr}",
+        "nix_name": attr,
+        "nix_scope": scope,
+        "nix_scopes": [scope],
+        "icon": "nix.svg",
+        "repo": "nixpkgs",
+        "description": "",
+        "path": f"appstream://nix/{attr}",
+        "is_script": True,
+        "is_appstream_entry": True,
+    }
+    try:
+        info = nix_metadata.enrich_index(info) or info
+    except Exception:
+        pass
+    resolved_name = str(name or "").strip()
+    if not resolved_name:
+        resolved_name = str(info.get("name") or attr)
+    resolved_name = re.sub(r"\s+", " ", resolved_name).strip() or attr
+    try:
+        script = nix_catalog.materialize_install(
+            attr, name=resolved_name, scope=scope
+        )
+    except (OSError, ValueError):
+        return None
+    return {
+        "path": script["path"],
+        "name": resolved_name,
+        "appstream_id": info["appstream_id"],
+        "source": "nix",
     }
 
 
@@ -693,6 +828,18 @@ if __name__ == "__main__":
     # call_script uses this entry point for nested scripts. exec preserves the
     # child's exit status and lets the existing Bash caller manage transactions.
     import sys
+
+    if len(sys.argv) >= 3 and sys.argv[1] == "--materialize-nix":
+        entry = materialize_nix_by_target(
+            sys.argv[2], os.environ.get("SCRIPT_DIR", "")
+        )
+        if not entry:
+            sys.exit(3)
+        print(entry["path"])
+        print(entry["name"])
+        print(entry["appstream_id"])
+        print(entry["source"])
+        sys.exit(0)
 
     if len(sys.argv) >= 3 and sys.argv[1] == "--materialize-appstream":
         entry = materialize_appstream_by_target(sys.argv[2], os.environ["SCRIPT_DIR"])

@@ -769,8 +769,13 @@ def _service_scopes(info):
     return scopes
 
 
-def add(info, action="install", scope=None):
-    """Queue one package/service operation, replacing any opposite action."""
+def add(info, action="install", scope=None, allow_uncatalogued=False):
+    """Queue one package/service operation, replacing any opposite action.
+
+    ``allow_uncatalogued`` skips the snapshot membership refusal for explicit
+    script targets (``nix:<attr>``) whose package may be newer than the cached
+    nixpkgs snapshot. Platform metadata checks still apply.
+    """
     attr = str(info.get("nix_name") or info.get("package-name") or "").strip()
     if not _ATTR_RE.fullmatch(attr):
         raise ValueError("Invalid Nix package name")
@@ -810,10 +815,15 @@ def add(info, action="install", scope=None):
         pass
     # A catalog attribute backed by a service module must never be installed
     # as a bare package: the package alone has no daemon/udev units.
-    return _add_package(info, action=action, scope=scope)
+    return _add_package(
+        info,
+        action=action,
+        scope=scope,
+        allow_uncatalogued=allow_uncatalogued,
+    )
 
 
-def _add_package(info, action="install", scope=None):
+def _add_package(info, action="install", scope=None, allow_uncatalogued=False):
     attr = str(info.get("nix_name") or info.get("package-name") or "").strip()
     if not _ATTR_RE.fullmatch(attr):
         raise ValueError("Invalid Nix package name")
@@ -833,18 +843,19 @@ def _add_package(info, action="install", scope=None):
                 )
         except ImportError:
             pass
-        try:
-            from . import nix_catalog
+        if not allow_uncatalogued:
+            try:
+                from . import nix_catalog
 
-            if (
-                nix_catalog.cached_path() is not None
-                and not nix_catalog.attr_available(attr)
-            ):
-                raise ValueError(
-                    "This Nix package is not available on this architecture"
-                )
-        except ImportError:
-            pass
+                if (
+                    nix_catalog.cached_path() is not None
+                    and not nix_catalog.attr_available(attr)
+                ):
+                    raise ValueError(
+                        "This Nix package is not available on this architecture"
+                    )
+            except ImportError:
+                pass
     name = str(info.get("name") or attr).strip() or attr
     record_id = f"nix:{attr}:{scope}"
     with _LOCK:

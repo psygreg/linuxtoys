@@ -1,6 +1,6 @@
 #!/bin/bash
 # name: Nerd Fonts
-# version: 1.2
+# version: 1.3
 # description: nerdfonts_desc
 # icon: nerdfonts.webp
 # repo: https://www.nerdfonts.com
@@ -28,14 +28,51 @@ declare -A _font_urls=(
 )
 
 _font_names=(JetBrainsMono FiraCode Hack Meslo AdwaitaMono)
-if _selected_fonts_text=$(listselect --title "Choose Nerd Fonts" --all "${_font_names[@]}"); then
-	mapfile -t _selected_fonts <<< "${_selected_fonts_text}"
-else
-	zenwrn "No font selected"
-	exit 0
+
+# A caller may preselect fonts instead of showing the dialog, e.g.
+# `call_script nerdfonts --font JetBrainsMono`. Nested runs (the GregOS
+# post-install) stay unattended while direct runs keep the selector.
+_selected_fonts=()
+while (($# > 0)); do
+	case "$1" in
+		--font)
+			(($# >= 2)) || fatal "Missing font name after --font"
+			_selected_fonts+=("$2")
+			shift 2
+			;;
+		--font=*)
+			_selected_fonts+=("${1#*=}")
+			shift
+			;;
+		--)
+			shift
+			_selected_fonts+=("$@")
+			break
+			;;
+		-*)
+			fatal "Unknown option: $1"
+			;;
+		*)
+			_selected_fonts+=("$1")
+			shift
+			;;
+	esac
+done
+
+if [ ${#_selected_fonts[@]} -eq 0 ]; then
+	if _selected_fonts_text=$(listselect --title "Choose Nerd Fonts" --all "${_font_names[@]}"); then
+		mapfile -t _selected_fonts <<< "${_selected_fonts_text}"
+	else
+		zenwrn "No font selected"
+		exit 0
+	fi
 fi
 
 [ ${#_selected_fonts[@]} -gt 0 ] || { zenwrn "No font selected"; exit 0; }
+
+for _font in "${_selected_fonts[@]}"; do
+	[ -n "${_font_urls[$_font]:-}" ] || fatal "Unknown Nerd Font selected: ${_font}"
+done
 
 echo "Selected Nerd Fonts: ${_selected_fonts[*]}"
 

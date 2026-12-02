@@ -1,6 +1,6 @@
 #!/bin/bash
 # name: GregOS setup
-# gregos-version: 1
+# gregos-version: 2
 # version: 1.0
 # description: gregos_desc
 # icon: linuxtoys.svg
@@ -20,7 +20,11 @@ call_script gtk-bmg-fix
 pkg_brew bun
 bun install -g --trust @opencode/cli
 
-call_script nerdfonts
+call_script nerdfonts --font JetBrainsMono
+
+# Install NiriMod through the Nix subsystem so it is registered as a normal
+# removable Nix application.
+call_script nirimod || die "Failed to install NiriMod from Nix"
 
 # Prepare a dotfile for editing: back up if it exists, record creation otherwise.
 _prep_edit_or_create() {

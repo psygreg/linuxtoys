@@ -3495,6 +3495,87 @@ nix_subsystem_ensure() {
     return 0
 }
 
+# Install one or more packages through the Nix subsystem.
+# Usage: nix_install_packages [--scope home-manager|system] ATTR...
+# The packages enter the persistent queue, the subsystem is prepared
+# non-interactively, and the normal declarative apply pass writes the module
+# and rebuilds the scope. Failed applies keep their operations queued.
+# Script targets are explicit, so a stale catalog snapshot does not refuse
+# them; the real nixpkgs evaluation at build time is authoritative.
+nix_install_packages() {
+    local scope="home-manager" attr queue_script
+    local -a attrs=()
+    while (($# > 0)); do
+        case "$1" in
+            --scope)
+                (($# >= 2)) || {
+                    printf 'Missing scope after --scope.\n' >&2
+                    return 1
+                }
+                scope="$2"
+                shift 2
+                ;;
+            --scope=*)
+                scope="${1#*=}"
+                shift
+                ;;
+            --)
+                shift
+                attrs+=("$@")
+                break
+                ;;
+            -*)
+                printf 'Unknown option: %s\n' "$1" >&2
+                return 1
+                ;;
+            *)
+                attrs+=("$1")
+                shift
+                ;;
+        esac
+    done
+    ((${#attrs[@]})) || {
+        printf 'No Nix package was provided.\n' >&2
+        return 1
+    }
+    case "$scope" in
+        home-manager|system) ;;
+        *)
+            printf 'Invalid Nix install scope: %s\n' "$scope" >&2
+            return 1
+            ;;
+    esac
+    if [ "$scope" = "system" ] && ! nix_is_nixos; then
+        printf 'The system Nix scope is only available on NixOS.\n' >&2
+        return 1
+    fi
+    nix_available || {
+        printf 'Nix is not installed.\n' >&2
+        return 1
+    }
+    command -v python3 >/dev/null 2>&1 || {
+        printf 'python3 is required to queue Nix packages.\n' >&2
+        return 1
+    }
+    queue_script=$(_nix_app_script nix_queue_cli.py)
+    [ -r "$queue_script" ] || {
+        printf 'The Nix queue helper is not available.\n' >&2
+        return 1
+    }
+    for attr in "${attrs[@]}"; do
+        _nix_valid_attr "$attr" || {
+            printf 'Invalid Nix package name: %s\n' "$attr" >&2
+            return 1
+        }
+        python3 "$queue_script" add-package --allow-uncatalogued \
+            "$attr" "$scope" >/dev/null || return 1
+    done
+    # A non-zero setup status (including 100, reboot required) leaves the
+    # queued install pending for the next apply after the prerequisite is met.
+    nix_subsystem_ensure || return $?
+    nix_apply_operations
+}
+
 nix_remove_packages() {
     local scope attr target current_count changed=0
     local extension_module extension_render extension_changed main_changed

@@ -1124,6 +1124,12 @@ _appstream_target_is_flatpak_id () {
     [[ "$id" =~ ^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){2,}$ ]]
 }
 
+# Materialize a Nix package target for call_script. Prints the same four-line
+# record as the AppStream resolver: path, display name, appstream id, source.
+_call_script_materialize_nix() {
+    python3 "$SCRIPT_DIR/app/library_loader.py" --materialize-nix "$1"
+}
+
 # script calling -- used for scripts to call other scripts from the app.
 call_script () {
     local script_name="$1"
@@ -1176,6 +1182,27 @@ PY
         else
             script_registry_name="$script_display_name"
         fi
+    elif [[ "$script_name" == nix:* ]]; then
+        # Explicit Nix subsystem target: nixpkgs packages have no catalog
+        # script, so resolve them before the AppStream fallback. The generated
+        # script queues the package and applies it through the normal
+        # declarative Nix path, which records the removable Nix transaction.
+        local -a nix_selection=()
+        local nix_output
+        nix_output=$(_call_script_materialize_nix "$script_name")
+        local nix_status=$?
+        [[ -n "$nix_output" ]] && mapfile -t nix_selection <<< "$nix_output"
+
+        if [[ $nix_status -ne 0 || ${#nix_selection[@]} -ne 4 ]]; then
+            die "call_script: Nix package '$script_name' is not available on this host"
+        fi
+
+        found_script="${nix_selection[0]}"
+        script_display_name="${nix_selection[1]}"
+        script_registry_name="$script_display_name"
+        # The generated Nix install script records its own `Nix: <attr>`
+        # transaction; a script-level transmap entry would duplicate it.
+        script_registry_disabled="no"
     else
         # Physical script not found: resolve a compatible repository-list entry
         # through its normalized repo_app_id (e.g. PRISM_LAUNCHER).
@@ -1234,12 +1261,34 @@ PY
             fi
 
             if [[ $appstream_status -ne 0 || ${#appstream_selection[@]} -ne 4 ]]; then
-                die "call_script: Script, repository app or AppStream app '$script_name' not found"
-            fi
+                # The Nix subsystem is the last resolver: a name AppStream does
+                # not catalog can still be a nixpkgs attribute or display name
+                # once the host snapshot is warm.
+                local -a nix_selection=()
+                local nix_output
+                nix_output=$(_call_script_materialize_nix "$script_name")
+                local nix_status=$?
+                [[ -n "$nix_output" ]] && mapfile -t nix_selection <<< "$nix_output"
 
-            found_script="${appstream_selection[0]}"
-            script_display_name="${appstream_selection[1]}"
-            script_registry_name="$script_display_name"
+                if [[ $nix_status -ne 0 || ${#nix_selection[@]} -ne 4 ]]; then
+                    die "call_script: Script, repository app, AppStream app or Nix package '$script_name' not found"
+                fi
+
+                found_script="${nix_selection[0]}"
+                script_display_name="${nix_selection[1]}"
+                script_registry_name="$script_display_name"
+                script_registry_disabled="no"
+            else
+                found_script="${appstream_selection[0]}"
+                script_display_name="${appstream_selection[1]}"
+                script_registry_name="$script_display_name"
+                # Nix AppStream rows materialize into the generated Nix
+                # install wrapper; the subsystem records the removable
+                # `Nix: <attr>` transaction itself.
+                if [[ "${appstream_selection[3]}" == "nix" ]]; then
+                    script_registry_disabled="no"
+                fi
+            fi
         fi
     fi
 

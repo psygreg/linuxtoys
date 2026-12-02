@@ -25,6 +25,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -1475,7 +1476,8 @@ def validate_attr(attr):
     return value
 
 
-def _materialize_script(function, name, description):
+def _materialize_script(function, name, description, registry=None):
+    registry_line = f"# registry: {registry}\n" if registry else ""
     fd, path = tempfile.mkstemp(prefix="linuxtoys-nix-", suffix=".sh")
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(
@@ -1484,6 +1486,7 @@ def _materialize_script(function, name, description):
             f"# description: {description}\n"
             "# icon: nix.svg\n"
             "# architectures: x86_64, aarch64\n"
+            f"{registry_line}"
             "set -eo pipefail\n"
             'source "$SCRIPT_DIR/libs/linuxtoys.bash"\n'
             'source "$SCRIPT_DIR/libs/nixsys.bash"\n'
@@ -1502,6 +1505,8 @@ def _materialize_script(function, name, description):
         "reboot": "no",
         "repo": "",
     }
+    if registry:
+        info["registry"] = registry
     # Pin the Git history root into every generated Nix script so a sanitized
     # terminal environment cannot split it from the app's state directory.
     try:
@@ -1535,6 +1540,66 @@ def materialize_subsystem_enable():
     )
     script["registry"] = "no"
     script["cleanup_path"] = script["path"]
+    return script
+
+
+def materialize_install(attr, name=None, scope="home-manager"):
+    """Script that queues one nixpkgs package and applies it.
+
+    Used by ``call_script`` so catalog scripts can install a Nix package the
+    same way the app does: the package enters the persistent queue, the
+    subsystem is prepared non-interactively, and the normal apply pass writes
+    the declarative module and rebuilds the scope. The ``Nix: <attr>``
+    registry entry produced by that pass is the removal record, so the wrapper
+    opts out of the script transaction registry.
+    """
+    clean_attr = validate_attr(attr)
+    clean_scope = str(scope or "home-manager").strip()
+    if clean_scope not in ("home-manager", "system"):
+        raise ValueError("Invalid Nix install scope")
+    display_name = re.sub(r"\s+", " ", str(name or clean_attr)).strip()
+    display_name = display_name or clean_attr
+    lines = []
+    try:
+        from . import nix_queue
+
+        queue_path = os.fspath(nix_queue.effective_queue_path())
+    except Exception:
+        queue_path = ""
+    if queue_path:
+        lines.append(
+            "export LINUXTOYS_NIX_QUEUE=" + shlex.quote(queue_path)
+        )
+    try:
+        from . import nix_git
+
+        git_home = os.fspath(nix_git.STATE_ROOT)
+    except Exception:
+        git_home = ""
+    if git_home:
+        lines.append(
+            "export LINUXTOYS_NIX_GIT_HOME=" + shlex.quote(git_home)
+        )
+    lines.append(
+        " ".join(
+            (
+                "nix_install_packages --scope",
+                shlex.quote(clean_scope),
+                shlex.quote(clean_attr),
+            )
+        )
+    )
+    function = "\n".join(lines)
+    script = _materialize_script(
+        function,
+        display_name,
+        f"Install {display_name} from nixpkgs through the Nix subsystem.",
+        registry="no",
+    )
+    # Pin the queue file for terminal runners; nested call_script execution
+    # uses the export embedded in the generated script.
+    if queue_path:
+        script["nix_queue_path"] = queue_path
     return script
 
 
