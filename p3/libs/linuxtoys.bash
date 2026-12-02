@@ -147,11 +147,51 @@ zenity() {
 }
 
 # privilege escalation
+_SUDO_RUN0_PROBE_PATH=""
+_SUDO_RUN0_PROBE_VALUE=""
+
+# Recognize the run0 sudo shims even when the package installs itself as
+# /usr/bin/sudo (run0-sudo-shim does this, and its binary name is then just
+# "sudo"). unprivileged `--version` is safe for every implementation:
+# classic sudo prints "Sudo version ...", sudo-rs prints "sudo-rs ...", and
+# run0-sudo-shim prints "sudo <version>".
+_sudo_command_looks_run0() {
+    local sudo_path="${1:-}" resolved base version
+    [ -n "$sudo_path" ] || return 1
+
+    if [ "$sudo_path" = "$_SUDO_RUN0_PROBE_PATH" ]; then
+        [ "$_SUDO_RUN0_PROBE_VALUE" = "1" ]
+        return
+    fi
+    _SUDO_RUN0_PROBE_PATH="$sudo_path"
+    _SUDO_RUN0_PROBE_VALUE=0
+
+    resolved=$(readlink -f -- "$sudo_path" 2>/dev/null) || resolved="$sudo_path"
+    base=$(basename -- "$resolved")
+    case "$base" in
+        run0|run0-sudo|run0-sudo-shim|run0-sudo-*|run0-shim)
+            _SUDO_RUN0_PROBE_VALUE=1
+            return 0
+            ;;
+    esac
+
+    # Capture the whole banner and keep its first line: piping sudo into
+    # `head -n1` would SIGPIPE the child and fail under the runners' pipefail.
+    version=$("$sudo_path" --version 2>/dev/null) || version=""
+    version=${version%%$'\n'*}
+    case "$version" in
+        sudo\ [0-9]*) _SUDO_RUN0_PROBE_VALUE=1 ;;
+    esac
+    [ "$_SUDO_RUN0_PROBE_VALUE" = "1" ]
+}
+
 _sudo_command_path() {
     local sudo_path run0_path
 
     sudo_path=$(type -P sudo 2>/dev/null) || sudo_path=""
-    run0_path=$(type -P run0-sudo 2>/dev/null) || run0_path=""
+    run0_path=$(type -P run0-sudo 2>/dev/null) \
+        || run0_path=$(type -P run0-sudo-shim 2>/dev/null) \
+        || run0_path=""
 
     # run0-wrappers commonly installs `sudo` as a symlink to run0-sudo. Use the
     # run0 backend when that is the implementation behind `sudo`, or when it
@@ -171,8 +211,13 @@ _sudo_uses_run0_sudo() {
     local sudo_path="${1:-}" run0_path
 
     [[ -n "$sudo_path" ]] || return 1
-    run0_path=$(type -P run0-sudo 2>/dev/null) || return 1
-    [[ "$sudo_path" -ef "$run0_path" ]]
+    run0_path=$(type -P run0-sudo 2>/dev/null) \
+        || run0_path=$(type -P run0-sudo-shim 2>/dev/null) \
+        || run0_path=""
+    if [[ -n "$run0_path" && "$sudo_path" -ef "$run0_path" ]]; then
+        return 0
+    fi
+    _sudo_command_looks_run0 "$sudo_path"
 }
 
 askpass() {
