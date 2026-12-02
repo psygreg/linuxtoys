@@ -43,6 +43,24 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
 _APP_NAME = "LinuxToys"
 _APP_EMAIL = "linuxtoys@localhost"
 
+# Git is a host tool. LinuxToys' AppImage exports quick-sharun's library path,
+# which makes a host git binary load the bundle's libraries and fail before it
+# can run ("error while loading shared libraries"). Mirror _lt_host_exec in
+# linuxtoys.bash for the child process: the shadow repository only stores text
+# files, so none of the AppImage runtime environment is needed there.
+_HOST_TOOL_ENV = (
+    "APPDIR",
+    "SHARUN_DIR",
+    "ARGV0",
+    "APPIMAGE",
+    "APPIMAGE_EXTRACT_AND_RUN",
+    "LD_LIBRARY_PATH",
+    "LD_PRELOAD",
+    "LD_AUDIT",
+    "PYTHONHOME",
+    "PYTHONPATH",
+)
+
 
 class GitHistoryError(ValueError):
     """A tracked Nix file history operation failed."""
@@ -77,6 +95,8 @@ def _sanitize(value: str) -> str:
 
 def _env() -> dict[str, str]:
     env = os.environ.copy()
+    for key in _HOST_TOOL_ENV:
+        env.pop(key, None)
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_CONFIG_NOSYSTEM"] = "1"
     env.setdefault("GIT_AUTHOR_NAME", _APP_NAME)
