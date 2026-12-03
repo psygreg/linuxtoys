@@ -220,6 +220,191 @@ _sudo_uses_run0_sudo() {
     _sudo_command_looks_run0 "$sudo_path"
 }
 
+# --- Polkit-first privilege session ---------------------------------------
+# The first escalation authenticates through polkit: pkexec starts a
+# short-lived root broker (app/privilege_session.py) that remembers the
+# authorization for a sliding timeout. Every later command is sent to that
+# broker, so long package transactions do not re-prompt and hosts without sudo
+# still have a working escalation path. If polkit is unavailable, askpass falls
+# back to its password prompt + sudo (or the run0-sudo shim where present).
+#
+# Client exit codes:
+#   0 = success
+#   2 = command execution/protocol failure
+#   3 = no polkit session available (caller should use the sudo fallback)
+#   4 = polkit authorization refused or cancelled
+_lt_priv_client_script() {
+    local candidate="${LINUXTOYS_PRIV_CLIENT:-${SCRIPT_DIR:-}/app/privilege_client.py}"
+    [[ -n "$candidate" && -f "$candidate" ]] || return 1
+    printf '%s\n' "$candidate"
+}
+
+_lt_priv_client() {
+    local script python
+    script=$(_lt_priv_client_script) || return 127
+    python=$(type -P python3 2>/dev/null) || return 127
+    "$python" "$script" "$@"
+}
+
+_lt_priv_status() {
+    _lt_priv_client status >/dev/null 2>&1
+}
+
+_lt_priv_ensure() {
+    _lt_priv_client ensure
+}
+
+_lt_priv_run() {
+    _lt_priv_client run -- "$@"
+}
+
+_lt_priv_mark_validated() {
+    [[ -n ${LINUXTOYS_CHECKLIST:-} ]] && touch "$1" 2>/dev/null || true
+}
+
+# A sudo shim for user-space tools that invoke sudo directly (paru/pamac/make).
+# The exported sudo function covers Bash scripts; these helpers exec binaries
+# or run their own shell, so a scoped PATH entry is needed. The shim forwards
+# to the broker and falls back to the real sudo binary only when no session is
+# available. It is never added to the global PATH.
+_lt_priv_sudo_shim() {
+    local dir python client real_sudo
+    if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then
+        dir="$XDG_RUNTIME_DIR/linuxtoys/bin"
+    else
+        dir="${TMPDIR:-/tmp}/linuxtoys-${UID}/bin"
+    fi
+    client=$(_lt_priv_client_script) || return 1
+    python=$(type -P python3 2>/dev/null) || return 1
+    real_sudo=$(_lt_real_sudo_path)
+    mkdir -p -- "$dir" || return 1
+    dir=$(cd -- "$dir" 2>/dev/null && pwd) || return 1
+    # Never point the fallback at the shim itself (a nested call can see it on
+    # PATH); an empty value means "no real sudo", not recursion.
+    case "$real_sudo" in
+        "$dir/sudo"|*/linuxtoys/bin/sudo) real_sudo="" ;;
+    esac
+    chmod 700 -- "$dir" 2>/dev/null || true
+    chmod 700 -- "${dir%/*}" 2>/dev/null || true
+    rm -f -- "$dir/sudo" 2>/dev/null || true
+    {
+        printf '#!/usr/bin/env bash\n'
+        printf 'python=%q\nclient=%q\nreal_sudo=%q\n' \
+            "$python" "$client" "$real_sudo"
+        cat <<'SHIM'
+if [[ -n "$real_sudo" ]] && "$real_sudo" -n true 2>/dev/null; then
+    exec "$real_sudo" "$@"
+fi
+if [[ -z "$real_sudo" && "${LINUXTOYS_PRIV_DISABLE:-0}" != "1" && ( "${1:-}" == "--version" || "${1:-}" == "-V" ) ]]; then
+    printf 'Sudo version 1.9.15p5 (LinuxToys polkit shim)\n'
+    exit 0
+fi
+"$python" "$client" sudo -- "$@"
+status=$?
+if (( status == 3 )); then
+    if [[ -n "$real_sudo" ]]; then
+        exec "$real_sudo" "$@"
+    fi
+    printf 'sudo: no administrative authentication method is available\n' >&2
+    exit 1
+fi
+if (( status == 4 )); then
+    exit 126
+fi
+exit "$status"
+SHIM
+    } > "$dir/sudo" || return 1
+    chmod 700 -- "$dir/sudo" || return 1
+    printf '%s\n' "$dir"
+}
+
+# Run a package-helper invocation with the broker sudo shim on PATH. Used only
+# for user-space tools that call the sudo binary themselves (paru/pamac/make);
+# the global PATH is never altered. Creating the shim does not authenticate or
+# prompt: the wrapper only falls back to the real sudo ticket, or opens a
+# polkit session when a tool actually invokes sudo.
+_lt_priv_with_shim() {
+    local dir
+    if dir=$(_lt_priv_sudo_shim) && [[ -n "$dir" ]]; then
+        PATH="$dir:$PATH" "$@"
+    else
+        "$@"
+    fi
+}
+
+# Return the sudo-compatible binary available on this host, including the
+# run0 wrappers that do not install a `sudo` symlink. Self-contained so the
+# exported sudo function can use it from child shells too.
+_lt_real_sudo_path() {
+    local path
+    path=$(type -P sudo 2>/dev/null) || path=""
+    if [[ -z "$path" ]]; then
+        path=$(type -P run0-sudo 2>/dev/null) \
+            || path=$(type -P run0-sudo-shim 2>/dev/null) \
+            || path=""
+    fi
+    printf '%s\n' "$path"
+}
+
+# Self-contained wrapper for catalog `sudo` calls. It is exported so child
+# Bash scripts (vendor installers, downloaded setup scripts) that call `sudo`
+# join the same broker. When no polkit session is available the real sudo
+# binary keeps its normal behavior.
+_lt_sudo_dispatch() {
+    local script python real_sudo status
+
+    # A cached sudo ticket is already an authorization; use it before asking
+    # polkit again. This also keeps `sudo -k` able to clear that ticket.
+    real_sudo=$(_lt_real_sudo_path)
+    if [[ -n "$real_sudo" ]] && command "$real_sudo" -n true 2>/dev/null; then
+        command "$real_sudo" "$@"
+        return $?
+    fi
+    if [[ -z "$real_sudo" && ( "${1:-}" == "--version" || "${1:-}" == "-V" ) ]] \
+        && _lt_priv_status; then
+        printf 'Sudo version 1.9.15p5 (LinuxToys polkit shim)\n'
+        return 0
+    fi
+
+    script="${LINUXTOYS_PRIV_CLIENT:-${SCRIPT_DIR:-}/app/privilege_client.py}"
+    [[ -n "$script" && -f "$script" ]] || script=""
+    if [[ -n "$script" ]]; then
+        python=$(type -P python3 2>/dev/null) || python=""
+    fi
+    if [[ -n "$script" && -n "$python" ]]; then
+        if "$python" "$script" sudo -- "$@"; then
+            return 0
+        else
+            status=$?
+        fi
+        if (( status != 3 )); then
+            if (( status == 4 )); then
+                printf 'sudo: authentication cancelled\n' >&2
+                return 126
+            fi
+            return "$status"
+        fi
+    fi
+
+    real_sudo=$(_lt_real_sudo_path)
+    if [[ -n "$real_sudo" ]]; then
+        command "$real_sudo" "$@"
+        return $?
+    fi
+    if [ "$(id -u)" -eq 0 ]; then
+        "$@"
+        return $?
+    fi
+    printf 'sudo: no administrative authentication method is available\n' >&2
+    return 1
+}
+
+sudo() {
+    _lt_sudo_dispatch "$@"
+}
+export -f _lt_real_sudo_path _lt_priv_client_script _lt_priv_client \
+    _lt_priv_status _lt_sudo_dispatch sudo
+
 askpass() {
     local mode="${1:-sudo}"
     shift || true
@@ -235,22 +420,24 @@ askpass() {
 
     case "$mode" in
         password)
-            # Explicit CLI mode.
-            if [[ ${DISABLE_ZENITY:-0} == "1" ]]; then
+            # A GUI session gets LinuxToys' own GTK dialog. CLI/TUI sessions
+            # (and headless launches) read the password from the controlling
+            # terminal, which the TUI's password screen services through the
+            # PTY. Never fall back to zenity for credentials.
+            if [[ ${DISABLE_ZENITY:-0} == "1" ]] \
+                || [[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
                 [[ -t 0 ]] || return 1
 
                 read -rsp "Password: " _pass || return 1
                 printf '\n' >&2
             else
-                # GUI mode must use Zenity. Do not silently redirect password
-                # input to the terminal viewer.
-                _zenity_can_run || return 1
+                local password_helper="${SCRIPT_DIR:-}/app/password_prompt.py"
+                [[ -f "$password_helper" ]] || return 1
+                type -P python3 >/dev/null 2>&1 || return 1
 
-                _pass=$(
-                    _zenity_run \
-                        --password \
-                        --title="$title"
-                ) || return 1
+                GTK_A11Y=none NO_AT_BRIDGE=1 G_DEBUG="" \
+                    python3 "$password_helper" --title "$title" || return 1
+                return 0
             fi
 
             [[ -n "$_pass" ]] || return 1
@@ -258,20 +445,53 @@ askpass() {
             ;;
 
         sudo)
-            sudo_cmd=$(_sudo_command_path) || {
-                printf 'askpass: no sudo or run0-sudo command found\n' >&2
-                return 127
-            }
+            if [ "$(id -u)" -eq 0 ]; then
+                timefix_afterauth || true
+                return 0
+            fi
 
-            # Only the active privilege helper can confirm whether the current
-            # authorization is still valid. The marker must not bypass this check.
-            if "$sudo_cmd" -n true 2>/dev/null; then
+            # An active polkit session, or an existing sudo ticket, is already
+            # authorized. Never open a second prompt in either case.
+            if _lt_priv_status; then
+                _lt_priv_mark_validated "$marker"
+                timefix_afterauth || true
+                return 0
+            fi
+
+            sudo_cmd=$(_sudo_command_path 2>/dev/null) || sudo_cmd=""
+            if [[ -n "$sudo_cmd" ]] && "$sudo_cmd" -n true 2>/dev/null; then
                 timefix_afterauth || true
                 return 0
             fi
 
             # Remove a stale informational marker.
-            rm -f "$marker"
+            rm -f "$marker" 2>/dev/null || true
+
+            # Polkit first: pkexec opens a short-lived broker that retains the
+            # authorization for LINUXTOYS_PRIV_TIMEOUT seconds (sliding). A
+            # refusal (4) is a user decision, so do not open a second prompt;
+            # only an unavailable session (3) falls through to run0-sudo or
+            # the password + sudo compatibility path.
+            if _lt_priv_ensure; then
+                _lt_priv_mark_validated "$marker"
+                timefix_afterauth || true
+                return 0
+            else
+                local polkit_status=$?
+            fi
+            if (( polkit_status == 4 )); then
+                _msg error \
+                    "Authorization failed or was cancelled." \
+                    "Authentication Failed"
+                exit 100
+            fi
+
+            if [[ -z "$sudo_cmd" ]]; then
+                _msg error \
+                    "No administrative authentication method is available. Configure polkit (pkexec) or install sudo." \
+                    "Authentication Failed"
+                exit 100
+            fi
 
             # run0-sudo delegates authentication to polkit; it does not accept
             # sudo's password-on-stdin options. Let the polkit agent handle the
@@ -284,10 +504,7 @@ askpass() {
                     exit 100
                 fi
 
-                if [[ -n ${LINUXTOYS_CHECKLIST:-} ]]; then
-                    touch "$marker"
-                fi
-
+                _lt_priv_mark_validated "$marker"
                 timefix_afterauth || true
 
                 return 0
@@ -301,9 +518,7 @@ askpass() {
                         "$sudo_cmd" -S -p '' -v >/dev/null 2>&1; then
                         unset _pass
 
-                        if [[ -n ${LINUXTOYS_CHECKLIST:-} ]]; then
-                            touch "$marker"
-                        fi
+                        _lt_priv_mark_validated "$marker"
 
                         timefix_afterauth || true
 
@@ -354,9 +569,7 @@ askpass() {
 
             unset _pass
 
-            if [[ -n ${LINUXTOYS_CHECKLIST:-} ]]; then
-                touch "$marker"
-            fi
+            _lt_priv_mark_validated "$marker"
 
             timefix_afterauth || true
 
@@ -364,7 +577,34 @@ askpass() {
             ;;
 
         command)
+            if [ "$(id -u)" -eq 0 ]; then
+                (( $# > 0 )) || {
+                    printf 'askpass command: command not provided\n' >&2
+                    return 2
+                }
+                "$@"
+                return $?
+            fi
+
+            if (( $# > 0 )) && _lt_priv_status; then
+                # A broker session is already root; the command cannot need a
+                # sudo password of its own. This is also the only route that
+                # works on sudo-less hosts.
+                _lt_priv_run "$@"
+                return $?
+            fi
+
             sudo_cmd=$(_sudo_command_path) || sudo_cmd=""
+            if [[ -z "$sudo_cmd" ]]; then
+                printf 'askpass command: no polkit session, sudo or run0-sudo command found\n' >&2
+                return 127
+            fi
+            # A cached sudo ticket already authorizes the command's own sudo
+            # calls; run it as the user without opening a password dialog.
+            if "$sudo_cmd" -n true 2>/dev/null; then
+                "$@"
+                return $?
+            fi
 
             # run0-sudo authenticates through polkit, so don't collect a
             # password that it cannot consume via SUDO_ASKPASS. Put a sudo
@@ -469,9 +709,26 @@ askpass() {
 
 # Privileged command wrapper. Library helpers should use sudo_ instead of calling
 # askpass directly: authentication is validated immediately before escalation.
+# A live polkit broker is preferred over sudo; sudo remains the compatibility
+# fallback (and the only path on hosts where polkit is unavailable).
 sudo_() {
-    local sudo_cmd
+    local sudo_cmd elevated_dirs flatpak_export_dir status
+
+    if [ "$(id -u)" -eq 0 ]; then
+        "$@"
+        return $?
+    fi
+
     askpass sudo || return $?
+    if _lt_priv_status; then
+        if _lt_priv_run "$@"; then
+            return 0
+        else
+            status=$?
+        fi
+        (( status == 3 )) || return $status
+    fi
+
     sudo_cmd=$(_sudo_command_path) || return $?
     # Package scriptlets and status dialogs run GLib/libdbus clients that reach
     # for the session bus; sudo's env_reset makes them autolaunch dbus-launch,
@@ -483,8 +740,7 @@ sudo_() {
     # call printed a false "not in the search path" warning even on correctly
     # configured sessions. Rebuild the value for the elevated context instead
     # of forwarding user data paths (root's home differs from the caller's).
-    local elevated_dirs="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-    local flatpak_export_dir
+    elevated_dirs="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
     for flatpak_export_dir in \
         /var/lib/flatpak/exports/share \
         /root/.local/share/flatpak/exports/share

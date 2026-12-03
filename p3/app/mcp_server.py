@@ -21,10 +21,11 @@ Design:
   or ``X-LinuxToys-Token: <token>``. This keeps other local users and browser
   origins from driving installs.
 - Privilege escalation: scripts run exactly like GUI/CLI runs. When a step
-  needs root, the usual ``askpass`` zenity dialog appears on the user's
-  screen — credentials are typed by the user and never touch the agent.
-  The systemd user unit bakes the graphical session environment
-  (DISPLAY/WAYLAND_DISPLAY/…) so those dialogs reach the user's display.
+  needs root, the normal polkit authentication (or LinuxToys' own fallback
+  password dialog) appears on the user's screen — credentials are typed by the
+  user and never touch the agent. The systemd user unit bakes the graphical
+  session environment (DISPLAY/WAYLAND_DISPLAY/…) so those prompts reach the
+  user's display.
 - Isolation: the service never registers the GUI's application identity and
   holds no GUI single-instance state, so the app keeps launching normally
   through every other method while the MCP server is running.

@@ -115,15 +115,23 @@ PKG_APPIMAGE_NO_FUSE_CANDIDATE='No native FUSE 2 candidate is available; configu
 # guarded, so a broken environment cannot abort the run under set -e.
 _pkg_guard_l10n
 
+# The core library defines the polkit-backed sudo shim runner after sourcing
+# this module. A direct source (generated helper scripts for Homebrew) never
+# reaches the paru/pamac paths, but keep the helper defined anyway.
+if ! declare -F _lt_priv_with_shim >/dev/null 2>&1; then
+    _lt_priv_with_shim() { "$@"; }
+fi
+
 # File-descriptor link lines under /proc, used by both manager lock scans.
-# The scan is elevated only when cached sudo credentials make it free: `sudo
-# -n` never prompts and succeeds only with an already-held ticket — which
-# every guard call site has, because the pkg_* helpers authenticate (askpass)
-# and sysup elevates (sudo_rq) before their guards run, and the updater
-# service runs as root outright. Root-owned holders — packagekitd,
-# unattended-upgr, pacman, pamac-daemon — are invisible to an unprivileged
-# scan, which would misread a live lock as a stale one; with no ticket
-# available the plain scan keeps package_guard's best-effort behavior.
+# The scan is elevated only when cached sudo credentials or a live polkit
+# broker make it free: `sudo -n` never prompts and succeeds only with an
+# already-held authorization — which every guard call site has, because the
+# pkg_* helpers authenticate (askpass) and sysup elevates (sudo_rq) before
+# their guards run, and the updater service runs as root outright. Root-owned
+# holders — packagekitd, unattended-upgr, pacman, pamac-daemon — are invisible
+# to an unprivileged scan, which would misread a live lock as a stale one;
+# with no authorization available the plain scan keeps package_guard's
+# best-effort behavior.
 _proc_fd_links () {
     # `find || true`: /proc vanishes PIDs under the scan on busy systems and
     # find reports that as a nonzero exit even with the errors silenced; the
@@ -985,7 +993,7 @@ pkg_install () {
             if is_manjaro; then
                 (( _bypass )) || runner_unlock
                 pacman_lock_guard
-                pacman_transaction pamac build --no-confirm "${_paru_pkgs[@]}" || die "Failed to install $to_install_paru"
+                _lt_priv_with_shim pacman_transaction pamac build --no-confirm "${_paru_pkgs[@]}" || die "Failed to install $to_install_paru"
                 (( _bypass )) || runner_lock "package-transaction"
             else
                 (( _bypass )) || runner_unlock
@@ -1006,11 +1014,14 @@ pkg_install () {
                     paru --version >/dev/null 2>&1 || die "Paru is still unusable after reinstalling it"
                 fi
                 # --sudoloop keeps a background `sudo -v` refresh running while
-                # paru builds: a long compile can outlive the sudo timestamp,
-                # and then paru's own `sudo pacman -U` at the end prompts for a
-                # password on the runner's terminal — which the background
-                # AppStream PTY has nobody to answer, failing the whole job.
-                pacman_transaction paru -S -a --noconfirm --skipreview --sudoloop "${_paru_pkgs[@]}" || die "Failed to install $to_install_paru"
+                # paru builds: a long compile can outlive the authorization,
+                # and then paru's own `sudo pacman -U` at the end prompts on the
+                # runner's terminal — which the background AppStream PTY has
+                # nobody to answer, failing the whole job. The scoped sudo shim
+                # routes paru's binary sudo calls through the polkit broker
+                # (and falls back to a real sudo ticket when none is active).
+                askpass
+                _lt_priv_with_shim pacman_transaction paru -S -a --noconfirm --skipreview --sudoloop "${_paru_pkgs[@]}" || die "Failed to install $to_install_paru"
                 [[ $_ignore_appends -eq 0 ]] && _append_transmap "pkg $to_install_paru"
                 (( _bypass )) || runner_lock "package-transaction"
             fi
@@ -2137,7 +2148,7 @@ PY2
     fi
 
     if (( ! uninstall )); then
-        make -C "$make_dir" || {
+        _lt_priv_with_shim make -C "$make_dir" || {
             die "Failed to build make source: $source"
         }
     fi
@@ -2152,7 +2163,7 @@ PY2
     # runner bookkeeping on an external transaction lock.
     runner_lock "package-transaction-external"
 
-    ( cd -- "$make_dir" && bash -c "$run_command" ) || {
+    ( cd -- "$make_dir" && _lt_priv_with_shim bash -c "$run_command" ) || {
         runner_unlock
         rm -rf -- "$workdir"
         if (( uninstall )); then
@@ -2505,7 +2516,7 @@ pkg_remove () {
             || fatal "Failed to remove packages: $to_remove"
     elif is_manjaro; then
         pacman_lock_guard
-        pacman_transaction pamac remove --no-confirm "${pkg_found[@]}" \
+        _lt_priv_with_shim pacman_transaction pamac remove --no-confirm "${pkg_found[@]}" \
             || fatal "Failed to remove packages: $to_remove"
     elif is_ostree; then
         rpm_ostree_transaction sudo_ rpm-ostree uninstall "${pkg_found[@]}" \

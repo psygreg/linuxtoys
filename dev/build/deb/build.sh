@@ -273,7 +273,7 @@ Depends: ${shlibs:Depends},
  gir1.2-vte-2.91,
  gir1.2-appstream-1.0,
  webp-pixbuf-loader,
- sudo | sudo-rs
+ sudo | sudo-rs | pkexec | policykit-1
 Description: For everything Linux - tools, tweaks and software manager - ready for the age of AI.
 EOF
 

@@ -161,8 +161,9 @@ def run():
         dialog.destroy()
         sys.exit(1)
 
-    # LinuxToys installs and updates software through sudo. A user who cannot
-    # use it would fail every run partway through, so say so now and stop.
+    # LinuxToys installs and updates software through polkit or sudo. A user
+    # who can use neither would fail every run partway through, so say so now
+    # and stop.
     if not can_escalate_privileges():
         from .gtk_dialogs import run_privilege_required_dialog
         run_privilege_required_dialog(None, translations=translations)

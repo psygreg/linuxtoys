@@ -169,7 +169,7 @@ def control(
         "webp-pixbuf-loader",
         "desktop-file-utils",
         "shared-mime-info",
-        "sudo | sudo-rs",
+        "sudo | sudo-rs | pkexec | policykit-1",
     ]
     files = sorted(p for p in destination.rglob("*") if p.is_file())
     installed_size = sum((p.stat().st_size + 1023) // 1024 for p in files)

@@ -8,8 +8,8 @@
 # At install time the app fills in the ExecStart placeholder with the launcher
 # for the current installation kind (package, AppImage or source tree) and
 # appends Environment= lines for the graphical session (DISPLAY,
-# WAYLAND_DISPLAY, XAUTHORITY, DBUS session address, ...) so askpass password
-# dialogs and package-manager prompts reach the user's screen.
+# WAYLAND_DISPLAY, XAUTHORITY, DBUS session address, ...) so polkit prompts
+# and the fallback password dialog reach the user's screen.
 #
 # The service runs headless and deliberately does NOT register the
 # toys.linux.LinuxToys GUI application identity: the app keeps launching

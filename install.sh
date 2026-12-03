@@ -787,7 +787,7 @@ ossuse() {
         if sudo rpm -U --nodeps --replacefiles --replacepkgs "/tmp/${_rpm_name}"; then
             dependencies=(
                 bash git curl wget zenity python3 python3-gobject gtk3
-                python3-requests python3-urllib3 python3-certifi util-linux
+                python3-requests python3-urllib3 python3-certifi util-linux polkit
                 libvte-2_91-0 typelib-1_0-Vte-2.91 libappstream5 typelib-1_0-AppStream-1.0
                 AppStream adwaita-icon-theme libzypp-plugin-appdata
             )
@@ -817,7 +817,7 @@ osarch() {
         if [ "$ID" = "cachyos" ]; then
             dependencies=(
                 bash git curl wget zenity appstream archlinux-appstream-data
-                python python-gobject python-requests gtk3 vte3 sudo util-linux
+                python python-gobject python-requests gtk3 vte3 sudo polkit util-linux
                 webp-pixbuf-loader
             )
             for pkg in "${dependencies[@]}"; do

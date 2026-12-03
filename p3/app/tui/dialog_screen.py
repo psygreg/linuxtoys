@@ -380,12 +380,14 @@ class ErrorDialog(ModalScreen[bool]):
 
 
 class SudoPasswordScreen(ModalScreen[str | None]):
-    """Collect the sudo password inside the TUI.
+    """Collect the administrator password inside the TUI.
 
     The password is read here and never from ``/dev/tty``, so the dialog
     does not compete with Textual for the terminal input. Enter submits.
     Dismisses with the password, or None if the user cancels or submits
-    an empty password.
+    an empty password. Polkit-first authentication normally runs through the
+    shared polkit agent; this screen services the fallback sudo prompt (and
+    text-mode polkit agents, which write a password prompt through the PTY).
 
     Args:
         script_name: Script that needs sudo, shown in the title.
@@ -407,7 +409,7 @@ class SudoPasswordScreen(ModalScreen[str | None]):
     def compose(self) -> ComposeResult:
         with Vertical(id="confirm-dialog"):
             yield Static(
-                f"'{self.script_name}' needs sudo privileges",
+                f"'{self.script_name}' needs administrator privileges",
                 id="confirm-title",
             )
             if self.error_message:

@@ -11,7 +11,7 @@ ExclusiveArch:  x86_64 aarch64
 License:        GPL3
 Source0:        linuxtoys-%{version}.tar.xz
 
-Requires:       bash git jq curl wget zenity appstream appstream-data shared-mime-info python3 python3-gobject gtk3 python3-requests python3-urllib3 python3-certifi vte291 adwaita-icon-theme xapp-symbolic-icons /usr/bin/script (sudo or sudo-rs)
+Requires:       bash git jq curl wget zenity appstream appstream-data shared-mime-info python3 python3-gobject gtk3 python3-requests python3-urllib3 python3-certifi vte291 adwaita-icon-theme xapp-symbolic-icons /usr/bin/script (sudo or sudo-rs or polkit)
 BuildRequires:  desktop-file-utils cargo rust python3-devel maturin gtk3-devel pkgconf-pkg-config patchelf
 
 %description

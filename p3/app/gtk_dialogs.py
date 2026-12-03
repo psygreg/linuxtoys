@@ -121,7 +121,7 @@ def run_privilege_required_dialog(
     *,
     translations: Optional[dict] = None,
 ) -> None:
-    """Explain that this user cannot use sudo, which LinuxToys needs to install software.
+    """Explain that this user cannot use sudo or polkit, which LinuxToys needs to install software.
 
     The caller closes the application afterwards; this dialog only explains why.
     """

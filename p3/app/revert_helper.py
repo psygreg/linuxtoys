@@ -1138,8 +1138,8 @@ def _revert_script_preamble(reverse_commands):
     # Nix reversals are deliberately not pre-authorized: nix_remove_packages
     # writes the user module and rebuilds it as the user, and escalates only
     # when the affected scope really needs root (system module/rebuild). Asking
-    # for root up front made every Home Manager removal depend on the zenity
-    # password dialog, which the hidden AppStream PTY cannot service on some
+    # for root up front made every Home Manager removal depend on the
+    # privilege prompt, which the hidden AppStream PTY cannot service on some
     # hosts even though nothing privileged was going to run.
     needs_sudo = any(
         cmd.strip().startswith(("sudo ", "pkg_remove ", "pkg_install "))

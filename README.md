@@ -26,7 +26,7 @@ LinuxToys is compatible with the following Linux distributions, provided they ar
 *   **SteamOS**, **Bluefin Dakota**, **Gnome OS** and **KDE Linux**
 *   **NixOS** and NixOS derivatives (through the project flake)
 
-Support for non-systemd init systems is limited, and some features of the app cannot be offered for them. On ARM, LinuxToys offers native packages, Flatpak, Snap, and Homebrew catalogs, and curated scripts that have declared ARM64 support explicitly.
+Support for non-systemd init systems is limited, and some features of the app cannot be offered for them. On ARM, LinuxToys offers native packages, Flatpak, Snap, and Homebrew catalogs, and curated scripts that have declared ARM64 support explicitly. Privilege escalation uses **polkit first**, so systems without sudo are supported when a polkit agent and `pkexec` are available; sudo remains a compatibility fallback.
 
 ## Installation
 

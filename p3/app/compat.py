@@ -516,7 +516,21 @@ def is_supported_system():
 
 
 _ESCALATION_GROUPS = ("sudo", "wheel", "admin")
-_ESCALATION_COMMANDS = ("sudo", "sudo-rs", "run0-sudo")
+_ESCALATION_COMMANDS = ("sudo", "sudo-rs", "run0-sudo", "pkexec")
+_POLKIT_COMMAND_PATHS = ("/usr/bin/pkexec", "/run/wrappers/bin/pkexec")
+
+def _has_escalation_command() -> bool:
+    """Return whether a supported privilege backend is installed.
+
+    Polkit hosts commonly keep pkexec outside the process PATH (NixOS uses
+    /run/wrappers/bin), so probe the standard locations as well.
+    """
+    if any(shutil.which(command) for command in _ESCALATION_COMMANDS):
+        return True
+    return any(
+        os.path.isfile(path) and os.access(path, os.X_OK)
+        for path in _POLKIT_COMMAND_PATHS
+    )
 
 
 def _account_group_ids(username: str, primary_gid: int) -> set[int]:
@@ -528,16 +542,17 @@ def _account_group_ids(username: str, primary_gid: int) -> set[int]:
 
 
 def can_escalate_privileges() -> bool:
-    """Return True when the current user can use sudo, or is root.
+    """Return True when the current user can use sudo/polkit, or is root.
 
     sudo asks for a password before it decides whether a user has any rights,
     so `sudo -n` cannot tell an unauthorized user from one who needs a password.
     The check therefore looks at membership in the groups that the default
-    sudoers policies grant (sudo, wheel, admin), without prompting for anything.
+    sudoers/polkit policies grant (sudo, wheel, admin), without prompting for
+    anything.
     """
     if os.geteuid() == 0:
         return True
-    if not any(shutil.which(command) for command in _ESCALATION_COMMANDS):
+    if not _has_escalation_command():
         return False
     try:
         account = pwd.getpwuid(os.getuid())

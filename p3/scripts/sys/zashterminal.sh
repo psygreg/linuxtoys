@@ -15,26 +15,8 @@ install_url="https://raw.githubusercontent.com/leoberbert/zashterminal/refs/head
 tmp_installer="/tmp/zashterminal-install.sh"
 
 sudo_rq_local() {
-    if [[ "${DISABLE_ZENITY:-0}" != "1" ]] && command -v zenity >/dev/null 2>&1; then
-        local max_attempts=3
-        local attempts=0
-        local pass
-
-        while (( attempts < max_attempts )); do
-            pass=$(zenity --password --title="LinuxToys - Zash Terminal")
-            [ $? -ne 0 ] && fatal "Installation cancelled by user."
-
-            if echo "$pass" | sudo -S -v >/dev/null 2>&1; then
-                return 0
-            fi
-
-            attempts=$((attempts + 1))
-            zenity --error --title="Authentication failed" --text="Wrong password. Attempts: ${attempts}/${max_attempts}" --width=360 --height=220
-        done
-
-        fatal "Wrong password or sudo failed (max attempts reached)."
-    fi
-
+    # Escalation (polkit first, with LinuxToys' own password fallback) is
+    # handled by the shared library. Do not open a private zenity prompt here.
     sudo_rq
 }
 
@@ -63,7 +45,13 @@ else
         fatal "Failed to download Zashterminal installer."
     fi
     chmod +x "$tmp_installer"
-    if ! bash "$tmp_installer"; then
+    installer_status=0
+    if declare -F _lt_priv_with_shim >/dev/null 2>&1; then
+        _lt_priv_with_shim bash "$tmp_installer" || installer_status=$?
+    else
+        bash "$tmp_installer" || installer_status=$?
+    fi
+    if [[ ${installer_status:-0} -ne 0 ]]; then
         rm -f "$tmp_installer"
         fatal "Zashterminal installation failed."
     fi

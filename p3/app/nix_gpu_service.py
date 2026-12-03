@@ -3,7 +3,7 @@
 
 A system service cannot switch the desktop user's Home Manager profile, so the
 Nix subsystem installs a *user* unit instead. It starts after
-``graphical-session.target`` (the askpass password dialog needs the desktop
+``graphical-session.target`` (the polkit/askpass privilege prompt needs the desktop
 session) and runs ``linuxtoys --nix-gpu-refresh``. The refresh command is a
 no-op unless the pinned Home Manager NVIDIA driver version no longer matches
 the loaded host driver, the PRIME offload profile no longer matches the current
@@ -224,7 +224,7 @@ def _session_environment() -> dict[str, str]:
     Units installed from a TTY/headless setup have no DISPLAY/WAYLAND_DISPLAY
     to bake, and baked values can go stale when the session type changes.
     The user manager normally has the current values imported; query them so
-    the Zenity askpass can still run.
+    the polkit agent and the fallback password dialog can still run.
     """
     env = os.environ.copy()
     output, error = _systemctl("show-environment")

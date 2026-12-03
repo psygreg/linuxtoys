@@ -22,9 +22,10 @@
 #  - Corrective order: enable the system's NTP service (systemd timedated),
 #    then one-shot NTP utilities (chronyd -q, ntpdate, sntp, ntpd -q), then
 #    a hard step against the reference itself. A hard step needs existing
-#    privilege (root, a cached sudo ticket, or a run0-sudo session): with no
-#    privilege available the boot is stamped "pending" and askpass's success
-#    hook completes the correction right after the first authorization.
+#    privilege (root, a cached sudo ticket, a run0-sudo session, or a live
+#    polkit broker): with no privilege available the boot is stamped "pending"
+#    and askpass's success hook completes the correction right after the first
+#    authorization.
 #  - Stamp states: "synced", "pending" (privilege owed - completed by
 #    timefix_afterauth), "soft:<epoch>" (no reachable reference; retried
 #    after _TIMEFIX_SOFT_RETRY seconds) and "failed" (corrective attempts
@@ -282,8 +283,9 @@ _timefix_try () {
     local sudo_cmd=""
     if [ "$(id -u)" -eq 0 ]; then
         :
-    elif [ -f "$marker" ] || \
-        { sudo_cmd=$(_sudo_command_path 2>/dev/null) && "$sudo_cmd" -n true 2>/dev/null; }; then
+    elif [ -f "$marker" ] \
+        || { declare -F _lt_priv_status >/dev/null 2>&1 && _lt_priv_status; } \
+        || { sudo_cmd=$(_sudo_command_path 2>/dev/null) && "$sudo_cmd" -n true 2>/dev/null; }; then
         :
     else
         return 2

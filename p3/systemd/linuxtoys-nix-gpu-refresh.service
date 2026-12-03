@@ -4,8 +4,8 @@
 # systemd --user unit by the Nix subsystem after GPU integration is prepared.
 # At install time nix_gpu_service.py fills in ExecStart for the current
 # installation kind (package, AppImage or source tree) and appends the
-# graphical-session Environment= lines so the askpass password dialog can be
-# shown when a stale NVIDIA pin needs sudo to activate.
+# graphical-session Environment= lines so the polkit/askpass privilege prompt
+# can be shown when a stale NVIDIA pin needs sudo to activate.
 #
 # A system service cannot switch the desktop user's Home Manager profile, so
 # this unit is deliberately user-scoped and starts after graphical-session.target.
@@ -23,7 +23,7 @@ ExecStart=@EXEC_START@
 # minutes after a driver update.
 TimeoutStartSec=1800
 Nice=10
-# A cancelled askpass password dialog is not a unit failure; the next login or
+# A cancelled privilege prompt is not a unit failure; the next login or
 # the Nix setup retries.
 SuccessExitStatus=100
 @ENVIRONMENT_LINES@

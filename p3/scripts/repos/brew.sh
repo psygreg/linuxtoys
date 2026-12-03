@@ -13,12 +13,35 @@ if ! brew_bin=$(_brew_executable); then
         || die "Failed to download the Homebrew installer"
     # Homebrew's non-interactive installer probes sudo with `sudo -n -v` and
     # `sudo -n -l`. run0-sudo (systemd) authenticates every command through
-    # polkit and has no cached timestamp or sudoers list, so that probe always
-    # fails there. Install into the user's own prefix and skip sudo entirely:
-    # the default /home/linuxbrew prefix is root-owned and would need it.
+    # polkit, and a LinuxToys polkit session is also a root broker rather than
+    # a sudoers ticket, so those probes fail there. Install into the user's own
+    # prefix and skip sudo entirely: the default /home/linuxbrew prefix is
+    # root-owned and would need it.
     brew_sudo=$(_sudo_command_path 2>/dev/null) || brew_sudo=""
     brew_prefix=""
+    brew_use_user_prefix=0
     if [ -z "$brew_sudo" ] || _sudo_uses_run0_sudo "$brew_sudo"; then
+        brew_use_user_prefix=1
+    elif declare -F _lt_priv_status >/dev/null 2>&1 && _lt_priv_status; then
+        # The polkit broker is not a sudoers ticket, so the installer's
+        # `sudo -n` probes cannot use it; use the writable user prefix.
+        brew_use_user_prefix=1
+    elif "$brew_sudo" -n true 2>/dev/null; then
+        # A cached sudo ticket works with the installer's own sudo probes.
+        brew_use_user_prefix=0
+    else
+        # Polkit first: a successful (or declined) session still leaves the
+        # home-directory prefix available without another password prompt.
+        if _lt_priv_ensure >/dev/null 2>&1; then
+            brew_use_user_prefix=1
+        else
+            case $? in
+                4) brew_use_user_prefix=1 ;;
+                *) brew_use_user_prefix=0 ;;
+            esac
+        fi
+    fi
+    if (( brew_use_user_prefix )); then
         # Ignore an inherited HOMEBREW_PREFIX that points at the unwritable
         # system prefix (a shellenv from a previous attempt can export it even
         # when the installation itself is gone).
