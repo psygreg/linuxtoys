@@ -2725,6 +2725,100 @@ for app in data.get("installed", []):
         }'
 }
 
+# Paths of every AppImage Gear Lever currently lists. Used both to verify an
+# integration that printed no usable confirmation line and to detect the
+# destination Gear Lever chose. Prints one absolute path per line and returns
+# nonzero only when Gear Lever cannot be queried at all: an empty installed
+# list is a valid answer and must stay distinguishable from a failed query.
+_pkg_appimage_gearlever_paths () {
+    local list_json list_table
+    list_json=$(_lt_host_exec flatpak run it.mijorus.gearlever --list-installed --json 2>/dev/null) || list_json=""
+    if [[ -n "$list_json" ]]; then
+        if printf '%s' "$list_json" | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except ValueError:
+    sys.exit(3)
+if not isinstance(data, dict) or "installed" not in data:
+    sys.exit(3)
+for app in data.get("installed", []):
+    path = str(app.get("path") or "")
+    if path:
+        print(path)
+'; then
+            return 0
+        fi
+        # Older CLI builds accept --list-installed but print the legacy table
+        # even when --json is present; fall through to the table parser.
+    fi
+
+    # Builds without --json output the legacy space-padded table whose last
+    # field is the absolute AppImage path.
+    list_table=$(_lt_host_exec flatpak run it.mijorus.gearlever --list-installed 2>/dev/null) || return 1
+    printf '%s\n' "$list_table" | awk 'NF { print $NF }'
+}
+
+# Paths Gear Lever lists now that were not listed before one integration
+# attempt. Comparing Gear Lever's own state avoids trusting a confirmation
+# line whose wording may change (or a run that crashed after moving the file).
+_pkg_appimage_gearlever_new_paths () {
+    local before="${1:-}"
+    comm -13 \
+        <(printf '%s\n' "$before" | sed '/^[[:space:]]*$/d' | sort -u) \
+        <(_pkg_appimage_gearlever_paths 2>/dev/null | sed '/^[[:space:]]*$/d' | sort -u) \
+        2>/dev/null || true
+}
+
+# Staging root for AppImage inputs handed to Gear Lever. pkg_appimage receives
+# a path inside the AppStream runner's TemporaryDirectory, which must survive
+# the (potentially long) Gear Lever installation before it can be integrated.
+# A private copy under the user's cache keeps the integration source stable,
+# remains readable inside Gear Lever's Flatpak sandbox, and lets the LinuxToys
+# fallback still run when Gear Lever rejects the file.
+_pkg_appimage_staging_root () {
+    printf '%s\n' "${XDG_CACHE_HOME:-$HOME/.cache}/linuxtoys/appimage-staging"
+}
+
+# Remove staging copies left behind by an interrupted run. Only directories
+# older than a day are touched: another LinuxToys invocation may be using a
+# fresh one right now.
+_pkg_appimage_prune_staging () {
+    local root
+    root=$(_pkg_appimage_staging_root) || return 0
+    [[ -d "$root" ]] || return 0
+    find "$root" -mindepth 1 -maxdepth 1 -type d -mtime +1 \
+        -exec rm -rf -- {} + 2>/dev/null || true
+}
+
+# Copy one input into a fresh staging directory and print that directory.
+# The basename is preserved so registry records and the fallback integration
+# keep working with the same filename.
+_pkg_appimage_stage_file () {
+    local source="${1:?}" root stage_dir staged_file
+    root=$(_pkg_appimage_staging_root) || return 1
+    mkdir -p -m 700 -- "$root" || return 1
+    stage_dir=$(mktemp -d "$root/stage.XXXXXX") || return 1
+    chmod 700 -- "$stage_dir" || { rm -rf -- "$stage_dir"; return 1; }
+    staged_file="$stage_dir/${source##*/}"
+    if ! cp -f -- "$source" "$staged_file" ||
+       ! chmod +x -- "$staged_file"; then
+        rm -rf -- "$stage_dir"
+        return 1
+    fi
+    printf '%s\n' "$stage_dir"
+}
+
+_pkg_appimage_cleanup_staging () {
+    local root dir
+    root=$(_pkg_appimage_staging_root) || return 0
+    for dir in "$@"; do
+        [[ -n "$dir" && "$dir" == "$root/stage."* ]] || continue
+        rm -rf -- "$dir"
+    done
+    return 0
+}
+
 _pkg_appimage_previous () {
     python3 - "${LINUXTOYS_SCRIPT_NAME:-}" <<'PY'
 import os
@@ -3017,7 +3111,38 @@ pkg_appimage () {
     if [[ -n "$previous_appimage" ]]; then
         [[ $# -eq 1 ]] || die "Cannot map multiple new AppImages to one installed AppImage"
         [[ "$1" != "$(realpath -- "$HOME/AppImages/$previous_appimage")" ]] || die "Update input is the installed AppImage itself"
-        pkg_appimage_rm --skip-appends "$previous_appimage" || die "Failed to remove previous AppImage: $previous_appimage"
+    fi
+
+    # Stage the inputs before any long-running step. The AppStream runner owns
+    # the downloaded file through a TemporaryDirectory and Gear Lever can take
+    # minutes to install on a fresh system; if that directory is removed in the
+    # meantime, Gear Lever would reject a path that no longer exists and the
+    # fallback would have no file to copy. The staged copies are removed at the
+    # end of this function (or by the prune above after an interruption).
+    local -a _staged_inputs=() _stage_dirs=()
+    local _stage_dir
+    if is_systemd && [[ $_native_gearlever -eq 1 ]]; then
+        _pkg_appimage_prune_staging
+        for appimage_file in "$@"; do
+            if _stage_dir=$(_pkg_appimage_stage_file "$appimage_file"); then
+                _stage_dirs+=("$_stage_dir")
+                _staged_inputs+=("$_stage_dir/${appimage_file##*/}")
+            else
+                # Plain message, not warn: this runs inside background AppStream
+                # jobs where a warning dialog would block the queue.
+                printf "W: Could not stage '%s' for Gear Lever; using the downloaded file directly.\n" \
+                    "${appimage_file##*/}" >&2
+                _staged_inputs+=("$appimage_file")
+            fi
+        done
+        set -- "${_staged_inputs[@]}"
+    fi
+
+    if [[ -n "$previous_appimage" ]]; then
+        pkg_appimage_rm --skip-appends "$previous_appimage" || {
+            _pkg_appimage_cleanup_staging "${_stage_dirs[@]}"
+            die "Failed to remove previous AppImage: $previous_appimage"
+        }
     fi
 
     prep_dir "$HOME/AppImages"
@@ -3028,6 +3153,7 @@ pkg_appimage () {
     # and refills it per file.
     local -a _fallback_files=("$@") _integrated_names=()
     local appimage_name appimage_file _file_output _gearlever_dest _integrated_from_file _dedup_name
+    local _gearlever_before _gearlever_listing_ok _integration_failed=0
     local output=""
 
     # Prefer Gear Lever on systemd systems. If it cannot inspect/integrate an
@@ -3051,6 +3177,13 @@ pkg_appimage () {
         # turns into a nonzero exit that reaches the fallback below instead
         # of dropping the file.
         for appimage_file in "$@"; do
+            _gearlever_listing_ok=0
+            _gearlever_before=""
+            if _gearlever_before=$(_pkg_appimage_gearlever_paths); then
+                _gearlever_listing_ok=1
+            else
+                _gearlever_before=""
+            fi
             _file_output=""
             _file_output=$(echo "y" | _lt_host_exec flatpak run it.mijorus.gearlever --integrate --yes "$appimage_file" 2>&1) || true
             output+="$(printf '%s\n' "$_file_output" | _gearlever_filter_output)"$'\n'
@@ -3081,14 +3214,49 @@ pkg_appimage () {
                     _integrated_from_file=1
                 fi
             done < <(_pkg_appimage_gearlever_success_paths <<< "$_file_output")
+
+            # The printed confirmation is the primary proof. When a build
+            # prints no usable line (changed wording, or a crash after moving
+            # the file) fall back to Gear Lever's own installed listing: only a
+            # path it lists now, that was not listed before this invocation,
+            # proves the integration.
+            if [[ $_integrated_from_file -eq 0 && $_gearlever_listing_ok -eq 1 ]]; then
+                while IFS= read -r _gearlever_dest; do
+                    if [[ -n "$_gearlever_dest" && -f "$_gearlever_dest" ]]; then
+                        _integrated_names+=("${_gearlever_dest##*/}")
+                        _integrated_from_file=1
+                    fi
+                done < <(_pkg_appimage_gearlever_new_paths "$_gearlever_before")
+            fi
+
+            # Still unproven: try the previous-integration lookups (an update
+            # replaces the existing entry instead of adding a new one, so the
+            # listing diff can legitimately be empty).
+            if [[ $_integrated_from_file -eq 0 ]]; then
+                _gearlever_dest=$(_pkg_appimage_gearlever_lookup "${appimage_file##*/}") || true
+                if [[ -z "$_gearlever_dest" ]]; then
+                    _gearlever_dest=$(_pkg_appimage_gearlever_previous) || true
+                fi
+                if [[ -n "$_gearlever_dest" && -f "$_gearlever_dest" ]]; then
+                    _integrated_names+=("${_gearlever_dest##*/}")
+                    _integrated_from_file=1
+                fi
+            fi
             [[ $_integrated_from_file -eq 1 ]] && continue
 
             if [[ ! -f "$appimage_file" ]]; then
-                # The input vanished without a confirmable destination. Gear
-                # Lever deletes originals only after a successful copy, so
-                # the integration most likely succeeded; a fallback is not
-                # possible either way because the source file is gone.
-                warn "Gear Lever integrated '${appimage_file##*/}' into its managed folder, but printed no verifiable destination (check it in that folder)."
+                # The input vanished without a verifiable destination. Never
+                # assume success from this alone: Gear Lever prints
+                # "Error: please specify a valid AppImage file" (and exits
+                # nonzero) when it cannot read a path, and recording an
+                # installation that does not exist would leave the registry
+                # pointing at a phantom file. Fail the job so the user can
+                # retry instead of reporting a false success. A plain stderr
+                # line keeps a background AppStream job from blocking on a
+                # warning dialog; the runner shows the failure itself.
+                printf "Gear Lever did not produce a verifiable integration for '%s', and the file is no longer available. Please retry the installation.\n" \
+                    "${appimage_file##*/}" >&2
+                _integration_failed=1
                 continue
             fi
             # Exit status cannot prove integration: Gear Lever's CLI fails
@@ -3121,12 +3289,18 @@ pkg_appimage () {
                 echo "Gear Lever could not integrate this AppImage; using LinuxToys integration."
             fi
         elif [[ ${#_integrated_names[@]} -eq 0 ]]; then
-            # Every input was reported as already integrated; its entries
-            # are recorded per file above and nothing can be duplicated.
-            echo "$output"
+            # No input was verified. Surface Gear Lever's own output (e.g. its
+            # "please specify a valid AppImage file" error) and fail when a
+            # file vanished without proof instead of reporting a false
+            # success; the caller must know the app was not installed.
+            [[ -n "${output//[[:space:]]/}" ]] && echo "$output"
+            _pkg_appimage_cleanup_staging "${_stage_dirs[@]}"
+            [[ $_integration_failed -eq 0 ]] || return 1
             return 0
         else
             # Every input verified through Gear Lever: already echoed once.
+            _pkg_appimage_cleanup_staging "${_stage_dirs[@]}"
+            [[ $_integration_failed -eq 0 ]] || return 1
             return 0
         fi
     fi
@@ -3155,6 +3329,10 @@ pkg_appimage () {
 
     # Persist the resolved release identity for version tracking (best-effort).
     _pkg_appimage_release_record
+    _pkg_appimage_cleanup_staging "${_stage_dirs[@]}"
+    # A mixed batch can integrate some files through Gear Lever and still lose
+    # another one without proof; the job must not report overall success then.
+    [[ $_integration_failed -eq 0 ]] || return 1
 }
 
 # Remove the launch artifacts tied to one AppImage target: PATH links in
