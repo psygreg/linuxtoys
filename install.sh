@@ -1035,7 +1035,10 @@ manjaro() {
                 error "Failed to remove the damaged linuxtoys-bin package."
         fi
     fi
-    { pacman_transaction sudo pamac build linuxtoys-bin && info "LinuxToys installed or updated!"; } || error "Failed to build linuxtoys-bin from the AUR."
+    # --no-confirm is mandatory here: the self-updater runs this handler with no
+    # usable stdin, so pamac's "Apply transaction ? [e/s/N]" prompt would read
+    # EOF and default to N, cancelling the update.
+    { pacman_transaction sudo pamac build --no-confirm linuxtoys-bin && info "LinuxToys installed or updated!"; } || error "Failed to build linuxtoys-bin from the AUR."
 }
 
 # NixOS and its derivatives do not manage packages through the distro package
