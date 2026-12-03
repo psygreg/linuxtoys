@@ -202,7 +202,10 @@
         "category": "utils",
         "icon": "utils.svg",
         "type": "native",
-        "package-name": "f3",
+        "package-name": {
+            "manjaro": "f3-git",
+            "all": "f3"
+        },
         "overrides": {
             "post": "info \"$msg287\" && xdg-open https://fight-flash-fraud.readthedocs.io/en/latest/introduction.html#examples-1 || true"
         }
