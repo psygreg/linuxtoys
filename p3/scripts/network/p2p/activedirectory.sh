@@ -11,8 +11,8 @@ sudo_rq
 if is_fedora || is_ostree || is_rhel; then
     pkg_install --bypass sssd realmd oddjob oddjob-mkhomedir adcli samba-common samba-common-tools krb5-workstation openldap-clients policycoreutils-python-utils
 elif is_ubuntu; then
-    pkg_install --bypass sssd realmd adcli samba-common-bin adsys krb5-user libpam-krb5 libpam-ccreds auth-client-config
+    pkg_install --bypass sssd realmd adcli samba-common-bin adsys krb5-user libpam-krb5 libpam-ccreds
 elif is_debian; then
-    pkg_install --bypass sssd realmd adcli samba-common-bin krb5-user libpam-krb5 libpam-ccreds auth-client-config oddjob oddjob-mkhomedir
+    pkg_install --bypass sssd realmd adcli samba-common-bin krb5-user libpam-krb5 libpam-ccreds oddjob oddjob-mkhomedir
 fi
 zeninf "$msg289"
