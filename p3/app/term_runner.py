@@ -10,7 +10,7 @@ from .gtk_common import GLib, Gtk, Vte, resolve_symbolic_icon
 from .gtk_dialogs import run_message_dialog
 from .term_registry import ExecutionRegistry
 from .antenna import antenna
-from .library_loader import script_command, script_environment
+from .library_loader import bash_executable, script_command, script_environment
 
 class TerminalRunner:
     @staticmethod
@@ -251,7 +251,7 @@ class TerminalRunner:
             self.terminal.spawn_async(
                 Vte.PtyFlags.DEFAULT,
                 None,
-                ["/bin/bash", "-c", "echo " + shlex.quote(message) + "; exit 1"],
+                [bash_executable(), "-c", "echo " + shlex.quote(message) + "; exit 1"],
                 [f"SCRIPT_DIR={os.environ.get('SCRIPT_DIR', '')}"],
                 GLib.SpawnFlags.DEFAULT,
                 None,

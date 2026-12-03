@@ -335,7 +335,7 @@ def build_update_script(mode, library_path=None, marker=None):
         # install.sh takes the user-level AppImage/Gear Lever update path on
         # SteamOS: no library pre-auth, no native package operations.
         script = (
-            "#!/bin/bash\n"
+            "#!/usr/bin/env bash\n"
             "# architectures: x86_64, aarch64\n"
             "set -o pipefail\n"
             f"{curl_pipe}"
@@ -346,7 +346,7 @@ def build_update_script(mode, library_path=None, marker=None):
 
     if mode == "terminal":
         script = (
-            "#!/bin/bash\n"
+            "#!/usr/bin/env bash\n"
             "# architectures: x86_64, aarch64\n"
             "set -o pipefail\n"
             'source "$SCRIPT_DIR/libs/linuxtoys.bash"\n'

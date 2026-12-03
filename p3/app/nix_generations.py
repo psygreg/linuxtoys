@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import nix_catalog
+from .library_loader import bash_executable
 
 HOME_SCOPE = "home-manager"
 SYSTEM_SCOPE = "system"
@@ -317,7 +318,7 @@ def _run_garbage_collection(binary: str, *, privileged: bool = False) -> str:
         # The system profile's roots belong to root, so this pass goes through
         # the same askpass/sudo path as every other privileged LinuxToys action.
         command = [
-            "/bin/bash",
+            bash_executable(),
             "-c",
             _GC_PRIVILEGED_SCRIPT,
             "linuxtoys-nix-gc",

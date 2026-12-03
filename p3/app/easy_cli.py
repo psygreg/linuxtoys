@@ -16,7 +16,7 @@ from .manifest_helper import (
     check_flatpaks_async, install_flatpaks, check_snaps, install_snaps, export_registered_manifest,
     _wait_for_package_manager,
 )
-from .library_loader import script_command, script_preamble
+from .library_loader import bash_executable, script_command, script_preamble
 from .dev_mode import is_dev_mode_enabled
 from .compat import get_system_compat_keys, TRANSMAP_PATH
 from . import installed_packages
@@ -611,7 +611,7 @@ def _remove_package(package):
     env["DISABLE_ZENITY"] = "1"
 
     result = subprocess.run(
-        ["/bin/bash", "-c", shell, "linuxtoys-cli-remove", script_dir, package],
+        [bash_executable(), "-c", shell, "linuxtoys-cli-remove", script_dir, package],
         env=env,
         check=False,
     )

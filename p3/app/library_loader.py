@@ -22,6 +22,28 @@ _SESSION_LOCK = threading.Lock()
 _SESSION_DIR = None
 
 
+def bash_executable():
+    """Return a usable host Bash path.
+
+    NixOS has no ``/bin/bash``, so every argv that executes Bash directly must
+    resolve it from PATH (the Nix package wrapper and the AppImage both carry
+    one) instead of hardcoding the FHS path. The NixOS system profile is the
+    fallback for callers that run with a sanitized PATH.
+    """
+    found = shutil.which("bash")
+    if found:
+        return found
+    for candidate in (
+        "/run/current-system/sw/bin/bash",
+        "/usr/bin/bash",
+        "/usr/local/bin/bash",
+        "/bin/bash",
+    ):
+        if os.access(candidate, os.X_OK):
+            return candidate
+    return "/bin/bash"
+
+
 def _execution_session_dir():
     """Share one mirror preflight across runners and nested child processes."""
     inherited = os.environ.get("LINUXTOYS_EXECUTION_SESSION_DIR")
@@ -318,7 +340,7 @@ def script_command(script_path, script_dir):
         from app.architecture import require_script_path
     require_script_path(script_path)
     text = Path(script_path).read_bytes().decode("utf-8")
-    return ["/bin/bash", "-c", script_preamble(text, script_dir)
+    return [bash_executable(), "-c", script_preamble(text, script_dir)
             + 'source "$0" "$@"\n', script_path]
 
 def script_info_from_path(script_path, script_dir, base_env=None):

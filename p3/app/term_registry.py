@@ -83,7 +83,19 @@ class ExecutionRegistry:
                     pass
 
             # Preserve the latest useful run if this execution made no changes.
-            if not transmap_contents:
+            # "manifest-export skip" is a metadata marker, not an operation:
+            # a failed job that never installed anything must not leave an
+            # empty transaction behind (which would make the app look
+            # installed while there is nothing to remove).
+            transmap_lines = [
+                line for line in transmap_contents.split("\n")
+                if line.strip()
+            ]
+            operations = [
+                line for line in transmap_lines
+                if line.strip().casefold() != "manifest-export skip"
+            ]
+            if not operations:
                 return
 
             # Keep only the latest execution that performed operations.
@@ -92,13 +104,9 @@ class ExecutionRegistry:
             # Format entry with timestamp
             timestamp = datetime.datetime.now().isoformat()
             entry = f"[{timestamp}] Script: {script_name}\n"
-            if transmap_contents:
-                entry += "Changes:\n"
-                for line in transmap_contents.split("\n"):
-                    if line.strip():
-                        entry += f"  - {line}\n"
-            else:
-                entry += "Changes: (none)\n"
+            entry += "Changes:\n"
+            for line in transmap_lines:
+                entry += f"  - {line}\n"
             entry += "---\n\n"
             
             # A legacy writer could leave the file without a trailing newline;

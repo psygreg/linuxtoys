@@ -108,7 +108,7 @@ def _run_deepin_immutable_enable(parent_window, translations=None):
     try:
         # Create temporary script
         with open("/tmp/.deepin_immutable_enable", "w") as f:
-            script_content = """#!/bin/bash
+            script_content = """#!/usr/bin/env bash
 # architectures: x86_64
 source "$SCRIPT_DIR/libs/linuxtoys.bash"
 sudo_rq

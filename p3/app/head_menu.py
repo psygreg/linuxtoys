@@ -590,7 +590,7 @@ class MenuButton(Gtk.MenuButton):
 	def __temp_script(self, packages, flatpaks):
 		lib_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'libs', 'linuxtoys.bash')
 
-		script_content = '''#!/bin/bash
+		script_content = '''#!/usr/bin/env bash
 # architectures: x86_64, aarch64
 source "''' + lib_path + '''"
 

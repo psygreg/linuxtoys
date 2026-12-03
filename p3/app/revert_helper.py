@@ -188,13 +188,17 @@ def _get_executed_script_names():
         if not script_name:
             continue
 
-        # Only count entries that actually recorded changes
+        # Only count entries that actually recorded changes. Marker-only
+        # transactions ("manifest-export skip") are metadata, not installs: a
+        # failed AppImage/local-package job that never ran must not keep the
+        # app looking installed with nothing to remove.
         has_operations = False
         for line in lines[1:]:
             line = line.strip()
             if line.startswith("- "):
                 op_line = line[2:].strip()
-                if op_line and op_line not in ("Changes:", "Changes: (none)"):
+                if op_line and op_line not in ("Changes:", "Changes: (none)") \
+                        and op_line.casefold() != "manifest-export skip":
                     has_operations = True
                     break
 

@@ -16,7 +16,7 @@ from . import homebrew_catalog, appimage_catalog, package_guard
 from . import aur_security
 from .antenna import antenna
 from .gtk_common import GLib, resolve_symbolic_icon
-from .library_loader import script_command, script_environment
+from .library_loader import bash_executable, script_command, script_environment
 from .appstream_resolver import resolve_native_appstream_package
 from .appstream_logs import (
     appstream_log_path,
@@ -548,8 +548,9 @@ class AppStreamRunner:
         env = os.environ.copy()
         env["HISTFILE"] = "/dev/null"
 
+        shell = shlex.quote(bash_executable())
         self._process = subprocess.Popen(
-            ["script", "-qefc", "stty -echo rows 24 cols 120; exec bash --noprofile --norc", "/dev/null"],
+            ["script", "-qefc", f"stty -echo rows 24 cols 120; exec {shell} --noprofile --norc", "/dev/null"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

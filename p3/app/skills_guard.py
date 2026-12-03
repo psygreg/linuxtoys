@@ -93,7 +93,7 @@ def build_install_script(
     # shell-quoted so the generated script cannot break out of its
     # quotes even if the charset rule is ever loosened.
     return (
-        "#!/bin/bash\n"
+        "#!/usr/bin/env bash\n"
         f"# architectures: {host_value}\n"
         f"# name: Install Skill {sanitize_filename_part(slug)}\n"
         f"# description: Install skill {sanitize_filename_part(source)}"

@@ -118,7 +118,7 @@ class LocalScriptsCtl:
             "# Refer to the documentation at https://linuxtoys.luminhost.xyz/handbook.html for more information.",
         )
 
-        _template_local_script = f"""#!/bin/bash
+        _template_local_script = f"""#!/usr/bin/env bash
 # architectures: {host().value}
 # name: {name}
 # version: 1.0

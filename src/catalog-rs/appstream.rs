@@ -431,6 +431,42 @@ fn appimage_standard_name_group_rs(name:&str,standard_names:&std::collections::H
     }
     None
 }
+// API-identified Nix packages carry a vendor display name distinct from the
+// appimage feed's packaging name (``Prism Launcher`` versus ``prismlauncher``).
+// Their merge group is the same name key the Nix branch below uses, so an
+// AppImage can attach to it even on a host with no native/Flatpak AppStream
+// entry to seed ``standard_names`` (a fresh NixOS install, for example).
+fn nix_api_merge_group_rs(item:&serde_json::Map<String,Value>,standard_names:&std::collections::HashMap<String,std::collections::HashSet<String>>)->Option<String>{
+    let api_name=item.get("nix_api_name").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    if api_name.is_empty(){return None}
+    for candidate in [api_name,item.get("nix_name").and_then(Value::as_str).unwrap_or(""),item.get("nix_pname").and_then(Value::as_str).unwrap_or("")]{
+        if let Some(group)=standard_name_group_rs(candidate,standard_names){return Some(group)}
+    }
+    let canonical=canonical_app_name_rs(api_name);
+    Some(if canonical.is_empty(){api_name.to_string()}else{canonical})
+}
+fn nix_appimage_group_rs(name:&str,groups:&std::collections::HashMap<String,Option<String>>)->Option<String>{
+    // Match the full normalized product name first. Canonical stripping
+    // ("Prism Launcher" -> "Prism") is deliberately not used here: it would
+    // pull the unrelated Prism chat client onto the Prism Launcher package.
+    let full=normalized_app_name_rs(name);
+    if !full.is_empty(){
+        match groups.get(&full){
+            Some(Some(group))=>return Some(group.clone()),
+            Some(None)=>return None,
+            None=>{}
+        }
+    }
+    for alias in appimage_name_aliases_rs(name){
+        if alias==full{continue}
+        match groups.get(&alias){
+            Some(Some(group))=>return Some(group.clone()),
+            Some(None)=>return None,
+            None=>{}
+        }
+    }
+    None
+}
 fn standard_name_group_rs(name:&str,standard_names:&std::collections::HashMap<String,std::collections::HashSet<String>>)->Option<String>{
     let normalized=canonical_app_name_rs(name);
     if normalized.is_empty(){return None}
@@ -1061,6 +1097,7 @@ fn collapse_source_groups_rs(components:Vec<serde_json::Map<String,Value>>,paths
     let mut identity_tokens=std::collections::HashMap::<String,std::collections::HashSet<String>>::new();
     let mut summary_words=std::collections::HashMap::<String,std::collections::HashSet<String>>::new();
     let mut description_words=std::collections::HashMap::<String,std::collections::HashSet<String>>::new();
+    let mut nix_appimage_groups=std::collections::HashMap::<String,Option<String>>::new();
     if by_name_pass{
         let mut raw_nix_names=std::collections::HashSet::<String>::new();
         for item in &components{
@@ -1090,6 +1127,24 @@ fn collapse_source_groups_rs(components:Vec<serde_json::Map<String,Value>>,paths
                 for alias in standard_name_aliases_rs(item){standard_names.entry(alias).or_default().insert(group_name.clone());}
             }
         }
+        // Alias index for API-identified Nix packages so an AppImage can merge
+        // with them even when no native/Flatpak entry seeded standard_names.
+        // A normalized alias shared by two different packages is ambiguous and
+        // is never used for a merge.
+        for item in &components{
+            if item.get("source").and_then(Value::as_str)!=Some("nix"){continue}
+            let Some(group)=nix_api_merge_group_rs(item,&standard_names) else{continue};
+            for alias in [item.get("nix_api_name").and_then(Value::as_str).unwrap_or(""),item.get("nix_name").and_then(Value::as_str).unwrap_or(""),item.get("nix_pname").and_then(Value::as_str).unwrap_or("")]{
+                let normalized=normalized_app_name_rs(alias);
+                if normalized.is_empty(){continue}
+                match nix_appimage_groups.entry(normalized){
+                    std::collections::hash_map::Entry::Vacant(slot)=>{slot.insert(Some(group.clone()));}
+                    std::collections::hash_map::Entry::Occupied(mut slot)=>{
+                        if slot.get().as_deref()!=Some(group.as_str()){slot.insert(None);}
+                    }
+                }
+            }
+        }
     }
     for m in components {
         if m.get("source").and_then(Value::as_str)==Some("homebrew"){pass.push(m);continue}
@@ -1100,7 +1155,8 @@ fn collapse_source_groups_rs(components:Vec<serde_json::Map<String,Value>>,paths
             if name.is_empty(){None}
             else if source=="appimage"{
                 let canonical=m.get("name").and_then(Value::as_str).unwrap_or("");
-                let matched=appimage_standard_name_group_rs(canonical,&standard_names);
+                let matched=appimage_standard_name_group_rs(canonical,&standard_names)
+                    .or_else(||nix_appimage_group_rs(canonical,&nix_appimage_groups));
                 Some(matched.map(|group|format!("name:{group}")).unwrap_or_else(||{
                     format!("appimage:{}",if id.is_empty(){name.clone()}else{id.clone()})
                 }))
@@ -1112,7 +1168,7 @@ fn collapse_source_groups_rs(components:Vec<serde_json::Map<String,Value>>,paths
                 // describes the same product. That lets packages the API does
                 // not index (Brave) merge while CLI/library collisions
                 // (``ark``, ``boxes``, ``element``...) stay isolated.
-                let api_name=m.get("nix_api_name").and_then(Value::as_str).unwrap_or("");
+                let api_name=m.get("nix_api_name").and_then(Value::as_str).map(str::trim).unwrap_or("");
                 if api_name.is_empty(){
                     if let Some(group)=raw_nix_group_rs(&m,&display_names,&exact_display_names,&standard_names,&identity_tokens,&summary_words,&description_words){
                         Some(format!("name:{group}"))
@@ -1121,14 +1177,9 @@ fn collapse_source_groups_rs(components:Vec<serde_json::Map<String,Value>>,paths
                         Some(format!("nix:{attr}"))
                     }
                 }else{
-                    let canonical=m.get("name").and_then(Value::as_str).unwrap_or("");
-                    let attr=m.get("nix_name").and_then(Value::as_str).unwrap_or("");
-                    let pname=m.get("nix_pname").and_then(Value::as_str).unwrap_or("");
-                    let matched=standard_name_group_rs(canonical,&standard_names)
-                        .or_else(||standard_name_group_rs(attr,&standard_names))
-                        .or_else(||standard_name_group_rs(pname,&standard_names));
-                    let fallback=if canonical_name.is_empty(){name.clone()}else{canonical_name.clone()};
-                    Some(matched.map(|group|format!("name:{group}")).unwrap_or_else(||format!("name:{fallback}")))
+                    let group=nix_api_merge_group_rs(&m,&standard_names)
+                        .unwrap_or_else(||if canonical_name.is_empty(){name.clone()}else{canonical_name.clone()});
+                    Some(format!("name:{group}"))
                 }
             }else{
                 let canonical=if canonical_name.is_empty(){name.clone()}else{canonical_name.clone()};
@@ -3338,6 +3389,83 @@ mod appimage_source_tests {
             options[0].get("id").and_then(Value::as_str),
             Some("appimage.community.prismlauncher")
         );
+    }
+
+    #[test]
+    fn appimage_merges_with_api_identified_nix_package_without_a_native_entry() {
+        // Fresh NixOS: no native/Flatpak AppStream entry seeds the standard
+        // name map, but the appimage feed name and the Nix API identity name
+        // the same product. The merged card must keep the AppImage as an
+        // alternative while preferring the Nix source.
+        let entries = vec![
+            serde_json::json!({
+                "id": "appimage.community.prismlauncher", "name": "prismlauncher",
+                "summary": "A custom launcher for Minecraft that allows you to easily manage multiple installations of Minecraft at once.",
+                "packages": ["prismlauncher"], "categories": ["Game"],
+                "source": "appimage", "origin": "appimage-community",
+                "developer": "PrismLauncher"
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+            nix_named_component("Prism Launcher", "prismlauncher", "system"),
+        ];
+        let selected = collapse_with_source_policy(
+            entries,
+            serde_json::json!({"default": "flatpak", "apps": {}}),
+            false,
+            true,
+        );
+        assert_eq!(selected.len(), 1, "{selected:?}");
+        assert_eq!(selected[0]["source"], "nix");
+        assert_eq!(selected[0]["nix_name"], "prismlauncher");
+        assert_eq!(selected[0]["nix_scope"], "system");
+        let options = selected[0]
+            .get("_source_alternatives")
+            .and_then(Value::as_array)
+            .expect("AppImage source alternative");
+        assert!(
+            options.iter().any(|option| {
+                option.get("id").and_then(Value::as_str)
+                    == Some("appimage.community.prismlauncher")
+            }),
+            "{options:?}"
+        );
+    }
+
+    #[test]
+    fn unrelated_same_name_appimage_does_not_join_the_nix_launcher() {
+        // The AppImage feed's Prism chat client must not borrow the identity of
+        // the Nix Prism Launcher package just because "Prism Launcher"
+        // canonicalizes to "Prism".
+        let entries = vec![
+            serde_json::json!({
+                "id": "appimage.community.prism", "name": "Prism",
+                "summary": "Every model.",
+                "description_blocks": [{"type": "paragraph", "spans": [{
+                    "text": "A cross-platform AI desktop chat client for any provider."
+                }]}],
+                "packages": ["Prism"], "categories": ["Utility"],
+                "source": "appimage", "origin": "appimage-community",
+                "developer": "IterationLabz"
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+            nix_named_component("Prism Launcher", "prismlauncher", "system"),
+        ];
+        let selected = collapse_with_source_policy(
+            entries,
+            serde_json::json!({"default": "flatpak", "apps": {}}),
+            false,
+            true,
+        );
+        assert_eq!(selected.len(), 2, "{selected:?}");
+        let nix = selected
+            .iter()
+            .find(|entry| entry.get("source").and_then(Value::as_str) == Some("nix"))
+            .expect("Nix entry");
+        assert!(nix.get("_source_alternatives").is_none(), "{nix:?}");
     }
 
     #[test]
