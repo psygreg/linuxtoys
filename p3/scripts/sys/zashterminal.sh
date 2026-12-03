@@ -16,7 +16,7 @@ tmp_installer="/tmp/zashterminal-install.sh"
 
 sudo_rq_local() {
     # Escalation (polkit first, with LinuxToys' own password fallback) is
-    # handled by the shared library. Do not open a private zenity prompt here.
+    # handled by the shared library. Do not open a private GUI prompt here.
     sudo_rq
 }
 
@@ -59,18 +59,9 @@ else
 fi
 
 zeninf "Zashterminal installation completed."
-if [[ "${DISABLE_ZENITY:-0}" != "1" ]] && command -v zenity >/dev/null 2>&1; then
-    if zenity --question --title="Zash Terminal" --text="Zash Terminal was installed successfully.\n\nDo you want to open it now?" --ok-label="Open" --cancel-label="Exit" --width=420 --height=260; then
-        if ! open_zashterminal_now; then
-            zenity --warning --title="Zash Terminal" --text="Could not auto-launch Zash Terminal. You can open it manually from the app menu." --width=460 --height=260
-        fi
-    fi
-else
-    read -r -p "Open Zash Terminal now? [y/N]: " _open_now
-    if [[ "$_open_now" =~ ^[Yy]$ ]]; then
-        if ! open_zashterminal_now; then
-            echo "Could not auto-launch Zash Terminal. Open it manually from the app menu."
-        fi
+if question "Zash Terminal" "Zash Terminal was installed successfully.\n\nDo you want to open it now?" 420 260 --ok-label "Open" --cancel-label "Exit"; then
+    if ! open_zashterminal_now; then
+        warn "Could not auto-launch Zash Terminal. You can open it manually from the app menu."
     fi
 fi
 exit 0

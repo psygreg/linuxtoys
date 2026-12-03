@@ -37,7 +37,7 @@ if [ "$XDG_SESSION_TYPE" = "wayland" ]; then
         sudo ufw default allow FORWARD
     fi
     sudo iptables -P FORWARD ACCEPT # forward policy accept for iptables
-    if zenity --question --title="Waydroid" --text="$msg283" --width 300 --height 300; then
+    if question "Waydroid" "$msg283" 300 300; then
         waydroid session stop
         sudo waydroid container stop
         prep_tmp_noram

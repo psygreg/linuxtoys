@@ -13,10 +13,9 @@ _lang_
 prep_edit "$HOME/.bashrc"
 _OSH=${OSH:-~/.oh-my-bash}
 [ -d ${_OSH} ] && {
-	zenity --question \
-	--title "You already have Oh My Bash installed." \
-	--text "Would you like to uninstall?" \
-	--width 360 --height 300 && {
+	question "Oh My Bash" \
+	"You already have Oh My Bash installed.\n\nWould you like to uninstall?" \
+	360 300 && {
 		yes | "${_OSH}"/tools/uninstall.sh && { zeninf "$msg018"; }
 	}
 	exit 0;

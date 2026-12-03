@@ -111,47 +111,23 @@ EOF
     return 0
 }
 
-if [[ "$DISABLE_ZENITY" == "1" ]]; then
-    read -r -p "kind and kubectl installed. Create demo cluster with ingress controller now? [y/N]: " _create_demo
-    if [[ "$_create_demo" =~ ^[Yy]$ ]]; then
-        prompt_cluster_name || { zeninf "kind and kubectl installed successfully."; exit 0; }
-        setup_kind_ingress_demo
-        case $? in
-            0)
-                zeninf "Demo cluster '$CLUSTER_NAME' with ingress-nginx is ready."
-                ;;
-            10)
-                zeninf "Cluster '$CLUSTER_NAME' already exists. Keeping current setup."
-                ;;
-            20|21)
-                zenwrn "Cluster '$CLUSTER_NAME' was created, but ingress-nginx is not fully ready yet."
-                ;;
-            *)
-                zenwrn "Could not create cluster '$CLUSTER_NAME' automatically."
-                ;;
-        esac
-    else
-        zeninf "kind and kubectl installed successfully."
-    fi
+if question "Kind (Kubernetes)" "kind and kubectl were installed.\n\nDo you want to create a demo cluster with ingress-nginx now?" 480 280 --ok-label "Create cluster" --cancel-label "Skip"; then
+    prompt_cluster_name || { zeninf "kind and kubectl installed successfully."; exit 0; }
+    setup_kind_ingress_demo
+    case $? in
+        0)
+            zeninf "Demo cluster '$CLUSTER_NAME' with ingress-nginx is ready."
+            ;;
+        10)
+            zeninf "Cluster '$CLUSTER_NAME' already exists. Keeping current setup."
+            ;;
+        20|21)
+            zenwrn "Cluster '$CLUSTER_NAME' was created, but ingress-nginx is not fully ready yet."
+            ;;
+        *)
+            zenwrn "Could not create cluster '$CLUSTER_NAME' automatically."
+            ;;
+    esac
 else
-    if zenity --question --title "Kind (Kubernetes)" --text "kind and kubectl were installed.\n\nDo you want to create a demo cluster with ingress-nginx now?" --ok-label="Create cluster" --cancel-label="Skip" --width=480 --height=280; then
-        prompt_cluster_name || { zeninf "kind and kubectl installed successfully."; exit 0; }
-        setup_kind_ingress_demo
-        case $? in
-            0)
-                zeninf "Demo cluster '$CLUSTER_NAME' with ingress-nginx is ready."
-                ;;
-            10)
-                zeninf "Cluster '$CLUSTER_NAME' already exists. Keeping current setup."
-                ;;
-            20|21)
-                zenwrn "Cluster '$CLUSTER_NAME' was created, but ingress-nginx is not fully ready yet."
-                ;;
-            *)
-                zenwrn "Could not create cluster '$CLUSTER_NAME' automatically."
-                ;;
-        esac
-    else
-        zeninf "kind and kubectl installed successfully."
-    fi
+    zeninf "kind and kubectl installed successfully."
 fi

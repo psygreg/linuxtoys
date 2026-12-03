@@ -201,16 +201,17 @@ _show_detail() {
     }
     local name desc installs files_str
     # Single-quoted Python bodies; remote values arrive via stdin/argv and are
-    # HTML-escaped, so zenity's Pango markup cannot be injected either.
+    # rendered as plain text by the internal dialog, so markup cannot be
+    # injected either.
     name=$(printf '%s' "$detail_json" | "$PYTHON" -c '
-import html, json, sys
+import json, sys
 
-print(html.escape(str(json.load(sys.stdin).get("name", ""))))
+print(str(json.load(sys.stdin).get("name", "")))
 ' 2>/dev/null) || name=""
     desc=$(printf '%s' "$detail_json" | "$PYTHON" -c '
-import html, json, sys
+import json, sys
 
-print(html.escape(str(json.load(sys.stdin).get("description", ""))))
+print(str(json.load(sys.stdin).get("description", "")))
 ' 2>/dev/null) || desc=""
     installs=$(printf '%s' "$detail_json" | "$PYTHON" -c '
 import json, sys
@@ -223,26 +224,25 @@ except (TypeError, ValueError):
 print(f"{i:,}" if i < 1000 else (f"{i/1000:.1f}K" if i < 1_000_000 else f"{i/1_000_000:.1f}M"))
 ' 2>/dev/null) || installs=""
     files_str=$(printf '%s' "$detail_json" | "$PYTHON" -c '
-import html, json, sys
+import json, sys
 
 d = json.load(sys.stdin)
 files = d.get("files", [])
 fallback = sys.argv[1]
 print(
-    "\n".join(html.escape(str(item)) for item in files)
+    "\n".join(str(item) for item in files)
     if files
-    else html.escape(fallback)
+    else fallback
 )
 ' "$_skills_no_files" 2>/dev/null) || files_str=""
-    zenity --info --title="$_skills_detail_title" \
-        --text="<b>$name</b>\n\n$desc\n\n<b>$_skills_col_installs:</b> $installs\n<b>$_skills_files_label:</b>\n$files_str" \
-        --width=500 2>/dev/null || {
-            echo "=== $name ==="
-            echo "$desc"
-            echo "Installs: $installs"
-            echo "Files:"
-            echo "$files_str"
-        }
+    textinfo --title "$_skills_detail_title" \
+        --text "$name
+
+$desc
+
+$_skills_col_installs: $installs
+$_skills_files_label:
+$files_str"
 }
 
 _install_skill() {
@@ -348,8 +348,7 @@ except: pass
         zeninf "$_skills_no_installed" 2>/dev/null || echo "$_skills_no_installed"
         return 0
     fi
-    zenity --text-info --title="$_skills_installed_title" \
-        --width=600 --height=400 --filename=/dev/stdin <<< "$formatted" 2>/dev/null || echo "$formatted"
+    textinfo --title "$_skills_installed_title" --text "$formatted"
 }
 
 while true; do

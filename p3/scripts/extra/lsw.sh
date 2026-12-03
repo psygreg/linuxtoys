@@ -112,11 +112,7 @@ prep_tmp_noram
     echo "$msg216"
 } > txtbox
 
-zenity --text-info \
-    --title="LSW" \
-    --filename=txtbox \
-    --checkbox="$msg276" \
-    --width=400 --height=360
+textinfo --title "LSW" --file txtbox --checkbox "$msg276"
 
 if question "LSW" "$msg217"; then
     if is_ostree || is_steamos; then

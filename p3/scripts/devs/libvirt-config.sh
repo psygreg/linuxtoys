@@ -42,7 +42,7 @@ configure_libvirt() {
         || true
 }
 
-if [[ "$DISABLE_ZENITY" == "1" ]] || zenity --question --title "Libvirt Config" --text "This will install and configure libvirt + qemu for your distro. Proceed?" --width 420 --height 300; then
+if [[ "${DISABLE_ZENITY:-0}" == "1" ]] || question "Libvirt Config" "This will install and configure libvirt + qemu for your distro. Proceed?" 420 300; then
     configure_libvirt
     zeninf "Libvirt and QEMU setup completed. You may need to log out and log in again for group changes to apply."
     exit 0

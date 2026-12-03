@@ -24,7 +24,6 @@
   hicolor-icon-theme,
   xapp-symbolic-icons,
   webp-pixbuf-loader,
-  zenity,
   jq,
   git,
   curl,
@@ -72,7 +71,6 @@ let
     curl
     wget
     jq
-    zenity
     appstream
     xdg-utils
   ];

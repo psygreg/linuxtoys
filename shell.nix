@@ -61,7 +61,6 @@ let
     curl
     wget
     jq
-    zenity
     xdg-utils
     procps
     util-linux

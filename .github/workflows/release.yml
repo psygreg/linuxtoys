@@ -688,7 +688,7 @@ jobs:
       # provides xvfb-run, which quick-sharun needs to trace the dlopened
       # libraries of GUI binaries; appstream supplies libappstream.so.5 and
       # its GObject typelib, webp-pixbuf-loader is passed explicitly to
-      # quick-sharun, and zenity/util-linux/jq are bundled into the AppDir.
+      # quick-sharun, and util-linux/jq are bundled into the AppDir.
       # python-requests and python-gobject are runtime Python dependencies of
       # the app itself: DEPLOY_PYTHON makes quick-sharun copy this container's
       # /usr/lib/python3.x (site-packages included) into the AppDir, so unlike
@@ -706,7 +706,7 @@ jobs:
               git curl wget rust cargo maturin python python-pip \
               python-requests python-gobject \
               pkgconf patchelf gtk3 vte3 appstream gobject-introspection \
-              zenity util-linux webp-pixbuf-loader xorg-server-xvfb \
+              util-linux webp-pixbuf-loader xorg-server-xvfb \
               adwaita-icon-theme jq
 
       - name: Check out repository

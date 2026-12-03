@@ -340,7 +340,7 @@ verify_deployed_vte() {
 
 verify_bundled_cli_tools() {
     local tool path missing=0
-    for tool in curl tar xz gzip jq zenity script; do
+    for tool in curl tar xz gzip jq script; do
         path="$(find "$APPDIR" -maxdepth 3 \
             \( -type f -o -type l \) -name "$tool" -print -quit 2>/dev/null)"
         if [[ -z "$path" ]]; then
@@ -349,7 +349,7 @@ verify_bundled_cli_tools() {
         fi
     done
     [[ "$missing" -eq 0 ]] || exit 1
-    _msg info "Bundled CLI tools present (curl, tar, xz, gzip, jq, zenity, script)."
+    _msg info "Bundled CLI tools present (curl, tar, xz, gzip, jq, script)."
 }
 
 replace_upstream_glycin() {
@@ -523,10 +523,11 @@ unset UPINFO || true
 # directory". The runtime routes every flatpak run through _lt_host_exec
 # (p3/libs/linuxtoys.bash and install.sh) to keep that wrapper off PATH.
 
-# Deploy the entry point into bin/, the GTK3 zenity helper used by LinuxToys,
-# jq, required by scripts/sysup.sh (Fedora release upgrades) and the
-# OpenLinkHub peripheral helper for JSON parsing, plus curl and the archive
-# tools the self-updater and the Nix installer call directly. The AppImage has
+# Deploy the entry point into bin/, jq (required by scripts/sysup.sh for
+# Fedora release upgrades and by the OpenLinkHub peripheral helper for JSON
+# parsing), plus curl and the archive tools the self-updater and the Nix
+# installer call directly. LinuxToys' own GTK dialogs are Python code shipped
+# with the app, so no external zenity helper is bundled. The AppImage has
 # no declared native dependencies, so hosts that ship none of these (Solus'
 # AppImage route, for example) must still be able to update and bootstrap Nix.
 # git is deliberately not bundled: its exec-path helpers live outside the
@@ -564,7 +565,6 @@ fi
     cd "$BUILD_DIR"
     "$QUICK_SHARUN" \
         "$APP_BIN/linuxtoys" \
-        /usr/bin/zenity \
         /usr/bin/jq \
         /usr/bin/curl \
         /usr/bin/tar \

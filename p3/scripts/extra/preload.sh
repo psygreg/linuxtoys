@@ -26,7 +26,7 @@ _lang_
 total_kb=$(grep -m1 '^MemTotal:' /proc/meminfo 2>/dev/null | awk '{print $2}')
 if [[ $total_kb =~ ^[1-9][0-9]*$ ]] && (( total_kb * 1024 <= _cram * 1000000000 )); then
     nonfatal "$msg228"
-elif zenity --question --text "$msg208" --width 360 --height 300; then
+elif question "Preload" "$msg208" 360 300; then
     sudo_rq
     if [ "$ID" == "fedora" ] || [ "$ID" == "rhel" ] ||  [[ "$ID_LIKE" =~ "fedora" ]]; then
         if is_ostree; then

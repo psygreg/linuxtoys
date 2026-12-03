@@ -158,7 +158,6 @@ def control(
         "git",
         "curl",
         "wget",
-        "zenity",
         "jq",
         "util-linux",
         "fontconfig",

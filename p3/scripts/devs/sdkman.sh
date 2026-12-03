@@ -15,9 +15,7 @@ sudo_rq
 pkg_install zip unzip
 
 [ -d ~/.sdkman ] && {
-	zenity --question \
-	--text "$rmmsg" \
-	--width 360 --height 300 && {
+	question "SDKMAN" "$rmmsg" 360 300 && {
 		rm -rf ~/.sdkman && {
 			(
 				[ -f ~/.bashrc ] && prep_edit "$HOME/.bashrc" && sed -i '/SDKMAN TO WORK/,+2d' ~/.bashrc

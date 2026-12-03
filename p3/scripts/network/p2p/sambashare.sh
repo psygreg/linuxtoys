@@ -124,12 +124,7 @@ EOF
 smb_user_ensure () {
     sudo_ pdbedit -L 2>/dev/null | cut -d: -f1 | grep -qx "$USER" && return 0
     local pass
-    if _zenity_can_run; then
-        pass=$(_zenity_run --password --title "$smb_title" --text "$smb_pass_text") || exit 100
-    else
-        printf '%s\n' "$smb_pass_text" >&2
-        pass=$(askpass password "$smb_title") || exit 100
-    fi
+    pass=$(askpass password "$smb_title" "$smb_pass_text") || exit 100
     [ -n "$pass" ] || fatal "$smb_pass_empty"
     printf '%s\n%s\n' "$pass" "$pass" | sudo_ smbpasswd -s -a "$USER" >/dev/null || fatal "Failed to set the Samba password"
     unset pass

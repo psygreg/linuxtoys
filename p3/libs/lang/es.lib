@@ -38,7 +38,7 @@ msg251="Para usar LSFG-VK, necesitará Lossless Scaling, un software propietario
 msg253="PhotoGIMP es un parche para hacer que GIMP se vea más como Photoshop para aquellos que migran desde él o que les gusta su interfaz. ¿Desea instalarlo?"
 msg254="Una ventana con GIMP se abrirá por unos segundos, ya que PhotoGIMP requiere haberlo iniciado una vez para funcionar. Se cerrará automáticamente después y continuará el parche. ¡NO interactúe con esa ventana mientras tanto!"
 msg255="Debe instalar GIMP primero para usar PhotoGIMP. Puede hacerlo desde el menú Productividad."
-# zenity stuff starts here
+# dialog strings start here
 msg276="Entendido."
 msg277="Seleccione versiones para instalar"
 msg281="Nada que hacer."

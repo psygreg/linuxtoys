@@ -261,7 +261,7 @@ def easy_cli_run_script(script_info):
     if 'CACHE_DIR' not in os.environ:
         os.environ['CACHE_DIR'] = os.environ.get('SCRIPT_DIR', '') + '/scripts'
     
-    # Disable zenity to avoid GUI prompts during EASY_CLI execution
+    # Disable GUI dialogs so EASY_CLI keeps every prompt in the terminal
     os.environ['DISABLE_ZENITY'] = '1'
 
     script_path = script_info['path']

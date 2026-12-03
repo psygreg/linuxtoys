@@ -163,7 +163,7 @@ davinciboxatom () {
         else
             fatal "Failed to create DaVinciBox container."
         fi
-	    zenity --info --title "AutoDaVinciBox" --text "Installation successful." --height=300 --width=300
+	    info "Installation successful."
         # set up ROCm inside davincibox for a sizable performance increase for AMD GPUs
         if is_rocm_capable; then
             distrobox enter davincibox -- bash -c "sudo dnf install -y rocm-comgr rocm-runtime rccl rocalution rocblas rocfft rocm-smi rocsolver rocsparse rocm-device-libs rocminfo rocm-hip hiprand rocm-opencl clinfo && sudo usermod -aG render,video \$USER"

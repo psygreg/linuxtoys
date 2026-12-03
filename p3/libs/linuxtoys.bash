@@ -93,32 +93,44 @@ summon_optimizers() {
     source "$SCRIPT_DIR/libs/optimizers.lib" || fatal "Optimizers library not found"
 }
 
-# --- Zenity compatibility layer ---
-_zenity_can_run() {
-    [[ "$DISABLE_ZENITY" != "1" ]] || return 1
-    type -P zenity >/dev/null 2>&1 || return 1
-    [[ -n "$DISPLAY" || -n "$WAYLAND_DISPLAY" ]] || return 1
+# --- Internal dialog layer ---
+# Every GUI message and selection is rendered by the app's own GTK helper, the
+# same process model as the fallback password dialog. CLI/TUI (DISABLE_ZENITY)
+# and headless runs keep their terminal implementations.
+_dialog_can_run() {
+    [[ "${DISABLE_ZENITY:-0}" != "1" ]] || return 1
+    [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] || return 1
+    [[ -f "${SCRIPT_DIR:-}/app/dialog_prompt.py" ]] || return 1
+    type -P python3 >/dev/null 2>&1 || return 1
     return 0
 }
-_zenity_run() {
-    _zenity_can_run || return 1
+_dialog_run() {
+    _dialog_can_run || return 2
 
     local status
     GTK_A11Y=none \
     NO_AT_BRIDGE=1 \
     G_DEBUG="" \
-    command zenity "$@" 2>/dev/null
+    python3 "$SCRIPT_DIR/app/dialog_prompt.py" "$@" 2>/dev/null
     status=$?
 
-    # Expected statuses:
-    #   0   = accepted/success
-    #   1   = cancelled/closed
-    #   100 = LinuxToys cancellation
-    # Anything else above 1 indicates an abnormal failure.
-    if (( status > 1 && status != 100 )); then
-        printf 'W: zenity exited abnormally (status %d).\n' "$status" >&2
+    # 0 = accepted/success, 1 = cancelled/closed, anything else means the
+    # helper could not display the dialog and callers fall back to the terminal.
+    if (( status > 1 )); then
+        printf 'W: internal dialog exited abnormally (status %d).\n' "$status" >&2
     fi
     return "$status"
+}
+# Compatibility names for synced catalog scripts written before the internal
+# dialog layer. They route through the same helper; no zenity binary is used.
+_zenity_can_run() { _dialog_can_run; }
+_zenity_run() {
+    local _status
+    _dialog_run zenity "$@"
+    _status=$?
+    # Keep the historical zenity contract: only 0/1 reach callers.
+    (( _status > 1 )) && return 1
+    return "$_status"
 }
 # Wrapper for scripts that call zenity directly after sourcing this library.
 zenity() {
@@ -411,6 +423,8 @@ askpass() {
 
     local title="LinuxToys"
     [[ "$mode" == "command" ]] || title="${1:-LinuxToys}"
+    local prompt_text=""
+    [[ "$mode" == "password" ]] && prompt_text="${2:-}"
     local _pass=""
     local sudo_cmd=""
     local sudo_shim_dir=""
@@ -423,11 +437,13 @@ askpass() {
             # A GUI session gets LinuxToys' own GTK dialog. CLI/TUI sessions
             # (and headless launches) read the password from the controlling
             # terminal, which the TUI's password screen services through the
-            # PTY. Never fall back to zenity for credentials.
+            # PTY.
             if [[ ${DISABLE_ZENITY:-0} == "1" ]] \
                 || [[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
                 [[ -t 0 ]] || return 1
 
+                [[ -z "$prompt_text" ]] \
+                    || printf '%s\n' "$prompt_text" >&2
                 read -rsp "Password: " _pass || return 1
                 printf '\n' >&2
             else
@@ -435,8 +451,11 @@ askpass() {
                 [[ -f "$password_helper" ]] || return 1
                 type -P python3 >/dev/null 2>&1 || return 1
 
+                local -a password_args=("--title=$title")
+                [[ -z "$prompt_text" ]] \
+                    || password_args+=("--text=$prompt_text")
                 GTK_A11Y=none NO_AT_BRIDGE=1 G_DEBUG="" \
-                    python3 "$password_helper" --title "$title" || return 1
+                    python3 "$password_helper" "${password_args[@]}" || return 1
                 return 0
             fi
 
@@ -760,8 +779,8 @@ sudo_() {
 }
 
 # Convert escape sequences callers embed in message text (e.g. "\n") into
-# real characters. Zenity and plain echo do not interpret these escapes, so
-# without this the sequences would be shown literally to the user.
+# real characters. The dialogs and plain echo do not interpret these escapes,
+# so without this the sequences would be shown literally to the user.
 _msg_unescape() {
     printf '%b' "${1-}"
 }
@@ -828,7 +847,7 @@ _msg() {
     text="$(_msg_unescape "$2")"
     local title="${3:-LinuxToys}"
 
-    if [[ "$DISABLE_ZENITY" == "1" ]]; then
+    if [[ "${DISABLE_ZENITY:-0}" == "1" ]]; then
         return 0
     fi
 
@@ -843,26 +862,59 @@ _msg() {
     case "$type" in
         # Echo before the dialog so the terminal buffer always holds the
         # message for bug reporting; the dialog is purely the visible surface.
-        info|warning)
+        info|warning|error)
             echo "$text"
-            _zenity_run --"$type" --text "$text" --width 360 --height 300 || true
-            ;;
-        error)
-            echo "$text"
-            _zenity_run --error --title "$title" --text "$text" --width 360 --height 300 || true
+            _dialog_run message "--type=$type" "--title=$title" \
+                "--text=$text" --width=360 --height=300 || true
             ;;
         *)       echo "$text" ;;
     esac
 }
 
 # message presets
+# question TITLE TEXT [WIDTH [HEIGHT]] [--ok-label LABEL] [--cancel-label LABEL]
 question() {
-    local title="$1"
+    local title="${1:-LinuxToys}"
     local text
-    text="$(_msg_unescape "$2")"
-    local width="${3:-360}"
-    local height="${4:-300}"
-    local _reply
+    text="$(_msg_unescape "${2-}")"
+    local width=360 height=300
+    local ok_label="" cancel_label=""
+    local _reply _status
+
+    if (( $# >= 2 )); then shift 2; else shift $#; fi
+    if (( $# > 0 )) && [[ "$1" =~ ^[0-9]+$ ]]; then
+        width="$1"
+        shift
+    fi
+    if (( $# > 0 )) && [[ "$1" =~ ^[0-9]+$ ]]; then
+        height="$1"
+        shift
+    fi
+    while (( $# > 0 )); do
+        case "$1" in
+            --ok-label)
+                ok_label="${2-}"
+                if (( $# >= 2 )); then shift 2; else shift $#; fi
+                ;;
+            --ok-label=*) ok_label="${1#*=}"; shift ;;
+            --cancel-label)
+                cancel_label="${2-}"
+                if (( $# >= 2 )); then shift 2; else shift $#; fi
+                ;;
+            --cancel-label=*) cancel_label="${1#*=}"; shift ;;
+            --width)
+                width="${2-$width}"
+                if (( $# >= 2 )); then shift 2; else shift $#; fi
+                ;;
+            --width=*) width="${1#*=}"; shift ;;
+            --height)
+                height="${2-$height}"
+                if (( $# >= 2 )); then shift 2; else shift $#; fi
+                ;;
+            --height=*) height="${1#*=}"; shift ;;
+            *) shift ;;
+        esac
+    done
 
     if _lt_agent_active; then
         # Preset answers replace the dialog: the service validated the user's
@@ -875,10 +927,16 @@ question() {
         _lt_agent_event prompt "question: $title ($text)"
     fi
 
-    if _zenity_can_run; then
-        _zenity_run --question --title "$title" --text "$text" \
-            --width "$width" --height "$height"
-        return $?
+    if _dialog_can_run; then
+        local -a _args=(
+            question "--title=$title" "--text=$text"
+            "--width=$width" "--height=$height"
+        )
+        [[ -z "$ok_label" ]] || _args+=("--ok-label=$ok_label")
+        [[ -z "$cancel_label" ]] || _args+=("--cancel-label=$cancel_label")
+        _dialog_run "${_args[@]}"
+        _status=$?
+        (( _status <= 1 )) && return "$_status"
     fi
 
     read -r -p "$text [y/N] " _reply || return 1
@@ -1030,22 +1088,14 @@ radioselect() {
         _lt_agent_event prompt "radio-select: $*"
     fi
 
-    if _zenity_can_run; then
-        local -a rows=() text_args=()
-        local option state="TRUE"
-        if [[ -n "$nodefault" ]]; then
-            state="FALSE"
-        fi
-        for option in "$@"; do
-            rows+=("$state" "$option")
-            state="FALSE"
-        done
-        if [[ -n "$text" ]]; then
-            text_args=(--text="$text")
-        fi
-        _zenity_run --list --radiolist --title="$title" "${text_args[@]}" \
-            --column="" --column="Option" "${rows[@]}"
-        return $?
+    if _dialog_can_run; then
+        local -a _args=(radio "--title=$title" "--text=$text")
+        [[ -z "$nodefault" ]] || _args+=(--no-default)
+        _args+=(--)
+        _args+=("$@")
+        _dialog_run "${_args[@]}"
+        local _status=$?
+        (( _status <= 1 )) && return "$_status"
     fi
 
     _cli_select radio "$title" "$text" "${nodefault:+none}" "$@"
@@ -1064,28 +1114,21 @@ listselect() {
         local _pref _sep=$'\x1f' _nl=$'\n'
         if _pref=$(_lt_agent_lookup list "$@"); then
             # Selections reach the answers file joined on \x1f (line file
-            # format); re-emit one per line, exactly like zenity's output.
+            # format); re-emit one per line, like the dialog's output.
             printf '%s\n' "${_pref//$_sep/$_nl}"
             return 0
         fi
         _lt_agent_event prompt "multi-select: $*"
     fi
 
-    if _zenity_can_run; then
-        local -a rows=() text_args=()
-        local option state="FALSE"
-        if [[ "$preselect" == all ]]; then
-            state="TRUE"
-        fi
-        for option in "$@"; do
-            rows+=("$state" "$option")
-        done
-        if [[ -n "$text" ]]; then
-            text_args=(--text="$text")
-        fi
-        _zenity_run --list --checklist --title="$title" "${text_args[@]}" \
-            --column="" --column="Option" --separator=$'\n' "${rows[@]}"
-        return $?
+    if _dialog_can_run; then
+        local -a _args=(checklist "--title=$title" "--text=$text")
+        [[ "$preselect" != "all" ]] || _args+=(--all)
+        _args+=(--)
+        _args+=("$@")
+        _dialog_run "${_args[@]}"
+        local _status=$?
+        (( _status <= 1 )) && return "$_status"
     fi
 
     _cli_select list "$title" "$text" "$preselect" "$@"
@@ -1163,19 +1206,73 @@ userinput() {
         _lt_agent_event prompt "input: $title ($text)"
     fi
 
-    if _zenity_can_run; then
-        local -a entry_args=()
-        if [[ -n "$text" ]]; then
-            entry_args+=(--text="$text")
-        fi
-        if [[ -n "$default" ]]; then
-            entry_args+=(--entry-text="$default")
-        fi
-        _zenity_run --entry --title="$title" "${entry_args[@]}"
-        return $?
+    if _dialog_can_run; then
+        local -a _args=(entry "--title=$title" "--text=$text" "--default=$default")
+        _dialog_run "${_args[@]}"
+        local _status=$?
+        (( _status <= 1 )) && return "$_status"
     fi
 
     _cli_input "$title" "$text" "$default"
+}
+
+# textinfo [--title TITLE] [--text TEXT] [--file PATH] [--checkbox LABEL]
+# Scrollable read-only text dialog with an optional acknowledgement checkbox.
+# CLI/TUI runs print the text, matching the old zenity fallback behaviour.
+textinfo() {
+    local title="LinuxToys" text="" file="" checkbox=""
+    local _opt _val _status
+
+    while (( $# > 0 )); do
+        case "$1" in
+            --title=*|--text=*|--file=*|--checkbox=*)
+                _opt="${1%%=*}"
+                _val="${1#*=}"
+                shift
+                ;;
+            --title|--text|--file|--checkbox)
+                (( $# >= 2 )) || return 1
+                _opt="$1"
+                _val="$2"
+                shift 2
+                ;;
+            *)
+                return 1
+                ;;
+        esac
+        case "$_opt" in
+            --title) title="$_val" ;;
+            --text) text="$(_msg_unescape "$_val")" ;;
+            --file) file="$_val" ;;
+            --checkbox) checkbox="$_val" ;;
+        esac
+    done
+
+    if _lt_agent_active; then
+        if [[ -n "$file" ]]; then
+            cat "$file"
+        else
+            printf '%s\n' "$text"
+        fi
+        return 0
+    fi
+
+    if _dialog_can_run; then
+        local -a _args=(textinfo "--title=$title")
+        [[ -z "$text" ]] || _args+=("--text=$text")
+        [[ -z "$file" ]] || _args+=("--file=$file")
+        [[ -z "$checkbox" ]] || _args+=("--checkbox=$checkbox")
+        _dialog_run "${_args[@]}"
+        _status=$?
+        (( _status <= 1 )) && return "$_status"
+    fi
+
+    if [[ -n "$file" ]]; then
+        cat "$file"
+    else
+        printf '%s\n' "$text"
+    fi
+    return 0
 }
 
 info() {
@@ -1199,13 +1296,12 @@ warn() {
         return 0
     fi
     # Mirror info(): _msg prints the text itself before showing the dialog,
-    # so echoing here too would duplicate the line (as zeny dialogs showed,
-    # the message reached the terminal buffer twice for one call).
+    # so echoing here too would duplicate the line.
     if [ -n "$CHECKLIST_RUN" ]; then
         echo -n "WARN: "; _msg_unescape "$1"; echo
         return 0
     fi
-    if _zenity_can_run; then
+    if _dialog_can_run; then
         _msg warning "$1"
     else
         _msg_unescape "$1"; echo
@@ -1219,7 +1315,7 @@ error() {
         _msg_unescape "$1"; echo
         return 1
     fi
-    _zenity_can_run || { _msg_unescape "$1"; echo; return 1; }
+    _dialog_can_run || { _msg_unescape "$1"; echo; return 1; }
     _msg error "$1" "Error"
     return 1
 }
@@ -1232,7 +1328,7 @@ die() {
         _msg_unescape "$1"; echo
         exit 1
     fi
-    _zenity_can_run || { _msg_unescape "$1"; echo; exit 1; }
+    _dialog_can_run || { _msg_unescape "$1"; echo; exit 1; }
     _msg error "$1" "Fatal Error"
     exit 1
 }
