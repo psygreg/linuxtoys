@@ -820,19 +820,53 @@ rpm_ostree_transaction () {
 }
 
 # Query success alone does not mean installed: dpkg also retains conffiles and
-# interrupted states. Return only a validated status, or an explicit absence.
+# interrupted states. A bare package name also returns one row per installed
+# architecture on multiarch hosts, so validate every row and aggregate them:
+# any interrupted instance keeps the package recoverable/removable, a fully
+# installed instance means it is present, and only absence/conffiles count as
+# missing. Rows for different package names are an ambiguous pattern, not a
+# multiarch match, and stay fail-closed.
 _pkg_dpkg_state () {
     local _db="${DPKG_ADMINDIR:-${DPKG_ROOT:-}/var/lib/dpkg}"
-    local _state _status=0
+    local _rows _name _arch _state _status=0
+    local _first_name="" _installed="" _incomplete="" _absent="" _seen=0
     # dpkg-query otherwise treats a missing database like an absent package.
     [[ -f "$_db/status" && -r "$_db/status" ]] || return 2
-    _state=$(dpkg-query --admindir="$_db" --show --showformat='${Status}\n' -- "$1" 2>/dev/null) || _status=$?
-    if [[ $_status -eq 1 && -z "$_state" ]]; then
+    _rows=$(dpkg-query --admindir="$_db" --show \
+        --showformat='${Package}\t${Architecture}\t${Status}\n' -- "$1" 2>/dev/null) || _status=$?
+    if [[ $_status -eq 1 && -z "$_rows" ]]; then
         printf '%s\n' absent
         return 0
     fi
-    [[ $_status -eq 0 && "$_state" =~ ^(unknown|install|hold|deinstall|purge)\ (ok|reinstreq)\ (not-installed|config-files|half-installed|unpacked|half-configured|triggers-awaited|triggers-pending|installed)$ ]] || return 2
-    printf '%s\n' "$_state"
+    [[ $_status -eq 0 && -n "$_rows" ]] || return 2
+    while IFS=$'\t' read -r _name _arch _state; do
+        [[ -n "$_name" && -n "$_arch" ]] || return 2
+        if [[ -z "$_first_name" ]]; then
+            _first_name="$_name"
+        elif [[ "$_name" != "$_first_name" ]]; then
+            return 2
+        fi
+        [[ "$_state" =~ ^(unknown|install|hold|deinstall|purge)\ (ok|reinstreq)\ (not-installed|config-files|half-installed|unpacked|half-configured|triggers-awaited|triggers-pending|installed)$ ]] || return 2
+        _seen=1
+        case "$_state" in
+            *" ok installed")
+                _installed="$_state" ;;
+            *" ok not-installed"|*" ok config-files")
+                _absent="${_absent:-$_state}" ;;
+            *)
+                _incomplete="${_incomplete:-$_state}" ;;
+        esac
+    done <<< "$_rows"
+    (( _seen )) || return 2
+    if [[ -n "$_incomplete" ]]; then
+        printf '%s\n' "$_incomplete"
+    elif [[ -n "$_installed" ]]; then
+        printf '%s\n' "$_installed"
+    elif [[ -n "$_absent" ]]; then
+        printf '%s\n' "$_absent"
+    else
+        return 2
+    fi
 }
 
 pkg_exists () {

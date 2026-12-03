@@ -64,3 +64,13 @@
 - I'll investigate the architecture preflight logic and how it checks package availability.
 - I've checked and the 'extra' repository should offer f3.
 - Scripts executed: 1/1 | OS: biglinux | linuxtoys 7.12.11 | Interface: GUI | Init: systemd | CPU: Intel(R) Core(TM) i5-10210U CPU @ 1.60GHz | RAM: 11.5 GiB | GPU: Intel Corporation CometLake-U GT2 [UHD Graphics] (rev 02) | Desktop: KDE | Compositor: KWin (Wayland) | Recent scripts: F3 (Fight Flash Fraud) → Atualizar Sistema
+
+## 2026-12-03 22:55 — session ses_dc1e
+- The files for the remote scripts used in
+- Another bug reported, this time on Linux Mint.
+- # dependencies -- compile python2
+- { is_rocm_capable && pkg_install rocm-comgr rocm-runtime rccl rocalution rocblas rocfft rocm-smi rocsolver rocsparse rocm-device-libs rocminfo rocm-hip hiprand rocm-opencl clinfo && sudo usermod -aG render,video "$USER"; } || true
+- # Rusticl must be installed in the container, not only on its host.
+- move_ /opt/resolve/libs/libgmodule* /opt/resolve/libs/disabled/
+- The old 'cd $HOME; rm -rf davincibox' never
+- Scripts executed: 1/1 | OS: linuxmint 22.3 (Zena) | linuxtoys 7.12.11 | Interface: GUI | Init: systemd | CPU: 12th Gen Intel(R) Core(TM) i5-12450H | RAM: 7.5 GiB | GPU 1: NVIDIA Corporation GA107 [GeForce RTX 2050] (rev a1) | GPU 2: Intel Corporation Alder Lake-P GT1 [UHD Graphics] (rev 0c) | Desktop: X-Cinnamon | Compositor: Muffin
