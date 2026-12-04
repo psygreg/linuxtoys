@@ -182,3 +182,10 @@
 - /var/home/psygreg/Projetos/linuxtoys/p3/app/window_nav.py:1118: Warning: g_value_get_int: assertion 'G_VALUE_HOLDS_INT (value)' failed
 - We should add a 300ms debounce to search to prevent this.
 - Fixed both the warning spam and the remaining sizing behavior.
+
+## 2026-12-04 12:37 — session ses_dbfa
+- - Preserved each file’s existing formatting and key order.
+- - `cargo check --manifest-path src/catalog-rs/Cargo.toml --tests`
+- - `test_search_filters_lt.py`
+- Fixed the GUI search bar so it now follows typed text.
+- Just one final adjustment: the filters set should reset when the user leaves the search.

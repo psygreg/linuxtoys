@@ -108,15 +108,12 @@ class SearchCtl:
         # leave that at -1 and drive the request through width-chars instead.
         self.search_entry.set_max_width_chars(-1)
         self._search_timer_id = None
-        self.search_entry.connect("search-changed", self._on_search_changed)
+        # GtkSearchEntry's search-changed signal is itself delayed and can miss
+        # intermediate deletions while Backspace is held. GtkEntry's changed
+        # signal fires for every edit, so the debounce can be reset reliably.
+        self.search_entry.connect("changed", self._on_search_changed)
         self.search_entry.connect("activate", self._on_search_activate)
         self.search_entry.connect("key-press-event", self._on_search_key_press)
-        self.search_entry.connect(
-            "changed", self._update_search_entry_width
-        )
-        self.search_entry.connect(
-            "notify::text", self._update_search_entry_width
-        )
         self.search_entry.connect(
             "notify::placeholder-text", self._update_search_entry_width
         )
@@ -515,7 +512,14 @@ class SearchCtl:
             if self._search_timer_id:
                 GLib.source_remove(self._search_timer_id)
                 self._search_timer_id = None
-            self._filter_installed_features(query)
+            if not query:
+                self._filter_installed_features(query)
+            else:
+                self._search_timer_id = GLib.timeout_add(
+                    SEARCH_DEBOUNCE_MS,
+                    self._do_delayed_installed_features_filter,
+                    query,
+                )
             return
 
         if self.main_stack.get_visible_child_name() == "skills_seeker":
@@ -573,6 +577,12 @@ class SearchCtl:
             else:
                 self._update_header()  # Reset to default header
                 self.header_bar.props.title = "LinuxToys"
+
+    def _do_delayed_installed_features_filter(self, query):
+        self._search_timer_id = None
+        if self._installed_features_search_mode_active():
+            self._filter_installed_features(query)
+        return False
 
     def _do_delayed_skills_search(self, search_entry):
         self._search_timer_id = None
