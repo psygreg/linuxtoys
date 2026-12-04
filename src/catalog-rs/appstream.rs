@@ -2639,6 +2639,54 @@ impl AppStreamCatalog {
         Ok(out)
     }
 
+    /// Typo-tolerant fallback used only when ``search`` returned nothing.
+    #[pyo3(signature = (query, translated_new, translated_official, source=""))]
+    fn search_fuzzy(&self, py: Python<'_>, query: &str, translated_new: &str, translated_official: &str, source: &str) -> PyResult<Vec<(Py<PyAny>, i64)>> {
+        let Some(tokens) = crate::fuzzy::prepare(query) else {
+            return Ok(Vec::new());
+        };
+        let new_match = crate::fuzzy::score_field(&tokens, "new", 100) > 0
+            || crate::fuzzy::score_field(&tokens, translated_new, 100) > 0;
+        let _ = translated_official;
+
+        let mut matches = Vec::new();
+        for (index, entry) in self.entries.iter().enumerate() {
+            if !source.is_empty() && entry.source != source { continue; }
+            let mut score = 0i64;
+            if new_match && entry.is_new { score += 90; }
+
+            let name_score = crate::fuzzy::score_field(&tokens, &entry.name, 100)
+                .max(crate::fuzzy::score_field(&tokens, &entry.canonical_name, 90))
+                .max(crate::fuzzy::score_field_lower(&tokens, &entry.developer_lower, 55));
+            let package_score = entry
+                .search_packages
+                .iter()
+                .map(|package| crate::fuzzy::score_field_lower(&tokens, package, 90))
+                .max()
+                .unwrap_or(0);
+            let identity_score = name_score.max(package_score);
+            if identity_score > 0 {
+                score += identity_score;
+            } else {
+                score += crate::fuzzy::score_field_lower(&tokens, &entry.description_lower, 30);
+            }
+
+            if score > 0 && entry.name.chars().count() < 20 { score += 5; }
+            if score > 0 { matches.push((index, score)); }
+        }
+        matches.sort_by(|(left_index, left_score), (right_index, right_score)| {
+            right_score
+                .cmp(left_score)
+                .then_with(|| self.entries[*left_index].name.to_lowercase().cmp(&self.entries[*right_index].name.to_lowercase()))
+        });
+
+        let mut out = Vec::with_capacity(matches.len());
+        for (index, score) in matches {
+            if let Some(value) = self.materialize_entry(py, index)? { out.push((value, score)); }
+        }
+        Ok(out)
+    }
+
     fn featured_descriptors(&self, py: Python<'_>) -> PyResult<Vec<Py<PyAny>>> {
         let mut out = Vec::new();
         for (index, entry) in self.entries.iter().enumerate() {

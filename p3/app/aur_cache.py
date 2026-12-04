@@ -226,12 +226,16 @@ def browse_entries(limit=0, offset=0):
     ]
 
 
-def search_entries(query, limit=100):
+def search_entries(query, limit=100, fuzzy=False):
     catalog = _catalog()
     if catalog is None:
         return []
+    if fuzzy:
+        matches = catalog.search_fuzzy(str(query or ""), int(limit))
+    else:
+        matches = catalog.search(str(query or ""), int(limit))
     result = []
-    for entry, score in catalog.search(str(query or ""), int(limit)):
+    for entry, score in matches:
         item = _materialize(entry)
         if item:
             result.append((item, int(score)))

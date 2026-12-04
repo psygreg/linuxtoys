@@ -40,7 +40,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import nix_catalog
+from . import fuzzy_search, nix_catalog
 from .atomic_io import atomic_write_text
 
 EXTENSIONS_PATH = nix_catalog.CACHE_DIR / "extensions.json"
@@ -311,15 +311,20 @@ def catalog_wrappers():
     return wrappers
 
 
-def search_extensions(query):
+def search_extensions(query, fuzzy=False):
     """Return ``(host_attr, score)`` matches for an extension name.
 
     Used by catalog search so typing a plugin name resolves to the host app
     whose Extensions tab contains it. Hyphens, underscores and whitespace are
     normalized so "background removal" also finds ``obs-backgroundremoval``.
+    ``fuzzy`` selects the typo-tolerant fallback and must only follow a direct
+    search with no hits.
     """
     target = str(query or "").strip().casefold()
     if len(target) < 2:
+        return []
+    prepared = fuzzy_search.FuzzyQuery(target) if fuzzy else None
+    if prepared is not None and not prepared.eligible:
         return []
 
     def normalize(value):
@@ -341,7 +346,19 @@ def search_extensions(query):
             attr_compact = attr_normalized.replace(" ", "")
             pname_compact = pname_normalized.replace(" ", "")
             target_compact = target_normalized.replace(" ", "")
-            if attr == target or pname == target:
+            if prepared is not None:
+                score = prepared.score_identity(
+                    (
+                        (attr_normalized, 100),
+                        (pname_normalized, 95),
+                        (attr_compact, 80),
+                        (pname_compact, 75),
+                    ),
+                    description_normalized,
+                )
+                if score <= 0:
+                    continue
+            elif attr == target or pname == target:
                 score = 100
             elif attr_normalized == target_normalized or pname_normalized == target_normalized:
                 score = 100

@@ -4,6 +4,7 @@ use pyo3::prelude::*;
 
 mod repo;
 mod appstream;
+mod fuzzy;
 mod shared;
 mod popularity;
 mod featured;
@@ -39,6 +40,7 @@ fn _catalog_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(featured::app_page_featured_rank, m)?)?;
     m.add_function(wrap_pyfunction!(search::build_search_index, m)?)?;
     m.add_function(wrap_pyfunction!(search::search_index, m)?)?;
+    m.add_function(wrap_pyfunction!(search::search_index_fuzzy, m)?)?;
     m.add_function(wrap_pyfunction!(scripts::build_script_tree_index, m)?)?;
     m.add_function(wrap_pyfunction!(snap_ratings::snap_bulk_ratings, m)?)?;
     m.add_function(wrap_pyfunction!(snap_ratings::snap_user_vote, m)?)?;

@@ -2,45 +2,70 @@
 
 import os
 
-from . import get_icon_path, gui_rs, installed_packages, nix_catalog, nix_queue, parser, registry_utils
+from . import fuzzy_search, get_icon_path, gui_rs, installed_packages, nix_catalog, nix_queue, parser, registry_utils
 from .gtk_common import Gtk, resolve_symbolic_icon
 from .revert_helper import _get_executed_script_names
 
 
-def _searchable_text(info):
-    """Return the case-folded text used by the view-local search filter."""
-    values = [
-        info.get("name"),
-        info.get("description"),
-        info.get("repo"),
-        info.get("developer"),
-        info.get("registry_name"),
-        info.get("nix_name"),
-        info.get("nix_flake_reference"),
-        info.get("appstream_id"),
-        info.get("appstream_source"),
-        info.get("appstream_canonical_name"),
-        info.get("appstream_launchable"),
-    ]
-    for key in (
-        "package-name",
-        "nix_scopes",
-        "nix_categories",
-        "keywords",
-        "appstream_categories",
-    ):
-        value = info.get(key)
+def _searchable_fields(info):
+    """Return ``(text, weight)`` pairs for direct and fuzzy installed search."""
+    fields = []
+
+    def add(value, weight):
         if isinstance(value, (list, tuple, set)):
-            values.extend(value)
-        else:
-            values.append(value)
-    return " ".join(str(value) for value in values if value).casefold()
+            for item in value:
+                add(item, weight)
+            return
+        if value is not None and str(value).strip():
+            fields.append((str(value), weight))
+
+    add(info.get("name"), 100)
+    add(info.get("description"), 30)
+    add(info.get("repo"), 50)
+    add(info.get("developer"), 55)
+    add(info.get("registry_name"), 90)
+    add(info.get("nix_name"), 90)
+    add(info.get("nix_flake_reference"), 80)
+    add(info.get("appstream_id"), 80)
+    add(info.get("appstream_source"), 40)
+    add(info.get("appstream_canonical_name"), 90)
+    add(info.get("appstream_launchable"), 70)
+    add(info.get("package-name"), 85)
+    add(info.get("nix_scopes"), 40)
+    add(info.get("nix_categories"), 40)
+    add(info.get("keywords"), 60)
+    add(info.get("appstream_categories"), 40)
+    return fields
+
+
+def _searchable_text(info):
+    """Return the case-folded text used by the view-local direct filter."""
+    return " ".join(text for text, _weight in _searchable_fields(info)).casefold()
 
 
 def _matches_search_query(info, tokens):
     """Match every whitespace-separated token against an installed entry."""
     haystack = _searchable_text(info)
     return all(token in haystack for token in tokens)
+
+
+def _fuzzy_search_entries(keyed_entries, query):
+    """Rank installed entries with the typo-tolerant fallback."""
+    prepared = fuzzy_search.FuzzyQuery(query)
+    if not prepared.eligible:
+        return []
+    scored = []
+    for key, info in keyed_entries:
+        score = prepared.score(_searchable_fields(info))
+        if score > 0:
+            scored.append((score, key, info))
+    scored.sort(
+        key=lambda item: (
+            -item[0],
+            str(item[2].get("name", "")).casefold(),
+        )
+    )
+    return [(key, info) for _score, key, info in scored]
 
 
 class InstalledFeaturesView(Gtk.ScrolledWindow):
@@ -158,6 +183,10 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
                 for item in self._keyed_entries
                 if _matches_search_query(item[1], tokens)
             ]
+            if not keyed:
+                keyed = _fuzzy_search_entries(
+                    self._keyed_entries, self._filter_query
+                )
         else:
             keyed = self._keyed_entries
 

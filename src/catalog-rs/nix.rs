@@ -770,6 +770,37 @@ impl NixCatalog {
         Ok(out)
     }
 
+    /// Typo-tolerant fallback used only when ``search`` returned nothing.
+    fn search_fuzzy(&self, py: Python<'_>, query: &str) -> PyResult<Vec<(Py<PyAny>, i64)>> {
+        let Some(tokens) = crate::fuzzy::prepare(query) else {
+            return Ok(Vec::new());
+        };
+        let mut matches = Vec::new();
+        for package in &self.packages {
+            let mut score = crate::fuzzy::score_identity(
+                &tokens,
+                &[(&package.attr, 100), (&package.pname, 95)],
+                &package.description,
+            );
+            if score > 0 && package.attr.chars().count() < 20 {
+                score += 5;
+            }
+            if score > 0 {
+                matches.push((package, score));
+            }
+        }
+        matches.sort_by(|(left, left_score), (right, right_score)| {
+            right_score
+                .cmp(left_score)
+                .then_with(|| left.attr.to_lowercase().cmp(&right.attr.to_lowercase()))
+        });
+        let mut out = Vec::with_capacity(matches.len());
+        for (package, score) in matches {
+            out.push((json_to_py(py, &self.entry(package))?, score));
+        }
+        Ok(out)
+    }
+
     #[staticmethod]
     fn snapshot_valid(py: Python<'_>, path: &str, max_bytes: u64) -> bool {
         let path = path.to_string();

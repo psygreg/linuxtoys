@@ -13,7 +13,7 @@ import os
 import re
 import threading
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from . import parser, appstream_parser, popularity, installed_packages, _catalog_rs
+from . import parser, appstream_parser, fuzzy_search, popularity, installed_packages, _catalog_rs
 from .compat import (
     get_system_compat_keys,
     script_is_compatible,
@@ -836,6 +836,10 @@ class SearchEngine:
         else:
             # Search through cached scripts (much faster than directory traversal)
             self._search_cached_scripts(query, results)
+            if not results:
+                # Direct search found no exact or partial match anywhere;
+                # fall back to typo-tolerant matching across every source.
+                self._search_cached_scripts_fuzzy(query, results)
 
         grouped = self._group_results_by_category(results, max_results)
 
@@ -857,22 +861,41 @@ class SearchEngine:
             SearchResult(script_info, "script", int(base_score))
             for script_info, base_score in parser.search_aur_entries(query)
         ]
+        if not results:
+            results = [
+                SearchResult(script_info, "script", int(base_score))
+                for script_info, base_score in parser.search_aur_entries(
+                    query, fuzzy=True
+                )
+            ]
         return self._group_results_by_category(results, max_results)
 
     def search_appimage_only(self, query, max_results=50):
         """Search the AppImage catalog without global category navigation."""
         if not query or len(query.strip()) < 2:
             return []
+        normalized = query.strip().casefold()
         results = [SearchResult(info, "script", int(score))
-                   for info, score in appstream_parser.search_appimage_entries(query.strip().casefold())]
+                   for info, score in appstream_parser.search_appimage_entries(normalized)]
+        if not results:
+            results = [SearchResult(info, "script", int(score))
+                       for info, score in appstream_parser.search_appimage_entries(
+                           normalized, fuzzy=True
+                       )]
         return self._group_results_by_category(results, max_results)
 
     def search_homebrew_only(self, query, max_results=50):
         """Filter the current Homebrew category without global discovery/navigation."""
         if not query or len(query.strip()) < 2:
             return []
+        normalized = query.strip().casefold()
         results = [SearchResult(info, "script", int(score))
-                   for info, score in appstream_parser.search_homebrew_entries(query.strip().casefold())]
+                   for info, score in appstream_parser.search_homebrew_entries(normalized)]
+        if not results:
+            results = [SearchResult(info, "script", int(score))
+                       for info, score in appstream_parser.search_homebrew_entries(
+                           normalized, fuzzy=True
+                       )]
         return self._group_results_by_category(results, max_results)
 
     def search_nix_only(self, query, max_results=50, kind=None):
@@ -886,6 +909,13 @@ class SearchEngine:
                 normalized, kind=kind
             )
         ]
+        if not results:
+            results = [
+                SearchResult(info, "script", int(score))
+                for info, score in appstream_parser.search_nix_entries(
+                    normalized, kind=kind, fuzzy=True
+                )
+            ]
         # Services are the largest homogeneous Nix slice (over a thousand on
         # NixOS). The lower package-search cap would silently cut that list at
         # 50 even though the result cards are populated lazily.
@@ -1104,6 +1134,47 @@ class SearchEngine:
         # AUR is strictly opt-in. Once enabled it participates in normal search,
         # but remains its own pseudo-category and is ordered last below.
         for script_info, base_score in parser.search_aur_entries(query):
+            results.append(SearchResult(script_info, "script", int(base_score)))
+
+    def _search_cached_scripts_fuzzy(self, query, results):
+        """Typo-tolerant fallback across scripts, AppStream and AUR.
+
+        Only called when the direct pass produced no results, so weak matches
+        never displace exact or partial ones.
+        """
+        if not self.script_cache.is_populated:
+            return
+        prepared = fuzzy_search.FuzzyQuery(query)
+        if not prepared.eligible:
+            return
+
+        self._ensure_rust_search_index()
+        translated_new = self.translations.get("new_spec_key", "new").casefold()
+        translated_official = self.translations.get(
+            "official_spec_key", "official"
+        ).casefold()
+
+        for index, base_score in _catalog_rs.search_index_fuzzy(
+            self._rust_search_index,
+            query,
+            translated_new,
+            translated_official,
+        ):
+            script_info = self._rust_search_items[index]
+            results.append(SearchResult(script_info, "script", int(base_score)))
+
+        for script_info, base_score in parser.search_appstream_entries(
+            query,
+            self.translations,
+            translated_new,
+            translated_official,
+            fuzzy=True,
+        ):
+            results.append(SearchResult(script_info, "script", int(base_score)))
+
+        for script_info, base_score in parser.search_aur_entries(
+            query, fuzzy=True
+        ):
             results.append(SearchResult(script_info, "script", int(base_score)))
 
     @staticmethod

@@ -7,7 +7,7 @@ import json
 import re
 import threading
 
-from . import appstream_cache, repo_parser, homebrew_catalog, nix_catalog, nix_extensions, nix_metadata
+from . import appstream_cache, fuzzy_search, repo_parser, homebrew_catalog, nix_catalog, nix_extensions, nix_metadata
 from . import _catalog_rs as _catalog_rs
 from .compat import get_system_compat_keys
 from .lang_utils import detect_system_language
@@ -1452,23 +1452,41 @@ def get_browse_entries_for_category(
         )
     )
 
-def search_entries(scripts_dir, query, translated_new="new", translated_official="official", curated_entries=None, category_paths=None):
+def search_entries(
+    scripts_dir,
+    query,
+    translated_new="new",
+    translated_official="official",
+    curated_entries=None,
+    category_paths=None,
+    fuzzy=False,
+):
     """Search AppStream without blocking on a derived-catalog rebuild.
 
     Keep using the previous complete generation while a newly published catalog
     is adapted in the background. _runtime_catalog() atomically publishes the
     replacement only after it is ready, so interactive searches never have to
-    synchronously rebuild the AppStream search index.
+    synchronously rebuild the AppStream search index. ``fuzzy`` selects the
+    typo-tolerant fallback and must only be used after a direct search returned
+    no results.
     """
-    results = _runtime_catalog(
+    catalog = _runtime_catalog(
         scripts_dir,
         curated_entries,
         category_paths,
-    ).search(
-        str(query or ""),
-        str(translated_new or ""),
-        str(translated_official or ""),
     )
+    if fuzzy:
+        results = catalog.search_fuzzy(
+            str(query or ""),
+            str(translated_new or ""),
+            str(translated_official or ""),
+        )
+    else:
+        results = catalog.search(
+            str(query or ""),
+            str(translated_new or ""),
+            str(translated_official or ""),
+        )
     return [
         (
             nix_metadata.enrich_index(info)
@@ -1687,7 +1705,7 @@ def get_installed_homebrew_entries():
     )
 
 
-def search_homebrew_entries(query):
+def search_homebrew_entries(query, fuzzy=False):
     """Search only Homebrew in Rust, converting only matching entries."""
     if not homebrew_catalog.enabled():
         return []
@@ -1696,8 +1714,14 @@ def search_homebrew_entries(query):
     if context is None:
         return []
     scripts_dir, curated_entries, category_paths = context
-    return list(_runtime_catalog(scripts_dir, curated_entries, category_paths)
-                .search(str(query or ""), "new", "official", "homebrew"))
+    catalog = _runtime_catalog(scripts_dir, curated_entries, category_paths)
+    if fuzzy:
+        return list(
+            catalog.search_fuzzy(
+                str(query or ""), "new", "official", "homebrew"
+            )
+        )
+    return list(catalog.search(str(query or ""), "new", "official", "homebrew"))
 
 
 def _nix_catalog_index():
@@ -1928,15 +1952,34 @@ def _nix_service_search_score(entry, query):
     return score
 
 
-def _search_nix_services(query, excluded):
+def _nix_entry_fuzzy_score(entry, prepared):
+    """Score one Nix service/hardware entry with the shared fuzzy matcher."""
+    return prepared.score_identity(
+        (
+            (str(entry.get("nix_name") or ""), 100),
+            (str(entry.get("name") or ""), 95),
+        ),
+        str(entry.get("description") or ""),
+    )
+
+
+def _search_nix_services(query, excluded, fuzzy=False):
     """Return service-only entries matching a query (empty lists all)."""
     term = str(query or "").strip().casefold()
+    prepared = fuzzy_search.FuzzyQuery(term) if fuzzy else None
+    if prepared is not None and not prepared.eligible:
+        return []
     results = []
     for entry in get_nix_service_entries():
         attr = str(entry.get("nix_name") or "").casefold()
         if not attr or attr in excluded:
             continue
-        score = 100 if not term else _nix_service_search_score(entry, term)
+        if not term:
+            score = 100
+        elif prepared is not None:
+            score = _nix_entry_fuzzy_score(entry, prepared)
+        else:
+            score = _nix_service_search_score(entry, term)
         if score > 0:
             results.append((entry, score))
     results.sort(
@@ -1972,12 +2015,20 @@ def _nix_hardware_search_score(entry, query):
     return score
 
 
-def _search_nix_hardware(query):
+def _search_nix_hardware(query, fuzzy=False):
     """Return hardware entries matching a query (empty lists all)."""
     term = str(query or "").strip().casefold()
+    prepared = fuzzy_search.FuzzyQuery(term) if fuzzy else None
+    if prepared is not None and not prepared.eligible:
+        return []
     results = []
     for entry in get_nix_hardware_entries():
-        score = 100 if not term else _nix_hardware_search_score(entry, term)
+        if not term:
+            score = 100
+        elif prepared is not None:
+            score = _nix_entry_fuzzy_score(entry, prepared)
+        else:
+            score = _nix_hardware_search_score(entry, term)
         if score > 0:
             results.append((entry, score))
     results.sort(
@@ -1989,14 +2040,15 @@ def _search_nix_hardware(query):
     return results
 
 
-def search_nix_entries(query, kind=None):
+def search_nix_entries(query, kind=None, fuzzy=False):
     """Search the Nix catalog, optionally restricted to one collection.
 
     Plugin packages are hidden from the catalog; a query matching an extension
     name resolves to its host application instead. Packages whose only service
     level is unavailable on this host are hidden too. A query starting with
     ``service.`` searches only service-backed entries and ``hardware.`` only
-    NixOS hardware entries, regardless of ``kind``.
+    NixOS hardware entries, regardless of ``kind``. ``fuzzy`` selects the
+    typo-tolerant fallback and must only follow a direct search with no hits.
     """
     target = str(query or "").strip().casefold()
     if target.startswith("hardware.") or kind == "hardware":
@@ -2005,7 +2057,7 @@ def search_nix_entries(query, kind=None):
             if target.startswith("hardware.")
             else target
         )
-        return _search_nix_hardware(hardware_query)
+        return _search_nix_hardware(hardware_query, fuzzy=fuzzy)
     service_query = (
         target[len("service.") :] if target.startswith("service.") else target
     )
@@ -2013,7 +2065,7 @@ def search_nix_entries(query, kind=None):
         excluded = {
             name.casefold() for name in nix_extensions.catalog_wrappers()
         }
-        return _search_nix_services(service_query, excluded)
+        return _search_nix_services(service_query, excluded, fuzzy=fuzzy)
 
     catalog = _nix_catalog_index()
     if catalog is None:
@@ -2022,7 +2074,8 @@ def search_nix_entries(query, kind=None):
     results = []
     seen = set()
     seen_ids = set()
-    for info, score in catalog.search(target):
+    package_results = catalog.search_fuzzy(target) if fuzzy else catalog.search(target)
+    for info, score in package_results:
         attr = str(info.get("nix_name") or "").casefold()
         if attr and attr in excluded:
             continue
@@ -2032,7 +2085,7 @@ def search_nix_entries(query, kind=None):
         entry_id = str(info.get("appstream_id") or "")
         if entry_id:
             seen_ids.add(entry_id)
-    for host, score in nix_extensions.search_extensions(target):
+    for host, score in nix_extensions.search_extensions(target, fuzzy=fuzzy):
         key = host.casefold()
         if key in seen:
             continue
@@ -2129,12 +2182,18 @@ def get_appimage_subcategories(relative_category=""):
                     os.path.realpath(scripts_dir),
                 ))
 
-def search_appimage_entries(query):
+def search_appimage_entries(query, fuzzy=False):
     """Search only AppImage offers, preserving the Rust ranking."""
     with _CACHE_LOCK:
         context = _LAST_LOAD_CONTEXT
     if context is None:
         return []
     scripts_dir, curated_entries, category_paths = context
-    return list(_runtime_catalog(scripts_dir, curated_entries, category_paths)
-                .search(str(query or ""), "new", "official", "appimage"))
+    catalog = _runtime_catalog(scripts_dir, curated_entries, category_paths)
+    if fuzzy:
+        return list(
+            catalog.search_fuzzy(
+                str(query or ""), "new", "official", "appimage"
+            )
+        )
+    return list(catalog.search(str(query or ""), "new", "official", "appimage"))

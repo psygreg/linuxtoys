@@ -580,6 +580,45 @@ impl AurCatalog {
             .map(|(index, score)| Ok((self.package_to_py(py, &self.entries[index])?, score)))
             .collect()
     }
+
+    /// Typo-tolerant fallback used only when ``search`` returned nothing.
+    #[pyo3(signature = (query, limit=100))]
+    fn search_fuzzy(&self, py: Python<'_>, query: &str, limit: usize) -> PyResult<Vec<(PyObject, i32)>> {
+        let Some(tokens) = crate::fuzzy::prepare(query) else {
+            return Ok(Vec::new());
+        };
+        let mut matches: Vec<(usize, i32)> = Vec::new();
+        for (index, pkg) in self.entries.iter().enumerate() {
+            if self.omitted.contains(&index) {
+                continue;
+            }
+            let description = pkg.Description.as_deref().unwrap_or("");
+            let maintainer = pkg.Maintainer.as_deref().unwrap_or("");
+            let mut score = crate::fuzzy::score_identity(
+                &tokens,
+                &[(pkg.Name.as_str(), 100), (maintainer, 55)],
+                description,
+            );
+            let keyword_score = pkg
+                .Keywords
+                .iter()
+                .map(|keyword| crate::fuzzy::score_field(&tokens, keyword, 45))
+                .max()
+                .unwrap_or(0);
+            score = score.max(keyword_score);
+            if score > 0 {
+                matches.push((index, score as i32));
+            }
+        }
+        matches.sort_unstable_by(|(ai, ascore), (bi, bscore)| {
+            bscore.cmp(ascore)
+                .then_with(|| self.entries[*bi].Popularity.partial_cmp(&self.entries[*ai].Popularity).unwrap_or(std::cmp::Ordering::Equal))
+                .then_with(|| self.entries[*ai].Name.cmp(&self.entries[*bi].Name))
+        });
+        matches.into_iter().take(limit)
+            .map(|(index, score)| Ok((self.package_to_py(py, &self.entries[index])?, score)))
+            .collect()
+    }
 }
 
 #[pyfunction]

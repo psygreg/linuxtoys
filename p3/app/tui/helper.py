@@ -356,6 +356,8 @@ def search_homebrew_items(query: str) -> list[dict]:
 
     ensure_homebrew_context()
     results = appstream_parser.search_homebrew_entries(query)
+    if not results:
+        results = appstream_parser.search_homebrew_entries(query, fuzzy=True)
     return _unwrap_entries(results)
 
 
@@ -452,9 +454,12 @@ def get_nix_items(kind: str = "package"):
 def search_nix_items(query: str, kind: str | None = None) -> list[dict]:
     from app import appstream_parser
 
-    return _unwrap_entries(
-        appstream_parser.search_nix_entries(query, kind=kind)
-    )
+    results = appstream_parser.search_nix_entries(query, kind=kind)
+    if not results:
+        results = appstream_parser.search_nix_entries(
+            query, kind=kind, fuzzy=True
+        )
+    return _unwrap_entries(results)
 
 
 class ScriptResult(Enum):
@@ -577,4 +582,7 @@ def search_appimage_items(query: str) -> list[dict]:
     from app import appstream_parser
 
     ensure_homebrew_context()
-    return _unwrap_entries(appstream_parser.search_appimage_entries(query))
+    results = appstream_parser.search_appimage_entries(query)
+    if not results:
+        results = appstream_parser.search_appimage_entries(query, fuzzy=True)
+    return _unwrap_entries(results)

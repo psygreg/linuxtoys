@@ -532,11 +532,15 @@ def get_categories(translations=None):
         })
     return categories
 
-def search_aur_entries(query):
-    """Search the opt-in Rust-owned AUR catalog."""
+def search_aur_entries(query, fuzzy=False):
+    """Search the opt-in Rust-owned AUR catalog.
+
+    ``fuzzy`` selects the typo-tolerant fallback and must only follow a direct
+    search with no hits.
+    """
     if not aur_cache.enabled():
         return []
-    return aur_cache.search_entries(query)
+    return aur_cache.search_entries(query, fuzzy=fuzzy)
 
 def get_repo_entries(translations=None):
     """Return all valid dynamic repository entries from scripts/repos.json."""
@@ -617,18 +621,20 @@ def get_installed_appstream_entries(native_packages, flatpak_ids, executed_names
     return entries
 
 
-def search_appstream_entries(query, translations=None, translated_new="new", translated_official="official"):
+def search_appstream_entries(query, translations=None, translated_new="new", translated_official="official", fuzzy=False):
     """Search the Rust-owned AppStream catalog without materializing unrelated entries.
 
     Plugin packages are excluded from the catalog. A query matching a Nix
     extension name resolves to the host application card so the plugin can be
-    found and installed from that app's Extensions tab.
+    found and installed from that app's Extensions tab. ``fuzzy`` selects the
+    typo-tolerant fallback and must only follow a direct search with no hits.
     """
     results = list(
         appstream_parser.search_entries(
             SCRIPTS_DIR, query, translated_new, translated_official,
             curated_entries=_get_appstream_curated_entries(translations),
             category_paths=_indexed_category_paths(),
+            fuzzy=fuzzy,
         )
     )
     target = str(query or "").strip().casefold()
@@ -651,7 +657,7 @@ def search_appstream_entries(query, translations=None, translated_new="new", tra
         entry_id = str(info.get("appstream_id") or "")
         if entry_id:
             seen_ids.add(entry_id)
-    for host, score in nix_extensions.search_extensions(target):
+    for host, score in nix_extensions.search_extensions(target, fuzzy=fuzzy):
         key = host.casefold()
         if key in seen:
             continue

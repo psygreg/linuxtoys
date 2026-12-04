@@ -57,6 +57,7 @@ from urllib.request import Request, urlopen
 
 if __package__:
     from . import easy_cli
+    from . import fuzzy_search
     from . import installed_packages
     from . import manifest_helper
     from . import appstream_parser
@@ -92,6 +93,7 @@ if __package__:
 else:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from app import easy_cli
+    from app import fuzzy_search
     from app import installed_packages
     from app import manifest_helper
     from app import appstream_parser
@@ -1918,6 +1920,34 @@ def _search_catalog(query, limit=20):
                 scored.append((90, exact))
         except Exception:
             pass
+
+    # Still nothing exact/partial anywhere: retry with the shared typo-tolerant
+    # matcher across scripts and AppStream.
+    if not scored:
+        prepared = fuzzy_search.FuzzyQuery(query)
+        if prepared.eligible:
+            for entry in _iter_script_entries():
+                score = prepared.score(
+                    (
+                        (str(entry.get("name") or ""), 100),
+                        (_stable_id(entry), 80),
+                        (str(entry.get("description") or ""), 30),
+                    )
+                )
+                if score:
+                    scored.append((score, entry))
+            try:
+                scripts_dir, curated_entries, category_paths = _appstream_context()
+                for entry, score in appstream_parser.search_entries(
+                    scripts_dir,
+                    query,
+                    curated_entries=curated_entries,
+                    category_paths=category_paths,
+                    fuzzy=True,
+                ):
+                    scored.append((max(1, int(score)), entry))
+            except Exception:
+                pass
 
     seen = set()
     results = []
