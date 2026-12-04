@@ -213,3 +213,8 @@
 - ## 🧪 Testing Requirement
 - : "${_eac2_tainted:=The running kernel is tainted by an unsigned module.
 - : "${_eac2_attention_handheld:=Handheld device: EAC2 setup is not supported on handhelds, because kernel lo
+
+## 2026-12-04 22:46 — session ses_dbcc
+- # for version comparison
+- - **Rust:** Follow Rust best practices (e.g., idiomatic usage, error handling via `Result`).
+- MESA-LOADER: failed to open dri: /run/opengl-driver/lib/gbm/dri_gbm.so: não é possível abrir arquivo compartilhado: Arquivo ou diretório inexistente (search paths /run/opengl-driver/lib/gbm, suffix _gbm)
