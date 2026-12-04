@@ -207,3 +207,9 @@
 - Now I'll verify the optimized logic produces identical installed/removable decisions across the whole catalog.
 - I found one remaining self-invalidation: the population increments the cache generation after building the removable state, so the first refresh still recomputes.
 - The remaining ~100 ms in `installed_nix_entries` comes from rebuilding the Nix merge-identity index for every Nix row.
+
+## 2026-12-04 16:55 — session ses_dbe0
+- - **Rust:** Follow Rust best practices (e.g., idiomatic usage, error handling via `Result`).
+- ## 🧪 Testing Requirement
+- : "${_eac2_tainted:=The running kernel is tainted by an unsigned module.
+- : "${_eac2_attention_handheld:=Handheld device: EAC2 setup is not supported on handhelds, because kernel lo
