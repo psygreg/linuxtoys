@@ -6,9 +6,10 @@ version, without the user having to invoke it manually.
 
 The version lives in the script's ``# gregos-version:`` header. After a
 successful run this module records that version in ``~/.config/linuxtoys/gregos``.
-On every launch, if the booted image is GregOS and the recorded version differs
-from the script header (missing, older, or the header was bumped), the script is
-run again and the marker rewritten. When the marker already matches, nothing runs.
+On every launch, if the booted image is GregOS and the recorded version is
+missing or older than the script header, the script is run again and the marker
+rewritten. When the marker already matches (or is newer, e.g. after an image or
+release rollback), nothing runs: an older setup must never run over a newer one.
 
 Version specification and marker bookkeeping both happen here, on the Python
 side, so ``gregos.bash`` itself never needs to know whether it has already run.
@@ -16,6 +17,7 @@ side, so ``gregos.bash`` itself never needs to know whether it has already run.
 
 import logging
 import os
+import re
 
 from . import compat
 from .lang_utils import get_config_dir
@@ -88,12 +90,46 @@ def get_required_version(script_path=None):
     return value or None
 
 
+_NUMERIC_VERSION = re.compile(r"\d+(?:\.\d+)*\Z")
+
+
+def _version_key(value):
+    """Return a comparable tuple for dotted numeric versions, else None."""
+    text = str(value or "").strip()
+    if not _NUMERIC_VERSION.fullmatch(text):
+        return None
+    parts = [int(part) for part in text.split(".")]
+    # Trailing zero components do not change a version (2 and 2.0 are equal).
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
+
+
+def _marker_is_current(applied, required):
+    """Return True when the recorded setup already covers ``required``.
+
+    A marker newer than the script header is current as well: after an image or
+    release rollback the older bundled setup must not run again over a newer
+    one.
+    """
+    if applied is None:
+        return False
+    if applied == required:
+        return True
+    applied_key = _version_key(applied)
+    required_key = _version_key(required)
+    if applied_key is None or required_key is None:
+        return False
+    return applied_key >= required_key
+
+
 def setup_needed():
     """Return (needed, required_version, applied_version).
 
-    ``needed`` is True when the booted image is GregOS and the marker does not
-    already record the script's current ``# gregos-version:``. On non-GregOS
-    hosts, or when the version is undeclared, nothing is ever needed.
+    ``needed`` is True when the booted image is GregOS and the marker is
+    missing or older than the script's current ``# gregos-version:``. A marker
+    that matches or is newer is current. On non-GregOS hosts, or when the
+    version is undeclared, nothing is ever needed.
     """
     if not compat.is_gregos():
         return False, None, None
@@ -103,7 +139,7 @@ def setup_needed():
         return False, None, None
 
     applied = read_marker_version()
-    needed = applied != required
+    needed = not _marker_is_current(applied, required)
     return needed, required, applied
 
 
@@ -122,7 +158,7 @@ def _run_setup_script(script_path):
 
 
 def run_setup_if_needed():
-    """Run the GregOS post-install script when the marker is stale.
+    """Run the GregOS post-install script when the marker is missing or older.
 
     Returns True when a run was attempted and completed successfully (and the
     marker was updated), False when nothing needed to run or the run failed.
