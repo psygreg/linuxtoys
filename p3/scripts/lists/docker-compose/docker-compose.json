@@ -1,0 +1,11 @@
+[
+  {
+      "appstream-name": "homebrew:docker-compose",
+      "architectures": ["x86_64", "aarch64"],
+      "overrides": {
+          "post": {
+              "script": "./docker-compose-post.sh"
+          }
+      }
+  }
+]
