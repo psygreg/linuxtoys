@@ -19,6 +19,7 @@ from . import (
     installed_packages,
     parser,
     popularity,
+    registry_utils,
     search_filters,
     _catalog_rs,
 )
@@ -65,6 +66,7 @@ class ScriptCache:
         self.current_locale = detect_system_language()
         self.is_containerized = is_containerized()
         self._removable_cache = {}  # script_path -> bool
+        self._removable_state_key = None  # signature the cache was built from
         self.generation = 0  # Explicit content generation for derived search indexes
 
     def populate(self, translations=None):
@@ -98,6 +100,7 @@ class ScriptCache:
 
         self.is_populated = True
         self.generation += 1
+        self._mark_removable_state_current()
 
     def populate_from_category_cache(self, category_cache):
         """Build the search cache from already parsed category data.
@@ -133,6 +136,7 @@ class ScriptCache:
         self._populate_removable_cache()
         self.is_populated = True
         self.generation += 1
+        self._mark_removable_state_current()
 
     def _collect_scripts_from_directory(self, directory_path, translations=None):
         """Recursively collect scripts from a directory."""
@@ -205,113 +209,48 @@ class ScriptCache:
             )
         )
 
-    def _populate_removable_cache(self):
-        """
-        Pre-compute the removable state for every cached script.
-
-        This avoids repeatedly opening the registry file and re-reading each
-        script's revert header while browsing categories or search results.
-        """
-        executed_names = _get_executed_script_names()
-
-        for script_info in self.scripts:
-            script_path = script_info.get("path", "")
-            # Provider features (Homebrew, Flathub, Snapcraft, Paru, Gear
-            # Lever) count as installed with ANY registry transaction, even
-            # one without recorded operations (e.g. Flathub only adds a
-            # remote); the dependency gate overlays the removal block.
-            registered = (
-                self._is_registered(script_info, executed_names)
-                or installed_packages.provider_has_transaction(script_info)
+    def _removable_state_signature(self):
+        """Identity of every input the removable cache is derived from."""
+        snapshot = installed_packages.snapshot()
+        flatpak = tuple(
+            sorted(
+                (str(app_id), tuple(sorted(str(scope) for scope in scopes)))
+                for app_id, scopes in (snapshot.get("flatpak") or {}).items()
             )
-
-            if script_info.get("appstream_source") == "homebrew":
-                self._removable_cache[script_path] = (
-                    installed_packages.installed_source(script_info, executed_names)
-                    is not None
-                )
-                continue
-            if script_info.get("appstream_source") == "nix":
-                self._removable_cache[script_path] = (
-                    installed_packages.installed_source(script_info, executed_names)
-                    is not None
-                )
-                continue
-            # AppStream entries can be installed outside LinuxToys (or from a
-            # non-default source of a merged card). Their observed package state
-            # is therefore part of removability, not just Registry state.
-            if script_info.get("is_appstream_entry"):
-                self._removable_cache[script_path] = (
-                    registered
-                    or installed_packages.installed_source(script_info, executed_names)
-                    is not None
-                )
-                continue
-
-            if script_info.get("is_repo_entry"):
-                self._removable_cache[script_path] = registered
-                continue
-
-            if not script_path or not os.path.isfile(script_path):
-                self._removable_cache[script_path] = False
-                continue
-
-            if not script_info.get("name"):
-                self._removable_cache[script_path] = False
-                continue
-
-            revert_capability = get_revert_capability(
-                script_path,
-                self.system_compat_keys,
-            )
-            if revert_capability == "no":
-                self._removable_cache[script_path] = False
-                continue
-
-            if revert_capability == "internal":
-                self._removable_cache[script_path] = registered
-                continue
-
-            if not should_enable_manual_revert(
-                script_path,
-                self.system_compat_keys,
-            ):
-                self._removable_cache[script_path] = False
-                continue
-
-            self._removable_cache[script_path] = registered
-
-    def refresh_removable_cache(self):
-        """
-        Refresh only the removable state of cached scripts.
-
-        This re-reads the action registry without rebuilding script metadata,
-        compatibility information, translations, or categories.
-        """
-        self._removable_cache.clear()
-        self._populate_removable_cache()
-
-    def is_script_removable(self, script_info):
-        script_path = script_info.get("path", "")
-
-        if script_info.get("appstream_source") == "homebrew":
-            return (
-                installed_packages.installed_source(script_info) is not None
-            )
-        if script_info.get("appstream_source") == "nix":
-            return (
-                installed_packages.installed_source(script_info) is not None
-            )
-        if script_path in self._removable_cache:
-            return self._removable_cache[script_path]
-
-        executed_names = _get_executed_script_names()
-        registered = (
-            self._is_registered(script_info, executed_names)
-            or installed_packages.provider_has_transaction(script_info)
+        )
+        return (
+            self.generation,
+            bool(snapshot.get("loaded")),
+            snapshot.get("manager"),
+            tuple(sorted(str(value) for value in (snapshot.get("native") or ()))),
+            flatpak,
+            tuple(sorted(str(value) for value in (snapshot.get("snap") or ()))),
+            tuple(sorted(str(value) for value in (snapshot.get("homebrew") or ()))),
+            tuple(sorted(str(value) for value in (snapshot.get("nix") or ()))),
+            registry_utils.registry_file_signature(),
         )
 
-        if script_info.get("is_appstream_entry"):
+    def _compute_removable_state(self, script_info, executed_names):
+        """Return whether one cached script can currently be uninstalled."""
+        script_path = script_info.get("path", "")
+        is_appstream = bool(script_info.get("is_appstream_entry"))
+        # Provider features (Homebrew, Flathub, Snapcraft, Paru, Gear Lever)
+        # count as installed with ANY registry transaction, even one without
+        # recorded operations (e.g. Flathub only adds a remote); the dependency
+        # gate overlays the removal block.
+        registered = self._is_registered(script_info, executed_names)
+        if not registered:
+            registered = installed_packages.provider_has_transaction(script_info)
+
+        if script_info.get("appstream_source") in ("homebrew", "nix"):
+            return (
+                installed_packages.installed_source(script_info, executed_names)
+                is not None
+            )
+        # AppStream entries can be installed outside LinuxToys (or from a
+        # non-default source of a merged card). Their observed package state is
+        # therefore part of removability, not just Registry state.
+        if is_appstream:
             return (
                 registered
                 or installed_packages.installed_source(script_info, executed_names)
@@ -321,7 +260,6 @@ class ScriptCache:
         if script_info.get("is_repo_entry"):
             return registered
 
-        # Normal physical-script fallback
         if (
             not script_info.get("is_script")
             or not script_path
@@ -336,7 +274,6 @@ class ScriptCache:
             script_path,
             self.system_compat_keys,
         )
-
         if revert_capability == "no":
             return False
 
@@ -350,6 +287,51 @@ class ScriptCache:
             return False
 
         return registered
+
+    def _populate_removable_cache(self):
+        """
+        Pre-compute the removable state for every cached script.
+
+        This avoids repeatedly opening the registry file and re-reading each
+        script's revert header while browsing categories or search results.
+        """
+        executed_names = _get_executed_script_names()
+        self._removable_cache = {
+            script_info.get("path", ""): self._compute_removable_state(
+                script_info, executed_names
+            )
+            for script_info in self.scripts
+            if script_info.get("path")
+        }
+
+    def _mark_removable_state_current(self):
+        """Record the state signature the removable cache now reflects."""
+        self._removable_state_key = self._removable_state_signature()
+
+    def refresh_removable_cache(self):
+        """
+        Refresh only the removable state of cached scripts.
+
+        This re-reads the action registry without rebuilding script metadata,
+        compatibility information, translations, or categories.
+        """
+        state_key = self._removable_state_signature()
+        if self._removable_state_key == state_key:
+            return
+        self._populate_removable_cache()
+        self._removable_state_key = state_key
+
+    def is_script_removable(self, script_info):
+        script_path = script_info.get("path", "")
+        if script_path and script_path in self._removable_cache:
+            return self._removable_cache[script_path]
+
+        value = self._compute_removable_state(
+            script_info, _get_executed_script_names()
+        )
+        if script_path:
+            self._removable_cache[script_path] = value
+        return value
 
     def update_removable_for_script(self, script_info):
         """
@@ -369,6 +351,7 @@ class ScriptCache:
         self.is_populated = False
         self.scripts = []
         self._removable_cache = {}
+        self._removable_state_key = None
         self.generation += 1
 
     def refresh_for_translations(self, translations):

@@ -200,6 +200,9 @@ def refresh_appstream_after_homebrew() -> None:
     not contain them. Best effort: problems are reported on stdout and
     never raised, so the caller's re-resolution keeps going.
     """
+    # This runs directly after the Brew bootstrap, so re-resolve the client
+    # instead of reusing a discovery result from before the install.
+    homebrew_catalog.invalidate_executable_cache()
     if not homebrew_catalog.enabled():
         return
 

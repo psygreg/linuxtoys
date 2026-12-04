@@ -5100,6 +5100,7 @@ class AppWindow(
                 self._term_prev_override = None
             return
 
+        nix_catalog.invalidate_executable_cache()
         status = nix_catalog.setup_status()
         if not nix_catalog.enabled() or not status.get("ready"):
             self.show_external_install_error(

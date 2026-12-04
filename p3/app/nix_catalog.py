@@ -189,11 +189,27 @@ _CATALOG_WARMERS = []
 # invalidate it whenever the setup script is materialized.
 _FLAKES_CACHE = {"executable": None, "value": None, "checked": 0.0}
 _FLAKES_CACHE_TTL = 300.0
+# The catalog's installed-state checks resolve the Nix client once per entry.
+# PATH probing is expensive when repeated across tens of thousands of catalog
+# rows, so remember the answer briefly; install flows invalidate it when they
+# may have added the client mid-session.
+_EXECUTABLE_CACHE = {"path": None, "checked": 0.0}
+_EXECUTABLE_CACHE_TTL = 30.0
 logger = logging.getLogger(__name__)
+
+
+def invalidate_executable_cache():
+    """Forget the discovered Nix client so a newly installed binary is seen."""
+    _EXECUTABLE_CACHE.update({"path": None, "checked": 0.0})
 
 
 def nix_executable():
     """Discover the Nix client without relying on a desktop session PATH."""
+    now = time.monotonic()
+    cached = _EXECUTABLE_CACHE
+    if cached["checked"] and now - cached["checked"] < _EXECUTABLE_CACHE_TTL:
+        return cached["path"]
+
     state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
         "~/.local/state"
     )
@@ -207,10 +223,13 @@ def nix_executable():
         "/run/current-system/sw/bin/nix",
         "/usr/bin/nix",
     ]
+    found = None
     for candidate in candidates:
         if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return os.path.abspath(candidate)
-    return None
+            found = os.path.abspath(candidate)
+            break
+    _EXECUTABLE_CACHE.update({"path": found, "checked": now})
+    return found
 
 
 def auto_enabled():
@@ -537,6 +556,9 @@ def refresh_all_async(force=False, callback=None):
     evaluation and service discovery cannot delay it. Concurrent requests are
     coalesced into one follow-up run.
     """
+    # A just-enabled subsystem or a newly installed client must not be hidden
+    # by an earlier discovery result.
+    invalidate_executable_cache()
     if not enabled():
         return False
     with _ASYNC_REFRESH_LOCK:
@@ -583,8 +605,11 @@ def load_or_refresh(force=False):
     """Fetch the nixpkgs package list only while Nix is present.
 
     The previous valid snapshot is retained when a refresh fails, so a transient
-    network/registry problem never empties the Nix category.
+    network/registry problem never empties the Nix category. A refresh is also
+    when a Nix installed since the last snapshot should become visible, so the
+    cached discovery result is discarded first.
     """
+    invalidate_executable_cache()
     if not enabled():
         return None
     with _LOCK:
@@ -1555,6 +1580,7 @@ def _materialize_script(function, name, description, registry=None):
 def materialize_setup():
     """Script that checks/offers flakes, unfree, home-manager and GPU setup."""
     _invalidate_flakes_cache()
+    invalidate_executable_cache()
     return _materialize_script(
         "nix_setup",
         "Nix package management setup",
@@ -1566,6 +1592,7 @@ def materialize_setup():
 def materialize_subsystem_enable():
     """Script that prepares the Nix subsystem without interactive questions."""
     _invalidate_flakes_cache()
+    invalidate_executable_cache()
     script = _materialize_script(
         "nix_subsystem_ensure",
         "Enable Nix subsystem",

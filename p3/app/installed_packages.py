@@ -197,6 +197,10 @@ def _collect_native(manager):
 def refresh():
     """Refresh both snapshots synchronously. Intended for a background thread."""
     manager = _manager()
+    # Brew/Nix may have just been installed through LinuxToys; let the snapshot
+    # observe the new client instead of reusing a cached discovery result.
+    homebrew_catalog.invalidate_executable_cache()
+    nix_catalog.invalidate_executable_cache()
     native = _collect_native(manager) if manager else set()
     flatpak = _collect_flatpak()
     snap = _collect_snap()
@@ -234,6 +238,7 @@ def refresh_nix():
     the GUI update removal controls as soon as an apply finishes, instead of
     waiting for the next full installed-package refresh.
     """
+    nix_catalog.invalidate_executable_cache()
     nix = nix_catalog.installed_names() if nix_catalog.enabled() else set()
     _atomic_lines("nix-installed", nix)
     with _LOCK:
@@ -610,7 +615,11 @@ def match(info):
             return {"source": "flatpak", "package": app_id, "scope": scope}
         if source == "homebrew":
             package = str(info.get("homebrew_name") or info.get("package-name") or "").strip()
-            if homebrew_catalog.enabled() and package.casefold() in _STATE["homebrew"]:
+            if (
+                package
+                and package.casefold() in _STATE["homebrew"]
+                and homebrew_catalog.enabled()
+            ):
                 return {"source": "homebrew", "package": package}
             return None
         if source == "nix":
@@ -632,7 +641,11 @@ def match(info):
                     pass
                 return None
             package = str(info.get("nix_name") or info.get("package-name") or "").strip()
-            if nix_catalog.enabled() and package.casefold() in _STATE["nix"]:
+            if (
+                package
+                and package.casefold() in _STATE["nix"]
+                and nix_catalog.enabled()
+            ):
                 return {
                     "source": "nix",
                     "package": package,
@@ -692,6 +705,15 @@ def match_any(info):
     Flatpak app is present in both scopes, the source option matching the
     observed scope wins.
     """
+    if not isinstance(info, dict):
+        return None
+    if not info.get("source_options"):
+        observed = match(info)
+        if observed is None:
+            return None
+        result = dict(observed)
+        result["info"] = info
+        return result
     first = None
     for candidate in source_entries(info):
         observed = match(candidate)
@@ -809,7 +831,15 @@ def _provider_identity_candidates(script_info):
 
 def _provider_kind(script_info):
     """Map one script/appstream identity onto its provider dependency kind."""
-    for identity in _provider_identity_candidates(script_info or {}):
+    info = script_info or {}
+    candidates = (
+        info.get("registry_name"),
+        info.get("appstream_id"),
+        info.get("name"),
+        os.path.splitext(os.path.basename(str(info.get("path", "") or "")))[0],
+    )
+    for candidate in candidates:
+        identity = str(candidate or "").strip().casefold()
         if identity in _PROVIDER_DEPENDENCIES:
             return _PROVIDER_DEPENDENCIES[identity]
     return None

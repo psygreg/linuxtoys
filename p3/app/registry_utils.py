@@ -13,6 +13,20 @@ _PARSE_CACHE = {"key": None, "data": {}}
 _TRANSACTIONS_CACHE = {"key": None, "entries": []}
 
 
+def registry_file_signature():
+    """Return a cheap identity for the registry file's current contents.
+
+    Callers that memoize behavior derived from the registry can compare this
+    signature instead of parsing or hashing the whole file.
+    """
+    registry_file = os.path.join(get_linuxtoys_cache_dir(), "registry")
+    try:
+        stat = os.stat(registry_file)
+    except OSError:
+        return None
+    return (stat.st_mtime_ns, stat.st_size)
+
+
 def parse_registry_file():
     """Parse the registry file, memoized by (mtime, size).
 

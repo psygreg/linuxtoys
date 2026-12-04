@@ -1199,7 +1199,9 @@ def _bootstrap_homebrew_for_manifest(translations=None):
     brew_script = find_script_by_id("brew", translations)
     if brew_script is None:
         return False
-    if run_script(brew_script) != 0 or not homebrew_catalog.enabled():
+    code = run_script(brew_script)
+    homebrew_catalog.invalidate_executable_cache()
+    if code != 0 or not homebrew_catalog.enabled():
         return False
 
     try:
@@ -1661,6 +1663,7 @@ def run_manifest_mode(translations=None):
             if run_script(installer) != 0:
                 print("Error: Could not install Nix required by this manifest.")
                 return 2
+            nix_catalog.invalidate_executable_cache()
             print("Nix installed.")
             print()
     nix_target = needs_nix and nix_catalog.is_nixos()

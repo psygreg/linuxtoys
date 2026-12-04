@@ -60,6 +60,12 @@ _INDEX_LOCK = threading.RLock()
 _INDEX_REFRESH_LOCK = threading.RLock()
 _DETAIL_LOCK = threading.RLock()
 _INDEX_MEMORY = {"token": None, "payload": None}
+# ``_runtime_catalog`` asks for the merge identities (and their digest) while
+# assembling its cache key, so every AppStream lookup rebuilt the full
+# identity map. Key both memos by the loaded ``packages`` object, which is
+# stable until the metadata snapshot is replaced.
+_MERGE_IDENTITIES_CACHE = {"packages": None, "value": None}
+_IDENTITY_FINGERPRINT_CACHE = {"identities": None, "value": None}
 _DETAIL_LOCKS = {}
 
 PREFETCH_WORKERS = 2
@@ -349,6 +355,17 @@ def index_category_map():
     }
 
 
+def _identity_map_from(packages):
+    identities = {}
+    for attr, record in packages.items():
+        if not isinstance(record, dict):
+            continue
+        name = str(record.get("name") or "").strip()
+        if attr and name:
+            identities[str(attr)] = name
+    return identities
+
+
 def index_identity_map():
     """Return ``attr -> display name`` for indexed GUI applications.
 
@@ -358,14 +375,7 @@ def index_identity_map():
     command-line and library attributes often collide with unrelated app names
     (``ark`` is the R kernel, not KDE Ark).
     """
-    identities = {}
-    for attr, record in _load_index().items():
-        if not isinstance(record, dict):
-            continue
-        name = str(record.get("name") or "").strip()
-        if attr and name:
-            identities[str(attr)] = name
-    return identities
+    return _identity_map_from(_load_index())
 
 
 def _identity_key(value):
@@ -380,30 +390,41 @@ def index_merge_identities():
     their display name but are excluded from by-name merging so a source
     selector can never install the wrong package.
     """
-    identities = index_identity_map()
+    packages = _load_index()
+    cached = _MERGE_IDENTITIES_CACHE
+    if cached["packages"] is packages:
+        return cached["value"]
+    identities = _identity_map_from(packages)
     counts = {}
     for name in identities.values():
         key = _identity_key(name)
         counts[key] = counts.get(key, 0) + 1
-    return {
+    value = {
         attr: (name, counts[_identity_key(name)] == 1)
         for attr, name in identities.items()
     }
+    cached.update({"packages": packages, "value": value})
+    return value
 
 
 def index_identity_fingerprint(identities=None):
     """Stable digest of the identity map, used in catalog cache keys."""
     if identities is None:
         identities = index_identity_map()
+    cached = _IDENTITY_FINGERPRINT_CACHE
+    if cached["identities"] is identities:
+        return cached["value"]
     payload = json.dumps(
         identities,
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
     )
-    return hashlib.sha256(
+    value = hashlib.sha256(
         payload.encode("utf-8", "surrogatepass")
     ).hexdigest()
+    cached.update({"identities": identities, "value": value})
+    return value
 
 
 def index_category_fingerprint(categories=None):

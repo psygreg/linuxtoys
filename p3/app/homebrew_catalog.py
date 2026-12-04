@@ -32,12 +32,25 @@ logger = logging.getLogger(__name__)
 _VALIDATED_SNAPSHOT = None
 _DEPENDENCY_GRAPH = {"loaded": False, "graph": None}
 _CHAIN_LIMIT = 20
+# Installed-state checks resolve Brew once per catalog entry; PATH probing
+# across tens of thousands of rows is expensive, so cache the discovery briefly
+# and let install flows invalidate it when Brew may have appeared mid-session.
+_EXECUTABLE_CACHE = {"path": None, "checked": 0.0}
+_EXECUTABLE_CACHE_TTL = 30.0
 
 
+def invalidate_executable_cache():
+    """Forget the discovered Brew executable so a newly installed copy is seen."""
+    _EXECUTABLE_CACHE.update({"path": None, "checked": 0.0})
 
 
 def brew_executable():
     """Discover Brew without relying on a desktop session's inherited PATH."""
+    now = time.monotonic()
+    cached = _EXECUTABLE_CACHE
+    if cached["checked"] and now - cached["checked"] < _EXECUTABLE_CACHE_TTL:
+        return cached["path"]
+
     prefix = os.environ.get("HOMEBREW_PREFIX", "")
     candidates = [
         shutil.which("brew"),
@@ -45,10 +58,13 @@ def brew_executable():
         "/home/linuxbrew/.linuxbrew/bin/brew",
         os.path.expanduser("~/.linuxbrew/bin/brew"),
     ]
+    found = None
     for candidate in candidates:
         if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return os.path.abspath(candidate)
-    return None
+            found = os.path.abspath(candidate)
+            break
+    _EXECUTABLE_CACHE.update({"path": found, "checked": now})
+    return found
 
 
 def enabled():
@@ -144,6 +160,9 @@ def needs_refresh():
 
 def load_or_refresh(force=False):
     """Fetch only with Brew present; retain the last valid snapshot on failure."""
+    # A refresh is the point where a Brew installed since the last snapshot
+    # should become visible, so do not reuse a cached discovery result.
+    invalidate_executable_cache()
     if not enabled():
         return None
     with _LOCK:

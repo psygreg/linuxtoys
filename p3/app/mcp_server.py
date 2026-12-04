@@ -3622,6 +3622,7 @@ class JobManager:
                         pass
             if code != 0:
                 return code, reason or "The Nix installation did not complete."
+            nix_catalog.invalidate_executable_cache()
             if not nix_catalog.enabled():
                 return 1, (
                     "The Nix installer finished, but Nix is still not available "

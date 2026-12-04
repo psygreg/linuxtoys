@@ -2677,6 +2677,10 @@ class ManifestRunnerMixin:
                     severity="error",
                 )
                 return
+        elif bootstrap == "nix":
+            # Nix was just installed: re-resolve the binary before deciding
+            # whether the prerequisite is still missing.
+            nix_catalog.invalidate_executable_cache()
 
         try:
             names = load_manifest(manifest_path)

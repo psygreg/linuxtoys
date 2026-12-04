@@ -1,5 +1,5 @@
 import os
-from . import installed_packages, reboot_helper
+from . import homebrew_catalog, installed_packages, nix_catalog, reboot_helper
 from .compat import should_enable_manual_revert, get_revert_capability
 from .gtk_common import Gdk, GLib, Gtk, Vte
 from .gtk_dialogs import pango_bold, run_message_dialog
@@ -124,6 +124,11 @@ class TermRunScripts(Gtk.Box, TerminalRunner, BugReporting):
 
     def _notify_finished(self):
         """Report the final queue outcome once, after the last script exits."""
+        # A terminal run may have installed Brew or Nix. Let the next readiness
+        # check observe the new client even if this run started within the
+        # discovery cache's lifetime.
+        homebrew_catalog.invalidate_executable_cache()
+        nix_catalog.invalidate_executable_cache()
         callback = getattr(self, "_on_finished", None)
         if callback is None or self._on_finished_called:
             return
