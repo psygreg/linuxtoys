@@ -15,6 +15,7 @@ from . import (
     homebrew_catalog,
     nix_catalog,
     nix_extensions,
+    nix_hardware,
     nix_metadata,
     nix_queue,
     nix_registry,
@@ -1046,39 +1047,59 @@ class AppWindow(
         return self._finish_nix_extensions_ready()
 
     def _ensure_nix_extensions_ready(self):
-        """Populate the extension/service caches once per session, off the GTK thread."""
+        """Populate the capability caches once per session, off the GTK thread."""
         if getattr(self, "_nix_extensions_checked", False):
             return
         if getattr(self, "_nix_startup_refresh_started", False) and not getattr(
             self, "_nix_startup_refresh_finished", False
         ):
             return
-        if not nix_extensions.enabled():
+        if not nix_extensions.enabled() and not nix_hardware.enabled():
             return
         self._nix_extensions_checked = True
         try:
             extension_fresh = (
-                nix_extensions.cached_capabilities()
-                and not nix_extensions.cache_older_than_snapshot()
+                not nix_extensions.enabled()
+                or (
+                    nix_extensions.cached_capabilities()
+                    and not nix_extensions.cache_older_than_snapshot()
+                )
             )
             service_fresh = (
-                nix_services.cache_valid()
-                and not nix_services.cache_older_than_snapshot()
+                not nix_services.enabled()
+                or (
+                    nix_services.cache_valid()
+                    and not nix_services.cache_older_than_snapshot()
+                )
             )
-            if extension_fresh and service_fresh:
+            hardware_fresh = (
+                not nix_hardware.enabled()
+                or (
+                    nix_hardware.cache_valid()
+                    and not nix_hardware.cache_older_than_snapshot()
+                )
+            )
+            if extension_fresh and service_fresh and hardware_fresh:
                 return
         except Exception:
             return
 
         def worker():
-            try:
-                nix_extensions.load_or_refresh()
-            except Exception as error:
-                logger.warning("Nix extension discovery failed: %s", error)
-            try:
-                nix_services.load_or_refresh()
-            except Exception as error:
-                logger.warning("Nix service discovery failed: %s", error)
+            if nix_extensions.enabled():
+                try:
+                    nix_extensions.load_or_refresh()
+                except Exception as error:
+                    logger.warning("Nix extension discovery failed: %s", error)
+            if nix_services.enabled():
+                try:
+                    nix_services.load_or_refresh()
+                except Exception as error:
+                    logger.warning("Nix service discovery failed: %s", error)
+            if nix_hardware.enabled():
+                try:
+                    nix_hardware.load_or_refresh()
+                except Exception as error:
+                    logger.warning("Nix hardware discovery failed: %s", error)
             GLib.idle_add(self._finish_nix_extensions_ready)
 
         threading.Thread(
@@ -3665,10 +3686,14 @@ class AppWindow(
         if self.category_cache.is_populated:
             scripts = self.category_cache.get_scripts_for_category(category_path)
             if scripts:
-                return list(scripts)
-        return list(
+                scripts = list(scripts)
+                hardware = nix_hardware.category_hardware_entries(category_path)
+                return [*hardware, *scripts] if hardware else scripts
+        scripts = list(
             parser.get_scripts_for_category(category_path, self.translations)
         )
+        hardware = nix_hardware.category_hardware_entries(category_path)
+        return [*hardware, *scripts] if hardware else scripts
 
     def _partition_category_items(self, category_info, items=None):
         """Split one category into Available and Installed without changing order."""
@@ -4237,12 +4262,14 @@ class AppWindow(
 
     @staticmethod
     def _nix_top_tab_kind(view):
-        """Return the selected Packages/Services top tab kind."""
+        """Return the selected Packages/Services/Hardware top tab kind."""
         tabs = getattr(view, "_linuxtoys_nix_top_tabs", None)
         if tabs is not None:
             name = str(tabs.get_visible_child_name() or "")
             if name == "services":
                 return "service"
+            if name == "hardware":
+                return "hardware"
         return "package"
 
     def _load_category_footer_tab(self, view, category_info, tab, defer_initial):
@@ -4325,7 +4352,7 @@ class AppWindow(
         self._update_category_tabs_visibility(view, category_info)
 
     def _create_nix_category_browser(self, content_name):
-        """Build the Nix Packages/Services top tabs around the normal browser.
+        """Build the Nix Packages/Services/Hardware top tabs around the browser.
 
         Each top tab owns its own Available/Installed footer stack, so the
         bottom tabs always describe the active collection.
@@ -4334,10 +4361,18 @@ class AppWindow(
         outer_tabs.set_transition_type(Gtk.StackTransitionType.NONE)
         outer_tabs.set_transition_duration(140)
         views = {}
-        labels = (
+        labels = [
             ("package", "packages", self.translations.get("nix_tab_packages", "Packages")),
             ("service", "services", self.translations.get("nix_tab_services", "Services")),
-        )
+        ]
+        if nix_hardware.enabled():
+            labels.append(
+                (
+                    "hardware",
+                    "hardware",
+                    self.translations.get("nix_tab_hardware", "Hardware"),
+                )
+            )
         for kind, name, label in labels:
             available_flowbox = self.create_flowbox()
             installed_flowbox = self.create_flowbox()
@@ -4406,7 +4441,12 @@ class AppWindow(
         if page is None:
             return
         name = str(stack.get_visible_child_name() or "")
-        kind = "service" if name == "services" else "package"
+        if name == "services":
+            kind = "service"
+        elif name == "hardware":
+            kind = "hardware"
+        else:
+            kind = "package"
         self._set_nix_active_top_view(page, kind)
         # The inactive Packages/Services tab stays unpopulated until it is
         # selected; this keeps opening the category to one collection's worth

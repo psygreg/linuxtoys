@@ -576,6 +576,15 @@ def sync_from_modules():
     except Exception:
         pass
     try:
+        from . import nix_hardware
+
+        records.extend(
+            (hardware, "system")
+            for hardware in nix_hardware.installed_hardware()
+        )
+    except Exception:
+        pass
+    try:
         return sync(records)
     except Exception:
         return 0

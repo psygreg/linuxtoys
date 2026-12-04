@@ -448,7 +448,7 @@ def _classify_type(description, type_name):
     """Resolve a NixOS option type to a supported widget kind and choices."""
     text = str(description or "").strip()
     name = str(type_name or "").strip()
-    if text == "boolean" or name == "bool":
+    if text in ("boolean", "null or boolean") or name in ("bool", "nullOr bool"):
         return "bool", []
     if text.startswith("one of "):
         choices = re.findall(r'"((?:[^"\\]|\\.)*)"', text)

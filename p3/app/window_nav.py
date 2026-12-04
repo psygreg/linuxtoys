@@ -12,6 +12,7 @@ from . import (
     appstream_parser,
     gtk_dialogs,
     nix_extensions,
+    nix_hardware,
     nix_metadata,
     nix_queue,
     nix_services,
@@ -261,6 +262,7 @@ class NavCtl:
             for name, key, fallback in (
                 ("packages", "nix_tab_packages", "Packages"),
                 ("services", "nix_tab_services", "Services"),
+                ("hardware", "nix_tab_hardware", "Hardware"),
             ):
                 child = top_tabs.get_child_by_name(name)
                 if child is not None:
@@ -527,7 +529,7 @@ class NavCtl:
             "appstream_source"
         ) != "nix":
             return
-        if not nix_extensions.enabled():
+        if not nix_extensions.enabled() and not nix_hardware.enabled():
             return
         if getattr(self, "_nix_extensions_refresh_running", False):
             return
@@ -538,6 +540,8 @@ class NavCtl:
             after = {}
             service_before = {}
             service_after = {}
+            hardware_before = {}
+            hardware_after = {}
             try:
                 before = nix_extensions.cached_capabilities()
                 nix_extensions.load_or_refresh()
@@ -550,10 +554,17 @@ class NavCtl:
                 service_after = nix_services.cached_services()
             except Exception as error:  # Never break the app page over services.
                 logger.warning("Nix service discovery failed: %s", error)
+            try:
+                hardware_before = nix_hardware.cached_hardware()
+                nix_hardware.load_or_refresh()
+                hardware_after = nix_hardware.cached_hardware()
+            except Exception as error:  # Never break the app page over hardware.
+                logger.warning("Nix hardware discovery failed: %s", error)
             GLib.idle_add(
                 self._finish_nix_extensions_request,
                 (bool(after) and after != before)
-                or service_after != service_before,
+                or service_after != service_before
+                or hardware_after != hardware_before,
             )
 
         threading.Thread(
@@ -579,6 +590,8 @@ class NavCtl:
     def _request_nix_app_metadata(self, page, info):
         """Fetch one Nix package's detail metadata in the background."""
         if not isinstance(info, dict) or info.get("appstream_source") != "nix":
+            return
+        if info.get("nix_hardware"):
             return
         if not isinstance(page.script_info, dict) or page.script_info.get(
             "appstream_source"

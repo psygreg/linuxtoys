@@ -775,5 +775,20 @@
   "badge_tooltip_appimage": "ບັນຊີຊຸມຊົນ AppImage",
   "badge_tooltip_aur": "ທີ່ເກັບຜູ້ໃຊ້ Arch",
   "eac2": "ເປີດໃຊ້ EasyAntiCheat 2",
-  "eac2_desc": "ເພີ່ມ kernel cmdline arguments ທີ່ຈໍາເປັນເພື່ອຮັບປະກັນມາດຕະຖານຄວາມສົມບູນທີ່ຕ້ອງການໂດຍ EAC2. ຄຳເຕືອນ: ມັນຈະບໍ່ເຮັດວຽກກັບຕົວຂັບໂມດູນ `dkms` ຫຼື `kmod` ພາຍນອກ."
+  "eac2_desc": "ເພີ່ມ kernel cmdline arguments ທີ່ຈໍາເປັນເພື່ອຮັບປະກັນມາດຕະຖານຄວາມສົມບູນທີ່ຕ້ອງການໂດຍ EAC2. ຄຳເຕືອນ: ມັນຈະບໍ່ເຮັດວຽກກັບຕົວຂັບໂມດູນ `dkms` ຫຼື `kmod` ພາຍນອກ.",
+  "nix_tab_hardware": "Hardware",
+  "app_page_hardware": "Hardware",
+  "nix_hardware_save_options": "Save hardware options",
+  "nix_hardware_install": "Install hardware support",
+  "nix_hardware_no_options": "This hardware module has no configurable options.",
+  "nix_hardware_apply_note": "Changes take effect after applying the queued Nix operations.",
+  "nix_hardware_not_installed": "Not installed.",
+  "nix_hardware_value_placeholder": "Value",
+  "nix_hardware_stale_option": "Saved value (no longer declared by nixpkgs)",
+  "nix_hardware_unavailable": "This hardware module is not available on this system.",
+  "nix_hardware_level_system": "System hardware (NixOS)",
+  "nix_hardware_no_changes": "No option changes to save.",
+  "nix_hardware_queued": "Hardware options queued.",
+  "app_page_source_nix_hardware_system": "Nix hardware (system)",
+  "badge_tooltip_nix_hardware": "Nix hardware"
 }

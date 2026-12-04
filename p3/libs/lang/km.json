@@ -775,5 +775,20 @@
   "badge_tooltip_appimage": "កាតាឡុកសហគមន៍ AppImage",
   "badge_tooltip_aur": "ឃ្លាំងអ្នកប្រើ Arch",
   "eac2": "បើកដំណើរការ EasyAntiCheat 2",
-  "eac2_desc": "បន្ថែមអាគុយម៉ង់ cmdline ខឺណែលចាំបាច់ ដើម្បីធានាបាននូវស្តង់ដារសុចរិតភាពដែលតម្រូវដោយ EAC2។ ការព្រមាន៖ វានឹងមិនដំណើរការជាមួយកម្មវិធីបញ្ជាម៉ូឌុល `dkms` ឬ `kmod` ខាងក្រៅទេ។"
+  "eac2_desc": "បន្ថែមអាគុយម៉ង់ cmdline ខឺណែលចាំបាច់ ដើម្បីធានាបាននូវស្តង់ដារសុចរិតភាពដែលតម្រូវដោយ EAC2។ ការព្រមាន៖ វានឹងមិនដំណើរការជាមួយកម្មវិធីបញ្ជាម៉ូឌុល `dkms` ឬ `kmod` ខាងក្រៅទេ។",
+  "nix_tab_hardware": "Hardware",
+  "app_page_hardware": "Hardware",
+  "nix_hardware_save_options": "Save hardware options",
+  "nix_hardware_install": "Install hardware support",
+  "nix_hardware_no_options": "This hardware module has no configurable options.",
+  "nix_hardware_apply_note": "Changes take effect after applying the queued Nix operations.",
+  "nix_hardware_not_installed": "Not installed.",
+  "nix_hardware_value_placeholder": "Value",
+  "nix_hardware_stale_option": "Saved value (no longer declared by nixpkgs)",
+  "nix_hardware_unavailable": "This hardware module is not available on this system.",
+  "nix_hardware_level_system": "System hardware (NixOS)",
+  "nix_hardware_no_changes": "No option changes to save.",
+  "nix_hardware_queued": "Hardware options queued.",
+  "app_page_source_nix_hardware_system": "Nix hardware (system)",
+  "badge_tooltip_nix_hardware": "Nix hardware"
 }

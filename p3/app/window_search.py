@@ -25,6 +25,8 @@ class SearchCtl:
         name = str(tabs.get_visible_child_name() or "")
         if name == "services":
             return "service"
+        if name == "hardware":
+            return "hardware"
         if name == "packages":
             return "package"
         return None

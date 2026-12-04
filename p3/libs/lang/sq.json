@@ -775,5 +775,20 @@
   "badge_tooltip_appimage": "Katalogu i komunitetit AppImage",
   "badge_tooltip_aur": "Depoja e përdoruesve të Arch",
   "eac2": "Aktivizo EasyAntiCheat 2",
-  "eac2_desc": "Shtoni argumentet e nevojshme cmdline të kernelit për të siguruar standardet e integritetit të kërkuara nga EAC2. PARALAJMËRIM: NUK do të funksionojë me drejtuesit e modulit të jashtëm \"dkms\" ose \"kmod\"."
+  "eac2_desc": "Shtoni argumentet e nevojshme cmdline të kernelit për të siguruar standardet e integritetit të kërkuara nga EAC2. PARALAJMËRIM: NUK do të funksionojë me drejtuesit e modulit të jashtëm \"dkms\" ose \"kmod\".",
+  "nix_tab_hardware": "Hardware",
+  "app_page_hardware": "Hardware",
+  "nix_hardware_save_options": "Save hardware options",
+  "nix_hardware_install": "Install hardware support",
+  "nix_hardware_no_options": "This hardware module has no configurable options.",
+  "nix_hardware_apply_note": "Changes take effect after applying the queued Nix operations.",
+  "nix_hardware_not_installed": "Not installed.",
+  "nix_hardware_value_placeholder": "Value",
+  "nix_hardware_stale_option": "Saved value (no longer declared by nixpkgs)",
+  "nix_hardware_unavailable": "This hardware module is not available on this system.",
+  "nix_hardware_level_system": "System hardware (NixOS)",
+  "nix_hardware_no_changes": "No option changes to save.",
+  "nix_hardware_queued": "Hardware options queued.",
+  "app_page_source_nix_hardware_system": "Nix hardware (system)",
+  "badge_tooltip_nix_hardware": "Nix hardware"
 }

@@ -46,7 +46,7 @@ from textual.widgets import (
     Tabs,
 )
 
-from app import appstream_parser, homebrew_catalog, nix_catalog
+from app import appstream_parser, homebrew_catalog, nix_catalog, nix_hardware
 from app.lang_utils import detect_system_language
 from app.registry_utils import parse_registry_file
 from app.updater import version_gate
@@ -241,6 +241,11 @@ class HomeScreen(
                 yield Tabs(
                     Tab(translations.get("nix_tab_packages", "Packages"), id="packages"),
                     Tab(translations.get("nix_tab_services", "Services"), id="services"),
+                    *(
+                        [Tab(translations.get("nix_tab_hardware", "Hardware"), id="hardware")]
+                        if nix_hardware.enabled()
+                        else []
+                    ),
                     id="nix-top-tabs",
                 )
                 with VerticalScroll(id="left-panel-home"):
@@ -300,7 +305,13 @@ class HomeScreen(
         active = self._nix_view_active()
         tabs.display = active
         if active:
-            wanted = "services" if self._nix_top_kind == "service" else "packages"
+            wanted = (
+                "services"
+                if self._nix_top_kind == "service"
+                else "hardware"
+                if self._nix_top_kind == "hardware"
+                else "packages"
+            )
             if tabs.active != wanted:
                 tabs.active = wanted
         return active
@@ -314,7 +325,13 @@ class HomeScreen(
     def _on_nix_top_tab_activated(self, event: Tabs.TabActivated) -> None:
         if event.tabs.id != "nix-top-tabs" or not self._nix_view_active():
             return
-        self._nix_top_kind = "service" if event.tab.id == "services" else "package"
+        self._nix_top_kind = (
+            "service"
+            if event.tab.id == "services"
+            else "hardware"
+            if event.tab.id == "hardware"
+            else "package"
+        )
         query = self.query_one("#search-input", Input).value.strip()
         if query:
             self._schedule_nix_search(query)
@@ -701,6 +718,13 @@ class HomeScreen(
     ) -> None:
         """Save the Services tab options and run the declarative apply."""
         self.save_nix_service_options(message.info, message.values)
+
+    @on(AppPageWidget.HardwareOptionsSaveRequested)
+    def _on_app_page_hardware_options_save_requested(
+        self, message: AppPageWidget.HardwareOptionsSaveRequested
+    ) -> None:
+        """Save the Hardware tab options and run the declarative apply."""
+        self.save_nix_hardware_options(message.info, message.values)
 
     def _execute_search_worker(self, query: str) -> None:
         # If cache is still warming on first keystroke, this ensures it finishes

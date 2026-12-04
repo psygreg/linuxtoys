@@ -682,6 +682,12 @@ def load_or_refresh(force=False):
         except Exception as error:
             logger.warning("Nix service discovery failed: %s", error)
         try:
+            from . import nix_hardware
+
+            nix_hardware.load_or_refresh()
+        except Exception as error:
+            logger.warning("Nix hardware discovery failed: %s", error)
+        try:
             filter_unavailable_services()
         except Exception as error:
             logger.warning(
@@ -1441,11 +1447,12 @@ def _module_packages(path):
 
 
 def installed_names(scope=None):
-    """Observe the packages and services LinuxToys itself manages in its Nix modules.
+    """Observe the packages, services and hardware LinuxToys manages in Nix modules.
 
     A host package wrapped with extensions lives in the generated extension
     module instead of the plain package list; a NixOS service lives in the
-    generated service module. Both still count as installed.
+    generated service module and a hardware selection in the hardware module.
+    All still count as installed.
     """
     paths = (
         [module_path(scope)]
@@ -1474,6 +1481,13 @@ def installed_names(scope=None):
         )
         for item in service_scopes:
             names.update(nix_services.installed_services(item))
+    except Exception:
+        pass
+    try:
+        from . import nix_hardware
+
+        if scope in (None, "", "system"):
+            names.update(nix_hardware.installed_hardware())
     except Exception:
         pass
     return names
@@ -2174,13 +2188,14 @@ def export_manifest_bundle(manifest_path, home_packages, system_packages, names=
     target_system = linux_arch()
     if not target_system:
         raise ValueError("Nix export requires a supported x86_64 or aarch64 host")
-    from . import nix_extensions, nix_flakes, nix_services
+    from . import nix_extensions, nix_flakes, nix_hardware, nix_services
 
     directory = manifest_bundle_dir(manifest_path)
     directory.mkdir(parents=True, exist_ok=True)
 
     extension_state = {}
     service_state = {}
+    hardware_state = {}
     flake_records = {}
     submodule_text = {}
     for scope in ("home-manager", "system"):
@@ -2216,6 +2231,14 @@ def export_manifest_bundle(manifest_path, home_packages, system_packages, names=
             flake_records[scope] = []
         submodule_text[nix_flakes.import_name(scope)] = flake_text
 
+    try:
+        hardware_state["system"] = nix_hardware.read_state(nix_hardware.module_path())
+        hardware_text = nix_hardware.render_module(hardware_state["system"])
+    except Exception:
+        hardware_state["system"] = {}
+        hardware_text = nix_hardware.empty_module()
+    submodule_text[nix_hardware.import_name()] = hardware_text
+
     home_imports = [
         f"./{nix_extensions.import_name('home-manager')}",
         f"./{nix_flakes.import_name('home-manager')}",
@@ -2225,6 +2248,7 @@ def export_manifest_bundle(manifest_path, home_packages, system_packages, names=
         f"./{nix_extensions.import_name('system')}",
         f"./{nix_flakes.import_name('system')}",
         f"./{nix_services.import_name('system')}",
+        f"./{nix_hardware.import_name()}",
     ]
     for name, text in submodule_text.items():
         atomic_write_text(
@@ -2263,6 +2287,7 @@ def export_manifest_bundle(manifest_path, home_packages, system_packages, names=
         },
         "extensions": extension_state,
         "services": service_state,
+        "hardware": hardware_state,
         "flakes": flake_records,
     }
     atomic_write_text(
@@ -2335,6 +2360,7 @@ def read_manifest_bundle(manifest_path):
     source_system = ""
     extensions = {}
     services = {}
+    hardware = {}
     flakes = {}
     metadata_path = directory / "meta.json"
     try:
@@ -2364,6 +2390,8 @@ def read_manifest_bundle(manifest_path):
                 extensions = metadata["extensions"]
             if isinstance(metadata.get("services"), dict):
                 services = metadata["services"]
+            if isinstance(metadata.get("hardware"), dict):
+                hardware = metadata["hardware"]
             if isinstance(metadata.get("flakes"), dict):
                 flakes = metadata["flakes"]
     else:
@@ -2379,6 +2407,7 @@ def read_manifest_bundle(manifest_path):
         "source_system": source_system,
         "extensions": extensions,
         "services": services,
+        "hardware": hardware,
         "flakes": flakes,
     }
 

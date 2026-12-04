@@ -820,6 +820,8 @@ def source_option_label(entry: dict, flatpak_scopes=None) -> str:
         return "Homebrew"
     if source == "nix":
         scope = str(entry.get("nix_scope", "") or "").strip()
+        if entry.get("nix_hardware"):
+            return "Nix hardware (system)"
         try:
             from . import nix_services
 
@@ -1323,9 +1325,14 @@ def nix_entry_with_source_options(info):
     """
     if not isinstance(info, dict) or not _is_nix_source_entry(info):
         return info
-    # Service rows are configuration entries, not package sources, and rows
-    # built for an installed Nix package already carry the merged selector.
-    if info.get("nix_service") or info.get("nix_service_scope"):
+    # Service and hardware rows are configuration entries, not package
+    # sources, and rows built for an installed Nix package already carry the
+    # merged selector.
+    if (
+        info.get("nix_service")
+        or info.get("nix_service_scope")
+        or info.get("nix_hardware")
+    ):
         return info
     if any(
         isinstance(option, dict) and not _is_nix_source_entry(option)
@@ -1849,10 +1856,34 @@ def get_available_nix_service_entries():
     ]
 
 
+def get_nix_hardware_entries():
+    """Materialize every NixOS hardware module available on this host."""
+    from . import nix_hardware
+
+    return [
+        nix_metadata.enrich_index(entry)
+        for entry in nix_hardware.hardware_catalog_entries()
+    ]
+
+
+def get_available_nix_hardware_entries():
+    """Materialize NixOS hardware excluding the ones in the Installed tab."""
+    from . import nix_hardware
+
+    installed = nix_hardware.installed_hardware()
+    return [
+        entry
+        for entry in get_nix_hardware_entries()
+        if str(entry.get("nix_name") or "") not in installed
+    ]
+
+
 def get_nix_entries(kind="package"):
-    """Browse Nix packages or services in the current setup."""
+    """Browse Nix packages, services or hardware in the current setup."""
     if kind == "service":
         return get_nix_service_entries()
+    if kind == "hardware":
+        return get_nix_hardware_entries()
     catalog = _nix_catalog_index()
     if catalog is None:
         return []
@@ -1860,9 +1891,11 @@ def get_nix_entries(kind="package"):
 
 
 def get_available_nix_entries(kind="package"):
-    """Browse Nix packages or services excluding the Installed tab rows."""
+    """Browse Nix packages/services/hardware excluding installed rows."""
     if kind == "service":
         return get_available_nix_service_entries()
+    if kind == "hardware":
+        return get_available_nix_hardware_entries()
     catalog = _nix_catalog_index()
     if catalog is None:
         return []
@@ -1915,15 +1948,64 @@ def _search_nix_services(query, excluded):
     return results
 
 
+def _nix_hardware_search_score(entry, query):
+    attr = str(entry.get("nix_name") or "").casefold()
+    name = str(entry.get("name") or "").casefold()
+    description = str(entry.get("description") or "").casefold()
+    score = 0
+    if attr == query:
+        score += 100
+    elif attr.startswith(query):
+        score += 80
+    elif query in attr:
+        score += 60
+    if name == query:
+        score += 95
+    elif name.startswith(query):
+        score += 75
+    elif query in name:
+        score += 55
+    if query in description:
+        score += 30
+    if score > 0 and len(attr) < 20:
+        score += 5
+    return score
+
+
+def _search_nix_hardware(query):
+    """Return hardware entries matching a query (empty lists all)."""
+    term = str(query or "").strip().casefold()
+    results = []
+    for entry in get_nix_hardware_entries():
+        score = 100 if not term else _nix_hardware_search_score(entry, term)
+        if score > 0:
+            results.append((entry, score))
+    results.sort(
+        key=lambda item: (
+            -item[1],
+            str(item[0].get("name") or item[0].get("nix_name") or "").casefold(),
+        )
+    )
+    return results
+
+
 def search_nix_entries(query, kind=None):
-    """Search the Nix catalog, optionally restricted to packages or services.
+    """Search the Nix catalog, optionally restricted to one collection.
 
     Plugin packages are hidden from the catalog; a query matching an extension
     name resolves to its host application instead. Packages whose only service
     level is unavailable on this host are hidden too. A query starting with
-    ``service.`` searches only service-backed entries regardless of ``kind``.
+    ``service.`` searches only service-backed entries and ``hardware.`` only
+    NixOS hardware entries, regardless of ``kind``.
     """
     target = str(query or "").strip().casefold()
+    if target.startswith("hardware.") or kind == "hardware":
+        hardware_query = (
+            target[len("hardware.") :]
+            if target.startswith("hardware.")
+            else target
+        )
+        return _search_nix_hardware(hardware_query)
     service_query = (
         target[len("service.") :] if target.startswith("service.") else target
     )
@@ -1981,10 +2063,14 @@ def find_nix_entry(attr):
         entry = catalog.find_by_attr(value)
         if entry is not None:
             return nix_metadata.enrich(entry)
-    from . import nix_services
+    from . import nix_hardware, nix_services
 
     if nix_services.service_for_name(value) is not None:
         for entry in get_nix_service_entries():
+            if str(entry.get("nix_name") or "") == value:
+                return nix_metadata.enrich(entry)
+    if nix_hardware.hardware_for_name(value) is not None:
+        for entry in get_nix_hardware_entries():
             if str(entry.get("nix_name") or "") == value:
                 return nix_metadata.enrich(entry)
     return None

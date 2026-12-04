@@ -768,6 +768,8 @@ class ItemWidgetFactory:
             if item_info.get("is_nix_flake"):
                 return installed_packages.nix_flake_installed(item_info)
             return installed_packages.installed_source(item_info) is not None
+        if item_info.get("nix_hardware"):
+            return installed_packages.installed_source(item_info) is not None
         if item_info.get("appstream_source") == "homebrew":
             return installed_packages.installed_source(item_info) is not None
         # Use the search cache's pre-computed removable state whenever possible

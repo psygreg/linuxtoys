@@ -1,11 +1,12 @@
-"""Embedded app-page view for configurable NixOS services.
+"""Embedded app-page view for configurable NixOS services and hardware.
 
 A catalog attribute that maps to a NixOS service module is installed through
-``services.<name>`` instead of ``pkgs.<name>``. The view edits the service's
-safe option subset (booleans, enums, strings, numbers and string lists) and
-queues the selection in the persistent Nix queue. Option values that were not
-touched resolve to the current nixpkgs defaults, so the widgets always show the
-service's actual effective state.
+``services.<name>`` instead of ``pkgs.<name>``; NixOS hardware modules are
+configured through ``hardware.<name>``. The view edits the safe option subset
+(booleans, enums, strings, numbers and string lists) and queues the selection
+in the persistent Nix queue. Option values that were not touched resolve to the
+current nixpkgs defaults, so the widgets always show the service's or module's
+actual effective state.
 """
 
 from __future__ import annotations
@@ -13,14 +14,14 @@ from __future__ import annotations
 import json
 import logging
 
-from . import nix_queue, nix_services
+from . import nix_hardware, nix_queue, nix_services
 from .gtk_common import GLib, Gtk, resolve_symbolic_icon
 
 logger = logging.getLogger(__name__)
 
 
 class NixServicesView(Gtk.ScrolledWindow):
-    """Service options page that consumes the Stack's width without setting it."""
+    """Service or hardware options page that consumes the Stack's width."""
 
     def do_get_preferred_width(self):
         return (0, 0)
@@ -28,10 +29,11 @@ class NixServicesView(Gtk.ScrolledWindow):
     def do_get_preferred_width_for_height(self, height):
         return (0, 0)
 
-    def __init__(self, parent, source_info):
+    def __init__(self, parent, source_info, kind="service"):
         super().__init__()
         self.parent_window = parent
         self.source_info = dict(source_info)
+        self.kind = "hardware" if kind == "hardware" else "service"
         self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.content.set_margin_start(32)
@@ -87,6 +89,15 @@ class NixServicesView(Gtk.ScrolledWindow):
     def _t(self, key, fallback):
         return self.parent_window.translations.get(key, fallback)
 
+    def _label(self, suffix, fallback):
+        prefix = "nix_hardware" if self.kind == "hardware" else "nix_service"
+        return self._t(f"{prefix}_{suffix}", fallback)
+
+    def _state(self):
+        if self.kind == "hardware":
+            return nix_hardware.hardware_state(self.source_info)
+        return nix_services.service_state(self.source_info)
+
     def _set_save_button_content(self, label):
         child = self._save_button.get_child()
         if child is not None:
@@ -116,9 +127,9 @@ class NixServicesView(Gtk.ScrolledWindow):
 
     def refresh(self):
         try:
-            state = nix_services.service_state(self.source_info)
+            state = self._state()
         except Exception as error:
-            logger.warning("Could not read Nix service state: %s", error)
+            logger.warning("Could not read Nix %s state: %s", self.kind, error)
             state = None
         if state is None:
             self.hide()
@@ -146,11 +157,16 @@ class NixServicesView(Gtk.ScrolledWindow):
             default=str,
         )
         description = str(service.get("description") or "").strip()
-        level = (
-            self._t("nix_service_level_user", "User service (Home Manager)")
-            if state.get("scope") == "home-manager"
-            else self._t("nix_service_level_system", "System service (NixOS)")
-        )
+        if self.kind == "hardware":
+            level = self._t(
+                "nix_hardware_level_system", "System hardware (NixOS)"
+            )
+        else:
+            level = (
+                self._t("nix_service_level_user", "User service (Home Manager)")
+                if state.get("scope") == "home-manager"
+                else self._t("nix_service_level_system", "System service (NixOS)")
+            )
         self._header.set_markup(
             f"<b>{GLib.markup_escape_text(service['name'])}</b>\n"
             f"<small>{GLib.markup_escape_text(level)}</small>"
@@ -168,15 +184,17 @@ class NixServicesView(Gtk.ScrolledWindow):
         self._empty.set_text(
             ""
             if has_options
-            else self._t(
-                "nix_service_no_options",
-                "This service has no configurable options.",
+            else self._label(
+                "no_options",
+                "This hardware module has no configurable options."
+                if self.kind == "hardware"
+                else "This service has no configurable options.",
             )
         )
         self._empty.set_visible(not has_options)
         self._note.set_text(
-            self._t(
-                "nix_service_apply_note",
+            self._label(
+                "apply_note",
                 "Changes take effect after applying the queued Nix operations.",
             )
             if has_options
@@ -186,10 +204,18 @@ class NixServicesView(Gtk.ScrolledWindow):
         show_action = state["status"] == "available" or has_options
         if show_action:
             label = (
-                self._t("nix_service_install", "Install service")
+                self._label(
+                    "install",
+                    "Install hardware support"
+                    if self.kind == "hardware"
+                    else "Install service",
+                )
                 if state["status"] == "available" and not has_options
-                else self._t(
-                    "nix_service_save_options", "Save service options"
+                else self._label(
+                    "save_options",
+                    "Save hardware options"
+                    if self.kind == "hardware"
+                    else "Save service options",
                 )
             )
             if label != self._save_label:
@@ -211,10 +237,7 @@ class NixServicesView(Gtk.ScrolledWindow):
             return self._t("nix_extension_remove_queued", "Waiting to remove")
         if status == "queued":
             return self._t("queued", "Waiting to install")
-        return self._t(
-            "nix_service_not_installed",
-            "Not installed.",
-        )
+        return self._label("not_installed", "Not installed.")
 
     def _rebuild(self, options):
         for child in list(self._options_box.get_children()):
@@ -277,7 +300,7 @@ class NixServicesView(Gtk.ScrolledWindow):
             widget.set_width_chars(28)
             widget.set_text(self._format_value(kind, value))
             widget.set_placeholder_text(
-                self._t("nix_service_value_placeholder", "Value")
+                self._label("value_placeholder", "Value")
             )
             widget.set_valign(Gtk.Align.CENTER)
         self._widgets[option["path"]] = (kind, widget)
@@ -301,8 +324,8 @@ class NixServicesView(Gtk.ScrolledWindow):
             stale = Gtk.Label()
             stale.get_style_context().add_class("dim-label")
             stale.set_text(
-                self._t(
-                    "nix_service_stale_option",
+                self._label(
+                    "stale_option",
                     "Saved value (no longer declared by nixpkgs)",
                 )
             )
@@ -387,13 +410,20 @@ class NixServicesView(Gtk.ScrolledWindow):
     def _save(self, _button):
         try:
             values = self._collect_values()
-            record_id = nix_queue.set_service_options(
-                self.source_info, values
-            )
+            if self.kind == "hardware":
+                record_id = nix_queue.set_hardware_options(
+                    self.source_info, values
+                )
+            else:
+                record_id = nix_queue.set_service_options(
+                    self.source_info, values
+                )
         except (OSError, ValueError) as error:
             from .gtk_dialogs import run_message_dialog
 
-            logger.warning("Could not queue Nix service options: %s", error)
+            logger.warning(
+                "Could not queue Nix %s options: %s", self.kind, error
+            )
             run_message_dialog(
                 self.parent_window,
                 title="Nix",

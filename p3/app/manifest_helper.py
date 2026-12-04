@@ -641,6 +641,12 @@ def registered_nix_state(registry_data=None):
     except Exception:
         service_names = {"home-manager": set(), "system": set()}
     try:
+        from . import nix_hardware
+
+        hardware_names = {"system": nix_hardware.installed_hardware()}
+    except Exception:
+        hardware_names = {"system": set()}
+    try:
         from . import nix_flakes
 
         flake_records = {
@@ -660,6 +666,8 @@ def registered_nix_state(registry_data=None):
             # represented by the generated extension module. Neither is a
             # plain package attribute in the exported package list.
             if attr in service_names.get(scope, set()):
+                continue
+            if attr in hardware_names.get(scope, set()):
                 continue
             if attr in extension_names.get(scope, set()):
                 continue
@@ -684,6 +692,7 @@ def registered_nix_state(registry_data=None):
             module_system
             - extension_names.get("system", set())
             - service_names.get("system", set())
+            - hardware_names.get("system", set())
         )
 
     for attr in sorted(home | system):
@@ -691,6 +700,7 @@ def registered_nix_state(registry_data=None):
     count = len(home | system)
     count += sum(len(items) for items in extension_names.values())
     count += sum(len(items) for items in service_names.values())
+    count += sum(len(items) for items in hardware_names.values())
     count += sum(len(items) for items in flake_records.values())
     return {
         "home": sorted(home),
@@ -705,6 +715,10 @@ def registered_nix_state(registry_data=None):
         "services": {
             scope: sorted(items)
             for scope, items in service_names.items()
+        },
+        "hardware": {
+            scope: sorted(items)
+            for scope, items in hardware_names.items()
         },
         "flakes": {
             scope: len(items)

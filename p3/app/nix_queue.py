@@ -1,11 +1,11 @@
-"""Persistent queue for Nix package, service, extension and flake operations.
+"""Persistent queue for Nix package, service, hardware, extension and flake operations.
 
 Nix operations are declarative: selecting a package for installation or removal
 records an operation here and nothing is built until the user presses "Apply Nix
-package operations" on the queue view. Service operations (NixOS services with
-configurable options), extension operations (plugins of a host package) and
-imported-flake removals use the same queue. The queue survives restarts so a
-pending rebuild is never lost.
+package operations" on the queue view. Service and hardware operations
+(configuration modules with editable options), extension operations (plugins of
+a host package) and imported-flake removals use the same queue. The queue
+survives restarts so a pending rebuild is never lost.
 
 Pending operations are durable user data: the queue lives under the state
 directory, not the disposable cache directory. A queue left at the historical
@@ -178,7 +178,7 @@ def _clean_operations(operations):
         if not isinstance(record, dict):
             continue
         kind = str(record.get("kind") or "package").strip() or "package"
-        if kind not in ("package", "extension", "service", "flake"):
+        if kind not in ("package", "extension", "service", "hardware", "flake"):
             continue
         scope = str(record.get("scope") or "").strip()
         action = str(record.get("action") or "").strip()
@@ -237,6 +237,45 @@ def _clean_operations(operations):
                 "attr": service,
                 "name": str(record.get("name") or service),
                 "scope": scope,
+                "action": action,
+                "options": options,
+                "version": str(record.get("version") or ""),
+                "icon": str(record.get("icon") or "nix.svg"),
+                "created": _created(record),
+            }
+        elif kind == "hardware":
+            hardware = str(
+                record.get("hardware") or record.get("attr") or ""
+            ).strip()
+            if not _ATTR_RE.fullmatch(hardware):
+                continue
+            if scope != "system":
+                continue
+            raw_options = record.get("options")
+            options = {}
+            if isinstance(raw_options, dict):
+                for path, value in raw_options.items():
+                    path = str(path or "").strip()
+                    if not path or len(path) > 256:
+                        continue
+                    if not all(part for part in path.split(".")):
+                        continue
+                    if isinstance(value, (bool, int, float, str)):
+                        options[path] = value
+                    elif isinstance(value, list) and all(
+                        isinstance(item, str) for item in value
+                    ):
+                        options[path] = value
+            entry = {
+                "id": str(
+                    record.get("id")
+                    or f"nix-hardware:{hardware}:system"
+                ),
+                "kind": "hardware",
+                "hardware": hardware,
+                "attr": hardware,
+                "name": str(record.get("name") or hardware),
+                "scope": "system",
                 "action": action,
                 "options": options,
                 "version": str(record.get("version") or ""),
@@ -453,6 +492,19 @@ def pending_service_for(service, scope=None, action=None):
     ]
 
 
+def pending_hardware_for(hardware, action=None):
+    """Pending hardware operations for one NixOS hardware attribute."""
+    hardware = str(hardware or "").strip()
+    action = str(action or "").strip()
+    return [
+        record
+        for record in snapshot()
+        if record.get("kind") == "hardware"
+        and str(record.get("hardware") or record.get("attr") or "") == hardware
+        and (not action or record.get("action") == action)
+    ]
+
+
 def pending_extension_for(host, scope=None, action=None):
     """Pending extension operations for one host."""
     host = str(host or "").strip()
@@ -516,11 +568,14 @@ def removal_pending(info):
     ) or any(
         record.get("action") == "remove"
         for record in pending_service_for(attr)
+    ) or any(
+        record.get("action") == "remove"
+        for record in pending_hardware_for(attr)
     )
 
 
 def removal_scopes(info):
-    """Return every scope where a package/service is installed or pending.
+    """Return every scope where a package/service/hardware is installed or pending.
 
     Nix has no single canonical level: the same attribute can be selected in
     both the Home Manager and NixOS system modules. Removal actions use this so
@@ -563,8 +618,20 @@ def removal_scopes(info):
             remember(scope)
     except Exception:
         pass
+    try:
+        from . import nix_hardware
+
+        if (
+            info.get("nix_hardware") or info.get("is_nix_hardware")
+        ) and attr in nix_hardware.installed_hardware():
+            remember("system")
+    except Exception:
+        pass
     for record in snapshot():
-        if str(record.get("attr") or record.get("service") or "") == attr:
+        if (
+            str(record.get("attr") or record.get("service") or record.get("hardware") or "")
+            == attr
+        ):
             remember(record.get("scope"))
     if not scopes:
         remember(info.get("nix_scope"))
@@ -572,7 +639,7 @@ def removal_scopes(info):
 
 
 def add_removal(info, scope=None):
-    """Queue removal of one package/service at every affected scope."""
+    """Queue removal of one package, service or hardware selection at every affected scope."""
     attr = str(info.get("nix_name") or info.get("package-name") or "").strip()
     if not _ATTR_RE.fullmatch(attr):
         raise ValueError("Invalid Nix package name")
@@ -769,8 +836,44 @@ def _service_scopes(info):
     return scopes
 
 
+def _hardware_capability(info, scope=None):
+    """Resolve a hardware capability, refreshing discovery once if needed."""
+    try:
+        from . import nix_hardware
+    except Exception:
+        return None
+    if not nix_hardware.enabled():
+        return None
+    requested = str(scope or "").strip()
+    if requested and requested != "system":
+        return None
+    name = str(
+        (info or {}).get("nix_name")
+        or (info or {}).get("hardware")
+        or (info or {}).get("package-name")
+        or ""
+    ).strip()
+    hardware = nix_hardware.hardware_for_name(name)
+    if hardware is not None:
+        return hardware
+    if not nix_hardware.cache_valid():
+        try:
+            nix_hardware.load_or_refresh()
+        except Exception:
+            return None
+        hardware = nix_hardware.hardware_for_name(name)
+    return hardware
+
+
+def _hardware_active(info):
+    """Whether this entry is explicitly hardware-backed."""
+    if not isinstance(info, dict):
+        return False
+    return bool(info.get("nix_hardware") or info.get("is_nix_hardware"))
+
+
 def add(info, action="install", scope=None, allow_uncatalogued=False):
-    """Queue one package/service operation, replacing any opposite action.
+    """Queue one package, service or hardware operation, replacing opposites.
 
     ``allow_uncatalogued`` skips the snapshot membership refusal for explicit
     script targets (``nix:<attr>``) whose package may be newer than the cached
@@ -783,6 +886,10 @@ def add(info, action="install", scope=None, allow_uncatalogued=False):
     if action not in ("install", "remove"):
         raise ValueError("Invalid Nix operation")
     requested = str(scope or info.get("nix_scope") or "").strip()
+    if action == "remove" and _hardware_active(info):
+        return add_hardware(info, action="remove")
+    if action == "install" and info.get("nix_hardware"):
+        return add_hardware(info, action="install")
     if action == "remove":
         service_scopes = _service_scopes(info)
         if requested:
@@ -1056,6 +1163,143 @@ def set_service_options(info, values, scope=None):
     return add_service(
         info, action="install", scope=service_scope, options=values
     )
+
+
+def add_hardware(info, action="install", options=None):
+    """Queue one NixOS hardware install/removal with its option overrides.
+
+    Hardware is system-level by construction: it only exists on NixOS and its
+    selections render into the generated system hardware module.
+    """
+    name = str(
+        info.get("nix_name")
+        or info.get("hardware")
+        or info.get("package-name")
+        or ""
+    ).strip()
+    if not _ATTR_RE.fullmatch(name):
+        raise ValueError("Invalid Nix hardware name")
+    action = str(action or "install").strip()
+    if action not in ("install", "remove"):
+        raise ValueError("Invalid Nix hardware operation")
+
+    try:
+        from . import nix_hardware
+
+        if not nix_hardware.enabled():
+            raise ValueError(
+                "Nix hardware support requires NixOS with a resolved system "
+                "configuration"
+            )
+        hardware = nix_hardware.hardware_for_name(name)
+        if hardware is None and action == "install":
+            hardware = _hardware_capability(info)
+        if hardware is None and action == "install" and not nix_hardware.is_installed(info):
+            raise ValueError(
+                "This hardware module is not available in the current NixOS revision"
+            )
+        overrides = (
+            nix_hardware.overrides_from_values(hardware or {}, options or {})
+            if hardware is not None
+            else {}
+        )
+    except ValueError:
+        raise
+    except Exception:
+        hardware = None
+        overrides = {}
+
+    display = str(info.get("name") or name).strip() or name
+    record_id = f"nix-hardware:{name}:system"
+    with _LOCK:
+        payload = _read()
+        operations = [
+            record
+            for record in payload["operations"]
+            if not (
+                record.get("kind") == "hardware"
+                and str(record.get("hardware") or record.get("attr") or "")
+                == name
+                and record.get("scope") == "system"
+            )
+        ]
+        if action == "install" and options is None:
+            # A plain install action must not clear options the user already
+            # saved on a pending hardware record or on an installed selection.
+            previous = [
+                record
+                for record in payload["operations"]
+                if record.get("kind") == "hardware"
+                and str(record.get("hardware") or record.get("attr") or "")
+                == name
+                and record.get("scope") == "system"
+                and record.get("action") == "install"
+            ]
+            if previous:
+                overrides = dict(previous[-1].get("options") or {})
+            else:
+                try:
+                    from . import nix_hardware
+
+                    installed_state = nix_hardware.read_state(
+                        nix_hardware.module_path()
+                    )
+                    overrides = dict(
+                        installed_state.get(name, {}).get("options") or {}
+                    )
+                except Exception:
+                    pass
+        operations.append(
+            {
+                "id": record_id,
+                "kind": "hardware",
+                "hardware": name,
+                "attr": name,
+                "name": display,
+                "scope": "system",
+                "action": action,
+                "options": dict(sorted(overrides.items())) if action == "install" else {},
+                "version": str(
+                    info.get("nix_version") or info.get("appstream_version") or ""
+                ),
+                "icon": str(info.get("icon") or "nix.svg"),
+                "created": int(time.time()),
+            }
+        )
+        _write({"schema": SCHEMA, "operations": operations})
+    _notify()
+    return record_id
+
+
+def set_hardware_options(info, values):
+    """Queue a hardware option update, skipping a no-op when already installed."""
+    name = str(
+        info.get("nix_name")
+        or info.get("hardware")
+        or info.get("package-name")
+        or ""
+    ).strip()
+    if not _ATTR_RE.fullmatch(name):
+        raise ValueError("Invalid Nix hardware name")
+    try:
+        from . import nix_hardware
+    except Exception as error:
+        raise ValueError(f"Nix hardware metadata is unavailable: {error}") from error
+    hardware = _hardware_capability(info)
+    if hardware is None:
+        raise ValueError(
+            "This hardware module is not available in the current NixOS revision"
+        )
+    overrides = nix_hardware.overrides_from_values(hardware, values or {})
+    if (
+        not pending_hardware_for(name)
+        and name in nix_hardware.installed_hardware()
+    ):
+        installed = nix_hardware.read_state(nix_hardware.module_path())
+        current = installed.get(name, {}).get("options", {})
+        if dict(sorted(current.items())) == dict(sorted(overrides.items())):
+            return None
+    return add_hardware(info, action="install", options=values)
 
 
 def add_extension(info, action="install", scope=None):

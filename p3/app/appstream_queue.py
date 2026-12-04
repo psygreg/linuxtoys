@@ -134,6 +134,12 @@ class AppStreamQueueView(Gtk.ScrolledWindow):
             service = str(record.get("service") or record.get("attr") or "").strip()
             if service:
                 secondary = f"{action_label} · {scope_label} · {service}"
+        elif record.get("kind") == "hardware":
+            hardware = str(
+                record.get("hardware") or record.get("attr") or ""
+            ).strip()
+            if hardware:
+                secondary = f"{action_label} · {scope_label} · {hardware}"
         elif record.get("kind") == "flake":
             scopes = [
                 str(value or "").strip()

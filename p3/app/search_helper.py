@@ -891,7 +891,10 @@ class SearchEngine:
         # 50 even though the result cards are populated lazily.
         limit = (
             max(max_results, 5000)
-            if kind == "service" or normalized.startswith("service.")
+            if kind == "service"
+            or normalized.startswith("service.")
+            or kind == "hardware"
+            or normalized.startswith("hardware.")
             else max_results
         )
         # This is the local filter inside the Nix Packages browser: keep its

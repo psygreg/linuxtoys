@@ -47,6 +47,7 @@ _BADGE_TOOLTIPS = {
     "brew": (None, "Homebrew"),
     "nix": ("badge_tooltip_nix", "Nixpkgs"),
     "nix-service": ("badge_tooltip_nix_service", "Nix service"),
+    "nix-hardware": ("badge_tooltip_nix_hardware", "Nix hardware"),
     "snapbadge": (None, "Snap Store"),
 }
 

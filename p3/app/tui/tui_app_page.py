@@ -26,7 +26,7 @@ from textual.widgets import (
     TabPane,
 )
 
-from app import appstream_cache, installed_packages, nix_extensions, nix_queue, nix_services
+from app import appstream_cache, installed_packages, nix_extensions, nix_hardware, nix_queue, nix_services
 from app.appstream_parser import (
     flatpak_remote_label,
     odrs_rating_app_id,
@@ -361,6 +361,21 @@ class AppPageWidget(Vertical):
             self.info = info
             self.values = values
 
+    class HardwareOptionsSaveRequested(Message):
+        """Posted when the Hardware tab save button is pressed.
+
+        Attributes:
+            info: Selected Nix hardware entry.
+            values: Collected option values keyed by option path.
+        """
+
+        def __init__(
+            self, info: Mapping[str, Any], values: Mapping[str, Any]
+        ) -> None:
+            super().__init__()
+            self.info = info
+            self.values = values
+
     def __init__(
         self,
         script_info: Mapping[str, Any],
@@ -441,6 +456,14 @@ class AppPageWidget(Vertical):
         self._service_dirty: set[str] = set()
         self._services_populated = False
 
+        self._hardware = self._load_hardware()
+        self._hardware_state: Mapping[str, Any] | None = None
+        self._hardware_values: dict[str, Any] = {}
+        self._hardware_option_meta: dict[str, Mapping[str, Any]] = {}
+        self._hardware_original: dict[str, Any] = {}
+        self._hardware_dirty: set[str] = set()
+        self._hardware_populated = False
+
         current = _script_key(script_info)
         category = script_info.get("category")
         cands = [f for f in (featured or ()) if _script_key(f) != current]
@@ -518,6 +541,11 @@ class AppPageWidget(Vertical):
             return "AUR"
         if source == "nix":
             scope = str(entry.get("nix_scope", "") or "").strip()
+            if entry.get("nix_hardware"):
+                return self._t(
+                    "app_page_source_nix_hardware_system",
+                    "Nix hardware (system)",
+                )
             service_scope = nix_services.service_scope_for_entry(entry)
             if service_scope:
                 if service_scope == "system":
@@ -981,11 +1009,28 @@ class AppPageWidget(Vertical):
         except Exception:
             return None
 
+    def _load_hardware(self) -> Mapping[str, Any] | None:
+        """Load the NixOS hardware capability of the selected Nix source."""
+        selected = dict(self._selected)
+        if selected.get("appstream_source") != "nix":
+            return None
+        try:
+            return nix_hardware.hardware_for(selected)
+        except Exception:
+            return None
+
     def _services_pane(self) -> TabPane:
         return TabPane(
             self._t("app_page_services", "Services"),
             VerticalScroll(id="app-services"),
             id="tab-services",
+        )
+
+    def _hardware_pane(self) -> TabPane:
+        return TabPane(
+            self._t("app_page_hardware", "Hardware"),
+            VerticalScroll(id="app-hardware"),
+            id="tab-hardware",
         )
 
     def _extensions_pane(self) -> TabPane:
@@ -1150,6 +1195,8 @@ class AppPageWidget(Vertical):
         self._extensions_populated = False
         self._service = self._load_service()
         self._services_populated = False
+        self._hardware = self._load_hardware()
+        self._hardware_populated = False
         tabs = self.query_one("#app-tabs", TabbedContent)
         has_ext_pane = bool(self.query("#tab-extensions"))
         if self._extensions and not has_ext_pane:
@@ -1161,11 +1208,21 @@ class AppPageWidget(Vertical):
             await tabs.add_pane(self._services_pane())
         elif not self._service and has_service_pane:
             await tabs.remove_pane("tab-services")
-        tabs.set_class(not self._extensions and not self._service, "no-ext")
+        has_hardware_pane = bool(self.query("#tab-hardware"))
+        if self._hardware and not has_hardware_pane:
+            await tabs.add_pane(self._hardware_pane())
+        elif not self._hardware and has_hardware_pane:
+            await tabs.remove_pane("tab-hardware")
+        tabs.set_class(
+            not self._extensions and not self._service and not self._hardware,
+            "no-ext",
+        )
         if self._extensions and tabs.active == "tab-extensions":
             self._populate_extensions()
         elif self._service and tabs.active == "tab-services":
             self._populate_services()
+        elif self._hardware and tabs.active == "tab-hardware":
+            self._populate_hardware()
 
     def _populate_extensions(self) -> None:
         """Render the extension rows on the first tab activation."""
@@ -1183,6 +1240,218 @@ class AppPageWidget(Vertical):
         if not self._services_populated:
             self._services_populated = True
             self._render_services()
+
+    def refresh_hardware(self) -> None:
+        """Refresh the Hardware tab after a queue or install-state change."""
+        if self._hardware_populated:
+            self._render_hardware()
+
+    def _populate_hardware(self) -> None:
+        """Render the hardware option rows on the first tab activation."""
+        if not self._hardware_populated:
+            self._hardware_populated = True
+            self._render_hardware()
+
+    def _hardware_status_text(self, state: Mapping[str, Any]) -> str:
+        status = str(state.get("status") or "")
+        if status == "installed":
+            text = self._t("app_page_installed", "Installed")
+        elif status == "removing":
+            text = self._t("nix_extension_remove_queued", "Waiting to remove")
+        elif status == "queued":
+            text = self._t("queued", "Waiting to install")
+        else:
+            text = self._t("nix_hardware_not_installed", "Not installed.")
+        level = self._t(
+            "nix_hardware_level_system", "System hardware (NixOS)"
+        )
+        return f"{text} · {level}"
+
+    def _hardware_option_row(self, option: Mapping[str, Any]) -> Horizontal:
+        path = str(option.get("path") or "")
+        kind = str(option.get("kind") or "text")
+        value = option.get("value")
+        widget_id = path.replace(".", "-").replace("'", "-")
+        label = Text(path, style="bold")
+        description = str(option.get("description") or "").strip()
+        if description:
+            label.append("\n" + description, style="dim")
+        widget: Widget
+        if kind == "bool":
+            widget = Switch(value=bool(value), id=f"hw-bool-{widget_id}")
+        elif kind == "enum":
+            choices = [str(choice) for choice in option.get("choices") or ()]
+            current = "" if value is None else str(value)
+            if current and current not in choices:
+                choices.append(current)
+            widget = Select(
+                [(choice, choice) for choice in choices],
+                value=current if current in choices else _BLANK,
+                allow_blank=True,
+                id=f"hw-enum-{widget_id}",
+                classes="act-select",
+            )
+        else:
+            widget = Input(
+                value=self._service_value_text(kind, value),
+                id=f"hw-text-{widget_id}",
+            )
+        widget.svc_path = path  # type: ignore[attr-defined]
+        widget.svc_kind = kind  # type: ignore[attr-defined]
+        return Horizontal(
+            Static(label, classes="ext-info"), widget, classes="ext-row"
+        )
+
+    @work(exclusive=True, group="hardware")
+    async def _render_hardware(self) -> None:
+        """Rebuild the rows of the Hardware tab in a worker."""
+        selected = dict(self._selected)
+        state = await asyncio.to_thread(nix_hardware.hardware_state, selected)
+        if not self.is_mounted:
+            return
+        self._hardware_state = state
+        container = self.query_one("#app-hardware", VerticalScroll)
+        await container.remove_children()
+        if state is None:
+            await container.mount(
+                Static(
+                    self._t(
+                        "nix_hardware_unavailable",
+                        "This hardware module is not available on this system.",
+                    ),
+                    classes="svc-note",
+                )
+            )
+            return
+        rows: list[Widget] = [
+            Static(self._hardware_status_text(state), classes="svc-status")
+        ]
+        options = list(state.get("options") or ())
+        self._hardware_values = {}
+        self._hardware_option_meta = {}
+        self._hardware_original = {}
+        self._hardware_dirty = set()
+        for option in options:
+            path = str(option["path"])
+            self._hardware_values[path] = option.get("value")
+            self._hardware_option_meta[path] = option
+            self._hardware_original[path] = option.get("value")
+            rows.append(self._hardware_option_row(option))
+        if not options:
+            rows.append(
+                Static(
+                    self._t(
+                        "nix_hardware_no_options",
+                        "This hardware module has no configurable options.",
+                    ),
+                    classes="svc-note",
+                )
+            )
+        else:
+            rows.append(
+                Static(
+                    self._t(
+                        "nix_hardware_apply_note",
+                        "Changes take effect after applying the queued Nix operations.",
+                    ),
+                    classes="svc-note",
+                )
+            )
+        status = str(state.get("status") or "")
+        if options or status == "available":
+            label = (
+                self._t("nix_hardware_install", "Install hardware support")
+                if status == "available" and not options
+                else self._t(
+                    "nix_hardware_save_options", "Save hardware options"
+                )
+            )
+            save = Button(
+                "💾 " + label,
+                id="app-hardware-save",
+                variant="success",
+            )
+            save.disabled = status == "removing"
+            rows.append(save)
+        await container.mount_all(rows)
+
+    def _keep_hardware_value(self, path: str, value: Any) -> bool:
+        """Keep untouched synthetic values only when they were already saved."""
+        option = self._hardware_option_meta.get(path) or {}
+        if option.get("stale"):
+            return False
+        if path in self._hardware_dirty:
+            return True
+        return not (
+            value == self._hardware_original.get(path)
+            and not option.get("saved")
+            and option.get("default") is None
+        )
+
+    def _collect_hardware_values(self) -> dict[str, Any]:
+        values: dict[str, Any] = {}
+        widgets: list[Widget] = []
+        widgets.extend(self.query("#app-hardware Switch"))
+        widgets.extend(self.query("#app-hardware Select"))
+        widgets.extend(self.query("#app-hardware Input"))
+        for widget in widgets:
+            path = getattr(widget, "svc_path", None)
+            kind = getattr(widget, "svc_kind", None)
+            if not path:
+                continue
+            if kind == "bool":
+                value = bool(widget.value)
+                if self._keep_hardware_value(path, value):
+                    values[path] = value
+            elif kind == "enum":
+                if widget.value is not _BLANK:
+                    value = str(widget.value)
+                    if self._keep_hardware_value(path, value):
+                        values[path] = value
+            else:
+                text = str(widget.value)
+                if kind == "int":
+                    if not text.strip():
+                        continue
+                    try:
+                        value = int(text.strip())
+                    except ValueError as error:
+                        raise ValueError(
+                            f"'{path}' must be a whole number"
+                        ) from error
+                    if self._keep_hardware_value(path, value):
+                        values[path] = value
+                elif kind == "float":
+                    if not text.strip():
+                        continue
+                    try:
+                        value = float(text.strip())
+                    except ValueError as error:
+                        raise ValueError(f"'{path}' must be a number") from error
+                    if self._keep_hardware_value(path, value):
+                        values[path] = value
+                elif kind == "list":
+                    value = [
+                        item.strip()
+                        for item in text.replace("\n", ",").split(",")
+                        if item.strip()
+                    ]
+                    if self._keep_hardware_value(path, value):
+                        values[path] = value
+                else:
+                    if self._keep_hardware_value(path, text):
+                        values[path] = text
+        return values
+
+    def _save_hardware_options(self) -> None:
+        try:
+            values = self._collect_hardware_values()
+        except (OSError, ValueError) as error:
+            self.notify(f"✗ {error}", severity="error")
+            return
+        self.post_message(
+            self.HardwareOptionsSaveRequested(dict(self._selected), values)
+        )
 
     def _service_status_text(self, state: Mapping[str, Any]) -> str:
         status = str(state.get("status") or "")
@@ -1462,7 +1731,7 @@ class AppPageWidget(Vertical):
         if getattr(self, "_extension_refresh_running", False):
             return
         try:
-            if not nix_extensions.enabled():
+            if not nix_extensions.enabled() and not nix_hardware.enabled():
                 return
         except Exception:
             return
@@ -1473,23 +1742,35 @@ class AppPageWidget(Vertical):
             after = {}
             service_before = {}
             service_after = {}
-            try:
-                before = nix_extensions.cached_capabilities()
-                nix_extensions.load_or_refresh()
-                after = nix_extensions.cached_capabilities()
-            except Exception:
-                pass
-            try:
-                service_before = nix_services.cached_services()
-                nix_services.load_or_refresh()
-                service_after = nix_services.cached_services()
-            except Exception:
-                pass
+            hardware_before = {}
+            hardware_after = {}
+            if nix_extensions.enabled():
+                try:
+                    before = nix_extensions.cached_capabilities()
+                    nix_extensions.load_or_refresh()
+                    after = nix_extensions.cached_capabilities()
+                except Exception:
+                    pass
+            if nix_services.enabled():
+                try:
+                    service_before = nix_services.cached_services()
+                    nix_services.load_or_refresh()
+                    service_after = nix_services.cached_services()
+                except Exception:
+                    pass
+            if nix_hardware.enabled():
+                try:
+                    hardware_before = nix_hardware.cached_hardware()
+                    nix_hardware.load_or_refresh()
+                    hardware_after = nix_hardware.cached_hardware()
+                except Exception:
+                    pass
             try:
                 self.app.call_from_thread(
                     self._finish_nix_extension_refresh,
                     (bool(after) and after != before)
-                    or service_after != service_before,
+                    or service_after != service_before
+                    or hardware_after != hardware_before,
                 )
             except Exception:
                 pass
@@ -1517,12 +1798,14 @@ class AppPageWidget(Vertical):
 
     @on(TabbedContent.TabActivated)
     def _tab_changed(self) -> None:
-        """Populate the Extensions/Services tab when opened and re-layout."""
+        """Populate the Extensions/Services/Hardware tab when opened and re-layout."""
         tabs = self.query_one("#app-tabs", TabbedContent)
         if tabs.active == "tab-extensions":
             self._populate_extensions()
         elif tabs.active == "tab-services":
             self._populate_services()
+        elif tabs.active == "tab-hardware":
+            self._populate_hardware()
         self._featured_signature = None
         self._schedule_featured()
 
@@ -1535,6 +1818,8 @@ class AppPageWidget(Vertical):
         self._load_rating_state()
         if self._service:
             self.refresh_services()
+        if self._hardware:
+            self.refresh_hardware()
 
     def set_user_rating(self, stars: int | None) -> None:
         """Set the rating already submitted by the user."""
@@ -1953,6 +2238,8 @@ class AppPageWidget(Vertical):
             self._on_translate_pressed(event.button)
         elif bid == "app-service-save":
             self._save_service_options()
+        elif bid == "app-hardware-save":
+            self._save_hardware_options()
 
     def reset_install_button(self) -> None:
         try:
@@ -2020,6 +2307,14 @@ class AppPageWidget(Vertical):
                     self._service_dirty.add(path)
                 if event.value is not _BLANK:
                     self._service_values[path] = str(event.value)
+        elif sid.startswith("hw-enum-"):
+            path = getattr(event.select, "svc_path", None)
+            if path:
+                current = "" if event.value is _BLANK else str(event.value)
+                if current != (self._hardware_original.get(path) or ""):
+                    self._hardware_dirty.add(path)
+                if event.value is not _BLANK:
+                    self._hardware_values[path] = str(event.value)
         elif sid in ("app-purchase-select", "app-subscription-select"):
             if event.value is _BLANK:
                 return
@@ -2034,17 +2329,27 @@ class AppPageWidget(Vertical):
     def _service_switch_changed(self, event: Switch.Changed) -> None:
         path = getattr(event.switch, "svc_path", None)
         if path:
-            if bool(event.value) != bool(self._service_original.get(path)):
-                self._service_dirty.add(path)
-            self._service_values[path] = bool(event.value)
+            if str(event.switch.id or "").startswith("hw-"):
+                if bool(event.value) != bool(self._hardware_original.get(path)):
+                    self._hardware_dirty.add(path)
+                self._hardware_values[path] = bool(event.value)
+            else:
+                if bool(event.value) != bool(self._service_original.get(path)):
+                    self._service_dirty.add(path)
+                self._service_values[path] = bool(event.value)
 
     @on(Input.Changed)
     def _service_input_changed(self, event: Input.Changed) -> None:
         path = getattr(event.input, "svc_path", None)
         if path:
-            if str(event.value) != str(self._service_original.get(path) or ""):
-                self._service_dirty.add(path)
-            self._service_values[path] = str(event.value)
+            if str(event.input.id or "").startswith("hw-"):
+                if str(event.value) != str(self._hardware_original.get(path) or ""):
+                    self._hardware_dirty.add(path)
+                self._hardware_values[path] = str(event.value)
+            else:
+                if str(event.value) != str(self._service_original.get(path) or ""):
+                    self._service_dirty.add(path)
+                self._service_values[path] = str(event.value)
 
 
 async def show_app_page(

@@ -914,6 +914,17 @@ def _apply_detail(entry, payload, language):
         ]
 
 
+def _mark_nix_hardware(info):
+    """Mark a selected NixOS hardware source and swap in its badge artwork."""
+    if not isinstance(info, dict) or not info.get("nix_hardware"):
+        return info
+    result = dict(info)
+    result["nix_hardware"] = True
+    result["nix_hardware_scope"] = "system"
+    result["appstream_badge"] = "nix-hardware.png"
+    return result
+
+
 def _mark_nix_service(info):
     """Mark a selected Nix service source and swap in its badge artwork.
 
@@ -923,6 +934,8 @@ def _mark_nix_service(info):
     """
     if not isinstance(info, dict):
         return info
+    if info.get("nix_hardware"):
+        return _mark_nix_hardware(info)
     source = str(
         info.get("appstream_source") or info.get("source") or ""
     ).strip()
@@ -946,6 +959,8 @@ def _mark_nix_service(info):
 def _enrich_entry(info, *, include_detail, language=None):
     if not isinstance(info, dict):
         return info
+    if info.get("nix_hardware"):
+        return _mark_nix_hardware(info)
 
     source_is_nix = str(
         info.get("appstream_source") or info.get("source") or ""

@@ -2898,6 +2898,21 @@ class JobManager:
         self._queue.put((job, {"entry": entry, "operations": operations}))
         return job
 
+    def submit_nix_hardware(self, entry, operations, action=None):
+        """Queue NixOS hardware operations and one declarative rebuild."""
+        entry = dict(entry or {})
+        operations = [dict(item) for item in operations or ()]
+        kind = (
+            f"nix_hardware_{action}"
+            if action in ("install", "remove", "options")
+            else "nix_hardware_install"
+        )
+        job = Job(kind, str(entry.get("nix_name") or _stable_id(entry)))
+        job.name = str(entry.get("name") or entry.get("nix_name") or "Nix hardware")
+        self._register(job)
+        self._queue.put((job, {"entry": entry, "operations": operations}))
+        return job
+
     def submit_flatpak_data(self, entry):
         """Queue the leftover-data cleanup for one uninstalled Flatpak app.
 
@@ -3000,6 +3015,8 @@ class JobManager:
                     "nix_extension_install", "nix_extension_remove",
                     "nix_service_install", "nix_service_remove",
                     "nix_service_options",
+                    "nix_hardware_install", "nix_hardware_remove",
+                    "nix_hardware_options",
                     "nix_generation_activate", "nix_generation_delete",
                     "update", "flatpak_data_remove",
                 ):
@@ -3042,6 +3059,12 @@ class JobManager:
                 "nix_service_options",
             ):
                 code, reason = self._run_nix_service(job, entry)
+            elif job.kind in (
+                "nix_hardware_install",
+                "nix_hardware_remove",
+                "nix_hardware_options",
+            ):
+                code, reason = self._run_nix_hardware(job, entry)
             elif job.kind == "install":
                 code, reason = self._install(job, entry)
             elif job.kind == "system_update":
@@ -3405,6 +3428,46 @@ class JobManager:
         self._log(
             job,
             "Applying the Nix package queue (this rebuilds the selected profile)...",
+        )
+        return self._run_generated_script(job, apply_info)
+
+    def _run_nix_hardware(self, job, payload):
+        """Queue one or more NixOS hardware operations and run the apply."""
+        from . import nix_catalog, nix_queue
+
+        payload = dict(payload or {})
+        entry = dict(payload.get("entry") or {})
+        operations = payload.get("operations") or [payload]
+        applied = False
+        for operation in operations:
+            operation = dict(operation or {})
+            action = str(operation.get("action") or "install").strip()
+            options = operation.get("options")
+            try:
+                if action == "options":
+                    record_id = nix_queue.set_hardware_options(
+                        entry, dict(options or {})
+                    )
+                else:
+                    record_id = nix_queue.add_hardware(
+                        entry,
+                        action="remove" if action == "remove" else "install",
+                        options=None if action == "remove" else options,
+                    )
+            except (OSError, ValueError) as exc:
+                return 1, f"Could not queue the Nix hardware operation: {exc}"
+            if record_id is not None:
+                applied = True
+        if not applied:
+            self._log(job, "No hardware option changes to save.")
+            return 0, ""
+        try:
+            apply_info = nix_catalog.materialize_apply()
+        except (OSError, ValueError) as exc:
+            return 1, f"Could not prepare the Nix hardware apply: {exc}"
+        self._log(
+            job,
+            "Applying the Nix package queue (this rebuilds the system profile)...",
         )
         return self._run_generated_script(job, apply_info)
 
@@ -4375,6 +4438,120 @@ def tool_schemas():
                     "options": {
                         "type": "object",
                         "description": "Full option override map (paths from nix_get_service).",
+                        "additionalProperties": True,
+                    },
+                    **_job_tracking_schema(),
+                },
+                "required": ["name", "options"],
+            },
+        },
+        {
+            "name": "nix_list_hardware",
+            "description": (
+                "List NixOS hardware modules discoverable for LinuxToys, with "
+                "their state and option count. Hardware support is system-level "
+                "and exists only on NixOS and its derivatives. Use "
+                "nix_get_hardware for editable options, then "
+                "nix_install_hardware or nix_set_hardware_options. The "
+                "discovery cache is refreshed when needed."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Optional case-insensitive name/description filter.",
+                    },
+                },
+            },
+        },
+        {
+            "name": "nix_get_hardware",
+            "description": (
+                "Read one NixOS hardware module and its configurable options: "
+                "type, description, upstream default, current effective value, "
+                "choices and whether the value is a saved override. Install "
+                "with nix_install_hardware or change options with "
+                "nix_set_hardware_options."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "description": "NixOS hardware attribute, e.g. bluetooth, nvidia or graphics",
+                    },
+                },
+                "required": ["name"],
+            },
+        },
+        {
+            "name": "nix_install_hardware",
+            "description": (
+                "Enable one NixOS hardware module through the declarative "
+                "queue, optionally with option overrides. The system profile is "
+                "rebuilt immediately and asks for the password on the user's "
+                "screen. Values equal to upstream defaults are not stored. "
+                "Blocks until the job finishes by default; pass wait=false to "
+                "queue it and watch with get_job."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "description": "NixOS hardware attribute, e.g. bluetooth",
+                    },
+                    "options": {
+                        "type": "object",
+                        "description": "Option path -> value map, e.g. {\"powerOnBoot\": false}. Use nix_get_hardware to see paths, kinds and defaults.",
+                        "additionalProperties": True,
+                    },
+                    **_job_tracking_schema(),
+                },
+                "required": ["name"],
+            },
+        },
+        {
+            "name": "nix_remove_hardware",
+            "description": (
+                "Remove one NixOS hardware selection from the generated system "
+                "configuration and rebuild. Other hardware, services, packages "
+                "and imported flakes stay applied. Blocks until the removal "
+                "finishes by default; pass wait=false to watch with get_job."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "description": "NixOS hardware attribute, e.g. bluetooth",
+                    },
+                    **_job_tracking_schema(),
+                },
+                "required": ["name"],
+            },
+        },
+        {
+            "name": "nix_set_hardware_options",
+            "description": (
+                "Set the option overrides for a NixOS hardware module and "
+                "rebuild. This queues the module for installation when it is "
+                "not installed yet. Only options returned by nix_get_hardware "
+                "are accepted; values equal to upstream defaults are dropped so "
+                "the module keeps tracking defaults. Blocks until the job "
+                "finishes by default; pass wait=false to watch with get_job."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "description": "NixOS hardware attribute, e.g. bluetooth",
+                    },
+                    "options": {
+                        "type": "object",
+                        "description": "Full option override map (paths from nix_get_hardware).",
                         "additionalProperties": True,
                     },
                     **_job_tracking_schema(),
@@ -6096,6 +6273,238 @@ def _tool_nix_set_service_options(
     )
 
 
+def _ensure_nix_hardware():
+    """Return the hardware module after making sure discovery is usable."""
+    from . import nix_catalog, nix_hardware
+
+    if not nix_catalog.enabled():
+        raise ValueError(
+            "Nix is not available on this host (requires an x86_64/aarch64 "
+            "host and a working nix executable). Use nix_enable_subsystem to "
+            "install and prepare it."
+        )
+    if not nix_hardware.enabled():
+        raise ValueError(
+            "No NixOS hardware configuration is available. Hardware support "
+            "requires NixOS (or a derivative) with a resolved system "
+            "configuration. Use nix_enable_subsystem to prepare the subsystem."
+        )
+    if not nix_hardware.cache_valid():
+        nix_hardware.load_or_refresh()
+    if not nix_hardware.cache_valid():
+        raise ValueError(
+            "Nix hardware discovery is not available yet. Refresh the Nix "
+            "category in the app or retry after the catalog metadata is "
+            "downloaded."
+        )
+    return nix_hardware
+
+
+def _tool_nix_list_hardware(query=None):
+    from . import nix_queue
+
+    nix_hardware = _ensure_nix_hardware()
+    target = str(query or "").strip().casefold()
+    rows = []
+    for name, hardware in sorted(nix_hardware.cached_hardware().items()):
+        description = str(hardware.get("description") or "")
+        if target and target not in name.casefold() and target not in description.casefold():
+            continue
+        pending = nix_queue.pending_hardware_for(name)
+        rows.append(
+            {
+                "app_id": f"nix-hardware:{name}",
+                "nix_name": name,
+                "name": name,
+                "scope": "system",
+                "level": "system",
+                "description": description,
+                "option_count": len(hardware.get("options") or ()),
+                "installed": name in nix_hardware.installed_hardware(),
+                "pending_action": (
+                    str(pending[-1].get("action") or "") if pending else None
+                ),
+            }
+        )
+    return {"hardware": rows, "scopes": ["system"]}
+
+
+def _tool_nix_get_hardware(name):
+    nix_hardware = _ensure_nix_hardware()
+    attr = str(name or "").strip()
+    if not attr:
+        raise ValueError("A NixOS hardware attribute is required.")
+    hardware = nix_hardware.hardware_for_name(attr)
+    if hardware is None:
+        available = sorted(nix_hardware.cached_hardware())
+        raise ValueError(
+            f"No NixOS hardware module matches '{attr}'. Use nix_list_hardware "
+            f"to see the available names: {', '.join(available[:40])}"
+        )
+    state = nix_hardware.hardware_state(
+        {"nix_name": attr, "nix_scope": "system"}
+    )
+    if state is None:
+        raise ValueError(f"Could not read the state of '{attr}'.")
+    pending = state.get("pending") or {}
+    options = [
+        {
+            "path": option["path"],
+            "kind": option["kind"],
+            "description": option.get("description") or "",
+            "default": option.get("default"),
+            "choices": list(option.get("choices") or ()),
+            "value": option.get("value"),
+            "saved": bool(option.get("saved")),
+            "stale": bool(option.get("stale")),
+        }
+        for option in state.get("options") or ()
+    ]
+    return {
+        "app_id": f"nix-hardware:{attr}",
+        "nix_name": attr,
+        "name": attr,
+        "scope": "system",
+        "level": "system",
+        "description": str(hardware.get("description") or ""),
+        "enabled": bool(hardware.get("enable")),
+        "installed": bool(state.get("installed")),
+        "status": str(state.get("status") or ""),
+        "pending_action": str(pending.get("action") or "") or None,
+        "options": options,
+    }
+
+
+def _nix_hardware_entry(hardware):
+    name = str(hardware.get("name") or "")
+    return {
+        "nix_name": name,
+        "name": name,
+        "nix_scope": "system",
+        "appstream_source": "nix",
+        "nix_hardware": True,
+    }
+
+
+def _tool_nix_install_hardware(
+    name,
+    options=None,
+    wait=True,
+    wait_seconds=None,
+):
+    nix_hardware = _ensure_nix_hardware()
+    attr = str(name or "").strip()
+    if not attr:
+        raise ValueError("A NixOS hardware attribute is required.")
+    hardware = nix_hardware.hardware_for_name(attr)
+    if hardware is None:
+        raise ValueError(
+            f"No NixOS hardware module matches '{attr}'. Use nix_list_hardware "
+            "to see the available names."
+        )
+    values = None if options is None else dict(options)
+    overrides = nix_hardware.overrides_from_values(hardware, values or {})
+    entry = _nix_hardware_entry(hardware)
+    job = JOBS.submit_nix_hardware(
+        entry,
+        [{"action": "install", "options": values}],
+        action="install",
+    )
+    return _job_submission_result(
+        job,
+        "The hardware selection is queued through the persistent Nix queue "
+        "and the system profile is rebuilt declaratively. Other hardware, "
+        "services, packages and imported flakes stay applied. The system "
+        "rebuild asks for the password on the user's screen.",
+        wait=wait,
+        wait_seconds=wait_seconds,
+        app_id=f"nix-hardware:{attr}",
+        nix_name=attr,
+        scope="system",
+        level="system",
+        options=overrides,
+    )
+
+
+def _tool_nix_remove_hardware(name, wait=True, wait_seconds=None):
+    from . import nix_queue
+
+    nix_hardware = _ensure_nix_hardware()
+    attr = str(name or "").strip()
+    if not attr:
+        raise ValueError("A NixOS hardware attribute is required.")
+    hardware = nix_hardware.hardware_for_name(attr)
+    installed = attr in nix_hardware.installed_hardware()
+    pending = nix_queue.pending_hardware_for(attr)
+    if hardware is None and not installed and not pending:
+        raise ValueError(
+            f"No NixOS hardware module matches '{attr}'. Use nix_list_hardware "
+            "to see available modules."
+        )
+    entry = (
+        _nix_hardware_entry(hardware)
+        if hardware is not None
+        else {
+            "nix_name": attr,
+            "name": attr,
+            "nix_scope": "system",
+            "appstream_source": "nix",
+            "nix_hardware": True,
+        }
+    )
+    job = JOBS.submit_nix_hardware(
+        entry,
+        [{"action": "remove"}],
+        action="remove",
+    )
+    return _job_submission_result(
+        job,
+        "The hardware selection is dropped from the generated system module "
+        "and the profile rebuilds once; other selections stay.",
+        wait=wait,
+        wait_seconds=wait_seconds,
+        app_id=f"nix-hardware:{attr}",
+        nix_name=attr,
+        scope="system",
+    )
+
+
+def _tool_nix_set_hardware_options(
+    name, options, wait=True, wait_seconds=None
+):
+    nix_hardware = _ensure_nix_hardware()
+    attr = str(name or "").strip()
+    if not attr:
+        raise ValueError("A NixOS hardware attribute is required.")
+    hardware = nix_hardware.hardware_for_name(attr)
+    if hardware is None:
+        raise ValueError(
+            f"No NixOS hardware module matches '{attr}'. Use nix_list_hardware "
+            "to see the available names."
+        )
+    values = dict(options or {})
+    overrides = nix_hardware.overrides_from_values(hardware, values)
+    entry = _nix_hardware_entry(hardware)
+    job = JOBS.submit_nix_hardware(
+        entry,
+        [{"action": "options", "options": values}],
+        action="options",
+    )
+    return _job_submission_result(
+        job,
+        "Only overrides that differ from upstream defaults are stored. The "
+        "hardware module is queued for installation when it was not installed "
+        "yet, then the system profile is rebuilt.",
+        wait=wait,
+        wait_seconds=wait_seconds,
+        app_id=f"nix-hardware:{attr}",
+        nix_name=attr,
+        scope="system",
+        level="system",
+        options=overrides,
+    )
+
+
 def _flake_state_payload(record):
     labels = []
     for option in record.get("options") or ():
@@ -6785,6 +7194,30 @@ def dispatch_tool(name, arguments):
             arguments.get("name"),
             arguments.get("options"),
             arguments.get("scope"),
+            _arg_bool(arguments.get("wait"), True),
+            arguments.get("wait_seconds"),
+        )
+    if name == "nix_list_hardware":
+        return _tool_nix_list_hardware(arguments.get("query"))
+    if name == "nix_get_hardware":
+        return _tool_nix_get_hardware(arguments.get("name"))
+    if name == "nix_install_hardware":
+        return _tool_nix_install_hardware(
+            arguments.get("name"),
+            arguments.get("options"),
+            _arg_bool(arguments.get("wait"), True),
+            arguments.get("wait_seconds"),
+        )
+    if name == "nix_remove_hardware":
+        return _tool_nix_remove_hardware(
+            arguments.get("name"),
+            _arg_bool(arguments.get("wait"), True),
+            arguments.get("wait_seconds"),
+        )
+    if name == "nix_set_hardware_options":
+        return _tool_nix_set_hardware_options(
+            arguments.get("name"),
+            arguments.get("options"),
             _arg_bool(arguments.get("wait"), True),
             arguments.get("wait_seconds"),
         )

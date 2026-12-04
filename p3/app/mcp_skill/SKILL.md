@@ -109,6 +109,11 @@ After connecting, call `server_info` once to confirm the session works.
 | `nix_install_service(name, options?, scope?, wait?, wait_seconds?)` | Enable one service through the declarative queue with optional option overrides. Home Manager services are user-level and work outside NixOS; NixOS services are system-level. Watches the rebuild to completion |
 | `nix_remove_service(name, scope?, wait?, wait_seconds?)` | Disable/remove one service selection from its generated module(s) and rebuild once; without `scope` every installed/pending level is removed |
 | `nix_set_service_options(name, options, scope?, wait?, wait_seconds?)` | Replace a service's option overrides and rebuild; queues installation when the service is not installed yet. Only paths from `nix_get_service` are accepted |
+| `nix_list_hardware(query?)` | List discoverable NixOS hardware modules with description, option count and installed/pending state; hardware exists only on NixOS and its derivatives. `query` filters names/descriptions |
+| `nix_get_hardware(name)` | Read one NixOS hardware module's options: path, kind, description, upstream default, current effective value, enum choices and whether it is a saved override; reports installed/pending status |
+| `nix_install_hardware(name, options?, wait?, wait_seconds?)` | Enable one NixOS hardware module through the declarative queue with optional option overrides; system rebuild asks for the password on the user's screen. Watches the rebuild to completion |
+| `nix_remove_hardware(name, wait?, wait_seconds?)` | Remove one NixOS hardware selection from the generated system module and rebuild once; other hardware/services/packages stay applied |
+| `nix_set_hardware_options(name, options, wait?, wait_seconds?)` | Replace a hardware module's option overrides and rebuild; queues installation when the module is not installed yet. Only paths from `nix_get_hardware` are accepted |
 | `nix_install_flake(reference, scope?, outputs?, wait?, wait_seconds?)` | Import an external Nix flake. Accepts git references, FlakeHub URLs (`https://flakehub.com/f/owner/repo/version`) and the `fh` shorthand (`owner/repo/version`). Call first with only `reference`; the response is `requires_selection` with every discovered output (packages, Home Manager/NixOS modules, overlays; apps/configurations are informational). Present them to the user, then re-call with the chosen output keys in `outputs`. The flake is pinned in a locked wrapper and only the selected outputs are merged; other imported flakes stay applied. Watches the rebuild to completion |
 | `nix_remove_flake(reference, wait?, wait_seconds?)` | Remove every imported scope of one flake reference through its Action Registry transaction; only that flake's generated module code and state are removed. Get references from `nix_list_flakes`; watches the rebuild to completion |
 | `nix_list_flakes()` | List imported flakes with reference, description, scopes and selected outputs |
@@ -197,6 +202,16 @@ Use `nix_set_service_options` to change an installed/queued service and
 `nix_remove_service` to disable it. Confirm service changes with the user
 first, especially system services, and expect the root password dialog for
 system rebuilds.
+
+**Manage NixOS hardware:** `nix_list_hardware` and `nix_get_hardware(name)`
+expose `hardware.<name>` modules (drivers, Bluetooth, input devices, firmware
+helpers, ...). This collection exists only on NixOS and its derivatives.
+Install/enable with `nix_install_hardware`, passing only the options the user
+wants to change; untouched options keep tracking upstream defaults. Use
+`nix_set_hardware_options` to update an installed/queued module and
+`nix_remove_hardware` to drop it. Confirm hardware changes with the user first:
+a broken driver selection can leave the system without graphics, and system
+rebuilds ask for the password on the user's screen.
 
 **Manage Nix generations:** call `nix_list_generations` to see the recorded
 Home Manager and NixOS system generations (number, date, current marker).

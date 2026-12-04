@@ -263,6 +263,8 @@ def _merged_nix_metadata(item):
     installed card should present that application's name, icon and page while
     keeping its Nix install identity and removal action.
     """
+    if item.get("nix_hardware") or item.get("is_nix_hardware"):
+        return dict(item)
     attr = str(item.get("nix_name") or "").strip()
     if not attr:
         return item
@@ -332,6 +334,12 @@ def _merged_nix_metadata(item):
     return result
 
 
+def _is_installed_nix_hardware(item):
+    if not isinstance(item, dict):
+        return False
+    return bool(item.get("nix_hardware") or item.get("is_nix_hardware"))
+
+
 def _is_installed_nix_service(item):
     if not isinstance(item, dict):
         return False
@@ -393,8 +401,9 @@ def installed_nix_entries(kind=None):
     imported through any surface (GUI, TUI or MCP). Each entry is marked as an
     installed-view item so the category card shows its removal control even
     when the fast package-name cache has not caught up yet. ``kind`` filters
-    the result to service-backed (``"service"``) or plain package/flake rows
-    (``"package"``); ``None`` keeps the complete list.
+    the result to service-backed (``"service"``), NixOS hardware
+    (``"hardware"``) or plain package/flake rows (``"package"``); ``None``
+    keeps the complete list.
     """
     entries = []
     try:
@@ -512,6 +521,36 @@ def installed_nix_entries(kind=None):
                 }
                 packages_by_attr[attr] = item
                 entries.append(item)
+        # Hardware selections are system modules too; keep the same display
+        # fallback when the registry sync could not write.
+        try:
+            from . import nix_hardware
+
+            hardware_names = nix_hardware.installed_hardware()
+        except Exception:
+            hardware_names = set()
+        for attr in sorted(hardware_names):
+            item = {
+                "name": attr,
+                "appstream_source": "nix",
+                "appstream_id": f"nix-hardware:{attr}",
+                "nix_name": attr,
+                "nix_scope": "system",
+                "nix_scopes": ["system"],
+                "icon": "nix.svg",
+                "repo": "nixpkgs",
+                "description": "",
+                "path": f"appstream://nix-hardware/{attr}",
+                "is_script": True,
+                "is_appstream_entry": True,
+                "has_app_page": True,
+                "registry_name": nix_registry.registry_name(attr),
+                "installed_nix_entry": True,
+                "is_nix_package": True,
+                "nix_hardware": True,
+                "is_nix_hardware": True,
+            }
+            entries.append(item)
         for info in nix_registry.installed_flakes():
             item = dict(info)
             item["installed_nix_entry"] = True
@@ -543,7 +582,12 @@ def installed_nix_entries(kind=None):
             except Exception:
                 pass
         is_service = _is_installed_nix_service(item)
+        is_hardware = _is_installed_nix_hardware(item)
         if kind == "service" and not is_service:
+            continue
+        if kind == "hardware" and not is_hardware:
+            continue
+        if kind in ("package", "service") and is_hardware:
             continue
         if kind == "package" and is_service:
             continue
@@ -570,6 +614,23 @@ def match(info):
                 return {"source": "homebrew", "package": package}
             return None
         if source == "nix":
+            if info.get("nix_hardware"):
+                try:
+                    from . import nix_hardware
+
+                    if nix_hardware.is_installed(info):
+                        return {
+                            "source": "nix",
+                            "package": str(
+                                info.get("nix_name")
+                                or info.get("package-name")
+                                or ""
+                            ).strip(),
+                            "scope": "system",
+                        }
+                except Exception:
+                    pass
+                return None
             package = str(info.get("nix_name") or info.get("package-name") or "").strip()
             if nix_catalog.enabled() and package.casefold() in _STATE["nix"]:
                 return {

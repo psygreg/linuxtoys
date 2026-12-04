@@ -19,6 +19,7 @@ from . import (
     gtk_dialogs,
     installed_packages,
     nix_extensions,
+    nix_hardware,
     nix_services,
     nix_services_view,
     _catalog_rs,
@@ -153,6 +154,7 @@ class AppPageView(Gtk.Box):
         self._body_switcher = None
         self._extensions_view = None
         self._services_view = None
+        self._hardware_view = None
         self.connect("destroy", self._on_destroy)
         self.header = InfosHead(self.translations, show_terminal_controls=False)
         self.header._update_header_labels(self._selected_install_info)
@@ -1868,6 +1870,11 @@ class AppPageView(Gtk.Box):
             return "Homebrew"
         if source == "nix":
             scope = str(entry.get("nix_scope", "") or "").strip()
+            if entry.get("nix_hardware"):
+                return self.translations.get(
+                    "app_page_source_nix_hardware_system",
+                    "Nix hardware (system)",
+                )
             service_scope = nix_services.service_scope_for_entry(entry)
             if service_scope:
                 if service_scope == "system":
@@ -2039,7 +2046,7 @@ class AppPageView(Gtk.Box):
         GLib.idle_add(self._schedule_featured_fill)
 
     def _on_body_visible_child_changed(self, stack, _pspec):
-        """Populate the Extensions/Services tab only when the user opens it."""
+        """Populate the Extensions/Services/Hardware tab only when opened."""
         child = stack.get_visible_child()
         extensions_view = self._extensions_view
         if extensions_view is not None and child is extensions_view:
@@ -2047,12 +2054,16 @@ class AppPageView(Gtk.Box):
         services_view = self._services_view
         if services_view is not None and child is services_view:
             services_view.ensure_populated()
+        hardware_view = self._hardware_view
+        if hardware_view is not None and child is hardware_view:
+            hardware_view.ensure_populated()
 
     def _sync_extensions_tabs(self):
-        """Show Details/Extensions/Services when the selected source has addons."""
+        """Show Details/Extensions/Services/Hardware when the source has addons."""
         if self._body_holder is None:
             return
         service = None
+        hardware = None
         if self._selected_install_info.get("appstream_source") == "nix":
             try:
                 extensions = nix_extensions.extensions_for(
@@ -2064,6 +2075,10 @@ class AppPageView(Gtk.Box):
                 service = nix_services.service_for(self._selected_install_info)
             except Exception:
                 service = None
+            try:
+                hardware = nix_hardware.hardware_for(self._selected_install_info)
+            except Exception:
+                hardware = None
         else:
             extensions = appstream_cache.get_flatpak_extensions(
                 self._selected_install_info
@@ -2080,11 +2095,12 @@ class AppPageView(Gtk.Box):
             self._body_holder.remove(child)
             child.destroy()
 
-        if not extensions and service is None:
+        if not extensions and service is None and hardware is None:
             self._body_stack = None
             self._body_switcher = None
             self._extensions_view = None
             self._services_view = None
+            self._hardware_view = None
             self._body_holder.pack_start(self._content_scroller, True, True, 0)
             self._body_holder.show_all()
             return
@@ -2117,6 +2133,15 @@ class AppPageView(Gtk.Box):
                 services_view, "services",
                 self.translations.get("app_page_services", "Services"),
             )
+        hardware_view = None
+        if hardware is not None:
+            hardware_view = nix_services_view.NixServicesView(
+                self.parent, self._selected_install_info, kind="hardware"
+            )
+            stack.add_titled(
+                hardware_view, "hardware",
+                self.translations.get("app_page_hardware", "Hardware"),
+            )
         switcher = _WidthNeutralStackSwitcher()
         switcher.set_stack(stack)
         switcher.set_halign(Gtk.Align.FILL)
@@ -2137,6 +2162,7 @@ class AppPageView(Gtk.Box):
         self._body_switcher = switcher
         self._extensions_view = extensions_view
         self._services_view = services_view
+        self._hardware_view = hardware_view
         stack.connect("notify::visible-child", self._on_body_visible_child_changed)
 
         # Realize/show both stack children first, then choose Details while
