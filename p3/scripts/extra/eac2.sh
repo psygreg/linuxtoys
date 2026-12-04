@@ -49,7 +49,10 @@ _lang_
 # https://www.easy.ac/support/articles#linux-setup
 # The well-known signing keys come from:
 # https://onlineservices.epicgames.com/news/introducing-easy-anti-cheat-linux-v2
-EAC2_WELL_KNOWN_KEYS='Canonical Ltd\. Master Certificate Authority|Fedora Secure Boot CA|Universal Blue|Debian Secure Boot CA|openSUSE Secure Boot CA|SUSE Linux Enterprise Secure Boot CA|Rocky Linux Secure Boot Root CA|Microsoft (Corporation )?UEFI CA|AlmaLinux Secure Boot CA|CachyOS'
+# The signer field reported by modinfo is the certificate CN, which for
+# Universal Blue is "ublue kernel"; the full certificate subject (reported by
+# sbverify) also contains "Universal Blue". Accept both spellings.
+EAC2_WELL_KNOWN_KEYS='Canonical Ltd\. Master Certificate Authority|Fedora Secure Boot CA|Universal Blue|ublue[- ]kernel|Debian Secure Boot CA|openSUSE Secure Boot CA|SUSE Linux Enterprise Secure Boot CA|Rocky Linux Secure Boot Root CA|Microsoft (Corporation )?UEFI CA|AlmaLinux Secure Boot CA|CachyOS'
 # Epic's helper service lets EAC configure and reach its system service from
 # sandboxed launchers such as Flatpak, so install it on every distribution.
 EAC2_FLATPAK_SETUP_URL='https://modules-cdn.eac-prod.on.epicgames.com/service/linux_x64/easyanticheat_eos_setup'
@@ -592,17 +595,31 @@ eac2_check_tpm() {
     fi
 }
 
+# /sys/kernel/security/tpm0/binary_bios_measurements is a sysfs file whose
+# reported size is always 0, and it is normally root:tss 0440. Test for data by
+# reading one byte, through sudo_ when the session user cannot read it.
+_eac2_tpm_eventlog_has_data() {
+    local log="$1" bytes
+    if [[ -r "$log" ]]; then
+        bytes=$(dd if="$log" bs=1 count=1 2>/dev/null | wc -c)
+    else
+        bytes=$(sudo_ dd if="$log" bs=1 count=1 2>/dev/null | wc -c)
+    fi
+    (( bytes > 0 ))
+}
+
 eac2_check_measured_boot() {
-    local log="/sys/kernel/security/tpm0/binary_bios_measurements" events
-    if [[ ! -s "$log" ]]; then
+    local log="${EAC2_TPM_EVENTLOG:-/sys/kernel/security/tpm0/binary_bios_measurements}"
+    local events tool
+    if [[ ! -e "$log" ]] || ! _eac2_tpm_eventlog_has_data "$log"; then
         _eac2_fail "Measured boot" "No TPM boot measurements found. Enable TPM 2.0 and Secure Boot, update your BIOS, and make sure the bootloader measures the boot." "$_eac2_attention_measured_boot"
         return
     fi
-    if ! command -v tpm2_eventlog >/dev/null 2>&1; then
+    if ! tool=$(_eac2_command tpm2_eventlog); then
         _eac2_skip "Measured boot" "TPM boot measurements are present, but tpm2_eventlog is not installed to verify the boot manager entries."
         return
     fi
-    if events=$(tpm2_eventlog "$log" 2>/dev/null); then
+    if events=$(sudo_ "$tool" "$log" 2>/dev/null); then
         if grep -Eq '^[[:space:]]*PCRIndex: (8|9|11|12)$' <<< "$events"; then
             _eac2_pass "Measured boot" "The boot manager recorded its measurements."
         else

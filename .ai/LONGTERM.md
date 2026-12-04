@@ -218,3 +218,14 @@
 - # for version comparison
 - - **Rust:** Follow Rust best practices (e.g., idiomatic usage, error handling via `Result`).
 - MESA-LOADER: failed to open dri: /run/opengl-driver/lib/gbm/dri_gbm.so: não é possível abrir arquivo compartilhado: Arquivo ou diretório inexistente (search paths /run/opengl-driver/lib/gbm, suffix _gbm)
+
+## 2026-12-04 23:15 — session ses_dbcc
+- ### What the errors actually were
+- - **Unchecked failures** — `curl | bash` masked download failures, and `wget`/`tar`/installer errors did not stop the script, so it could still report success and open the WebUI.
+- - Repairs `/etc/udev/rules.d` permissions after the immutable installer, including already-damaged systems, with an `EXIT` trap for mid-install failures.
+- Requirements: https://www.easy.ac/support/articles#linux-setup
+- - `build_files/nix-host-graphics.sh` — now copies 64-bit and 32-bit GBM backends into `lib/gbm/`:
+- - Updated `.ai/ARCHITECTURE.md`.
+- - Resolves the actual amd64/x86_64 `.tar.gz` asset URL from the GitHub release API.
+- Since `jq` is a declared runtime dependency of LinuxToys (and bundled in the AppImage/Nix package), I restored it for the release metadata parsing instead of the brittle `grep`/`cut` approach.
+- It was also wrong on the measured boot and kernel module signature checks, I suspect because we didn't set an exception for the Universal Blue keys, which are also considered 'well known' (accepted) by EAC despite not being a first-party CA like Canonical for Ubuntu.
