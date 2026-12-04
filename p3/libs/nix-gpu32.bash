@@ -21,6 +21,11 @@
 # breaks NVIDIA compositors in particular. Older LinuxToys versions did that;
 # setup, refresh and remove now clean those legacy exports up.
 #
+# Nix's libgbm loads its backend from the NixOS-style lib/gbm directory, so the
+# 32-bit bundle carries the host's dri_gbm.so alongside the DRI drivers. Without
+# it, 32-bit Nix Chromium/Electron applications log MESA-LOADER failures and
+# fall back to software rendering.
+#
 # This is a standalone helper, not a sourceable library. It lives under libs/
 # (like gregos.bash) because it is an internal part of the Nix subsystem, not a
 # catalog entry.
@@ -56,7 +61,7 @@ env_dir="${LINUXTOYS_NIX_GPU32_ENV_DIR:-/etc/environment.d}"
 profile_file="${LINUXTOYS_NIX_GPU32_PROFILE:-/etc/profile.d/90-linuxtoys-nix-graphics.sh}"
 vulkan_icd_dir="${LINUXTOYS_NIX_GPU32_VULKAN_ICD_DIR:-/usr/share/vulkan/icd.d}"
 # Bump when the bundle layout changes so existing installations rebuild.
-bundle_format=2
+bundle_format=3
 
 case "${runtime}" in
     /run/?*|/tmp/?*) ;;
@@ -112,6 +117,16 @@ dri_dirs32() {
         /usr/lib/i386-linux-gnu/dri /lib/i386-linux-gnu/dri \
         /usr/lib32/dri /lib32/dri \
         /usr/lib/dri /lib/dri; do
+        [ -d "${dir}" ] && printf '%s\n' "${dir}"
+    done
+}
+
+gbm_dirs32() {
+    local dir
+    for dir in \
+        /usr/lib/i386-linux-gnu/gbm /lib/i386-linux-gnu/gbm \
+        /usr/lib32/gbm /lib32/gbm \
+        /usr/lib/gbm /lib/gbm; do
         [ -d "${dir}" ] && printf '%s\n' "${dir}"
     done
 }
@@ -172,6 +187,14 @@ host_fingerprint() {
                     stat -Lc '%n %s %Y' "${file}" 2>/dev/null || true
                 done
         done < <(dri_dirs32)
+        while IFS= read -r dir; do
+            [ -d "${dir}" ] || continue
+            find "${dir}" -maxdepth 1 \( -type f -o -type l \) -name '*.so*' 2>/dev/null | sort \
+                | while IFS= read -r file; do
+                    [ -e "${file}" ] || continue
+                    stat -Lc '%n %s %Y' "${file}" 2>/dev/null || true
+                done
+        done < <(gbm_dirs32)
         for dir in \
             /usr/share/vulkan/icd.d \
             /usr/share/glvnd/egl_vendor.d \
@@ -190,7 +213,8 @@ build_bundle() {
     local fingerprint="$1"
     local -a lib_dirs=()
     local -a dri_dirs=()
-    local lib_dir dri_dir src base lib resolved real first rel
+    local -a gbm_dirs=()
+    local lib_dir dri_dir gbm_dir src base lib resolved real first rel
     local -A added=()
     local -A canonical=()
     local -a libs=()
@@ -203,6 +227,7 @@ build_bundle() {
 
     mapfile -t lib_dirs < <(lib_dirs32)
     mapfile -t dri_dirs < <(dri_dirs32)
+    mapfile -t gbm_dirs < <(gbm_dirs32)
     ((${#lib_dirs[@]})) || {
         warn "No 32-bit library directory found."
         return 1
@@ -213,7 +238,8 @@ build_bundle() {
     image_glibc="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}' || true)"
 
     rm -rf "${bundle_root}"
-    install -d "${bundle_root}/lib" "${bundle_root}/lib/dri" "${bundle_root}/share"
+    install -d "${bundle_root}/lib" "${bundle_root}/lib/dri" \
+        "${bundle_root}/lib/gbm" "${bundle_root}/share"
 
     resolve_host_lib() {
         local name="$1" dir found
@@ -293,6 +319,9 @@ build_bundle() {
     done
     for dri_dir in "${dri_dirs[@]}"; do
         add_glob "${dri_dir}" lib/dri '*.so'
+    done
+    for gbm_dir in "${gbm_dirs[@]}"; do
+        add_glob "${gbm_dir}" lib/gbm '*.so*'
     done
     add_glob /usr/lib/vdpau lib/vdpau '*.so*'
     add_glob /usr/lib32/vdpau lib/vdpau '*.so*'

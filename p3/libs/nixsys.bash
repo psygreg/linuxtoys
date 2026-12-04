@@ -1452,6 +1452,28 @@ nix_gpu64_setup_ready() {
     _nix_gpu_offload_setup_current
 }
 
+# Nix's libgbm loads its backend from <runtime>/lib/gbm. Print any runtime tree
+# that exists but lacks dri_gbm.so, so the app can warn instead of leaving the
+# failure buried in a browser's MESA-LOADER output.
+nix_gpu_missing_gbm_backends() {
+    local root="${1:-/run}" runtime
+    for runtime in opengl-driver opengl-driver-32; do
+        [ -e "${root}/${runtime}" ] || continue
+        [ -e "${root}/${runtime}/lib/gbm/dri_gbm.so" ] || printf '%s\n' "${root}/${runtime}"
+    done
+}
+
+_nix_warn_missing_gbm_backends() {
+    local root="${1:-/run}" runtime
+    local -a missing=()
+    while IFS= read -r runtime; do
+        [ -n "${runtime}" ] && missing+=("${runtime}")
+    done < <(nix_gpu_missing_gbm_backends "$root")
+    ((${#missing[@]})) || return 0
+    printf 'Warning: the Nix graphics tree has no GBM backend at %s/lib/gbm. Nix GUI applications may fall back to software rendering; update the image or Nix GPU setup.\n' \
+        "${missing[*]}" >&2
+}
+
 _nix_gpu32_script() {
     local base="${SCRIPT_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
     printf '%s\n' "${base}/libs/nix-gpu32.bash"
@@ -3613,6 +3635,7 @@ nix_subsystem_ensure() {
             printf 'Warning: could not set up GPU acceleration for Nix packages.\n' >&2
         }
     fi
+    _nix_warn_missing_gbm_backends || true
     return 0
 }
 
