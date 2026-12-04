@@ -767,6 +767,7 @@
   "aur_arch_no_port": "PKGBUILD: arch array declares (${archs}) without an aarch64 port; this package does not support aarch64",
   "badge_tooltip_official": "Officially distributed by LinuxToys",
   "badge_tooltip_flathub_verified": "Flathub, developer verified",
+  "badge_tooltip_flatpak": "Flatpak repository",
   "badge_tooltip_curated": "Curated by LinuxToys",
   "badge_tooltip_native": "Native package repository",
   "badge_tooltip_appimage": "AppImage Community Catalog",

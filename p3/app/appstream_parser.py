@@ -21,7 +21,7 @@ _NIX_RUNTIME_CACHE = {}  # (path, scopes, stat) -> Rust NixCatalog
 # Persistent acceleration cache for the final LinuxToys-ready AppStream entries.
 # catalog.json remains authoritative; this file is disposable and regenerated
 # whenever any input represented by the runtime cache key changes.
-RUNTIME_CACHE_SCHEMA = 49
+RUNTIME_CACHE_SCHEMA = 50
 RUNTIME_CACHE_PATH = appstream_cache.CACHE_DIR / "runtime-entries-rs.bin"
 
 # Most recent inputs used to build the live runtime catalog. This is process-local
@@ -597,9 +597,12 @@ GENERIC_MAIN_CATEGORIES = (
 # Website of every catalog repository the app exposes, keyed by the origin
 # token a catalog entry carries in its "repo" field ("flathub", "snapcraft",
 # "homebrew/core", ...). Repository-list entries and AUR packages carry their
-# own URL in "repo" instead, so they never need a registration here. Native
-# distro packages are deliberately absent: they have no website specific to
-# them and their entries stay unlinked.
+# own URL in "repo" instead, so they never need a registration here. Flatpak
+# remotes are configured dynamically, so their entries carry the homepage/URL
+# reported by ``flatpak remotes`` in "flatpak_remote_url" and link that value
+# directly; the two built-in hubs stay listed here as a fallback. Native distro
+# packages are deliberately absent: they have no website specific to them and
+# their entries stay unlinked.
 #
 # When adding a new repository/catalog source to the app, register its URL
 # here so app pages link it (standardized in .ai/AGENTS.md -> Catalog
@@ -619,7 +622,8 @@ CATALOG_REPOSITORY_URLS = {
 
 # Fallback keyed by "appstream_source", for catalog sources whose website does
 # not depend on the origin token. Flatpak is deliberately absent: a Flatpak
-# entry must name its actual remote (flathub/flatpark), never a guessed one.
+# entry must link its actual remote through "flatpak_remote_url" (or the
+# registered Flathub/FlatPark fallback), never a guessed source-level website.
 CATALOG_SOURCE_URLS = {
     "snap": "https://snapcraft.io/store",
     "homebrew": "https://brew.sh/",
@@ -650,6 +654,12 @@ def repository_link(entry: dict) -> str:
         return repo
     if not entry.get("is_appstream_entry"):
         return ""
+    # Every configured Flatpak remote carries the homepage/URL it reported to
+    # ``flatpak remotes``. Prefer it over the known-hub map so custom remotes
+    # link their own site instead of falling back to Flathub.
+    remote_url = str(entry.get("flatpak_remote_url", "") or "").strip()
+    if remote_url.startswith(("https://", "http://")):
+        return remote_url
     link = CATALOG_REPOSITORY_URLS.get(repo.casefold())
     if link:
         return link
@@ -658,6 +668,38 @@ def repository_link(entry: dict) -> str:
 
 
 _FLATPAK_REMOTE_LABELS = {"flathub": "Flathub", "flatpark": "FlatPark"}
+
+
+def flatpak_remote_label(entry, remote="") -> str:
+    """Return the display name for one Flatpak remote.
+
+    The remote-provided title is authoritative for custom remotes; the two
+    built-in hubs keep their established brand spelling, and an untitled remote
+    falls back to its capitalized name.
+    """
+    title = ""
+    if isinstance(entry, dict):
+        title = str(entry.get("flatpak_remote_title", "") or "").strip()
+        remote = str(entry.get("flatpak_remote", "") or remote or "").strip()
+    else:
+        remote = str(entry or remote or "").strip()
+    if title:
+        return title
+    return (
+        _FLATPAK_REMOTE_LABELS.get(remote.casefold())
+        or remote.capitalize()
+        or "Flatpak"
+    )
+
+
+def repository_label(entry: dict) -> str:
+    """Return the app-page repository label for one catalog entry."""
+    if (
+        isinstance(entry, dict)
+        and str(entry.get("appstream_source", "") or "").strip() == "flatpak"
+    ):
+        return flatpak_remote_label(entry)
+    return str(entry.get("repo", "") or "").strip() if isinstance(entry, dict) else ""
 
 
 def _normalized_source_id(value) -> str:
@@ -729,12 +771,7 @@ def source_option_label(entry: dict, flatpak_scopes=None) -> str:
         entry.get("appstream_source") or entry.get("source") or ""
     ).strip()
     if source == "flatpak":
-        remote = str(entry.get("flatpak_remote", "") or "").strip()
-        label = (
-            _FLATPAK_REMOTE_LABELS.get(remote.casefold())
-            or remote.capitalize()
-            or "Flatpak"
-        )
+        label = flatpak_remote_label(entry)
         scope = str(entry.get("flatpak_scope", "") or "").strip()
         if scope == "system" and flatpak_scopes is not None and len(flatpak_scopes) > 1:
             label += " (system)"

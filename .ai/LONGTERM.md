@@ -104,3 +104,9 @@
 - Do not claim success solely from a textual match.
 - - It also matches a loader inside an uncalled function or a false conditional, and misses a multi-line `source \` continuation (the old simple grep would have matched the second line), so the new detection is more accurate overall but not complete.
 - - A regular file at `$OMZ_DIR` bypasses `omz_dir_is_repairable` entirely because line 149 checks only `-d`; it is moved at 159.
+
+## 2026-12-04 01:08 — session ses_dc17
+- - All changes must remain **uncommitted** in the working directory.
+- - **Rust:** Follow Rust best practices (e.g., idiomatic usage, error handling via `Result`).
+- - The final link step for the lib test binary (`_catalog_rs-<hash>`) failed because the PyO3 (0.24.2) symbols are unresolved — the Python shared library is not being linked into the test harness.
+- We need to rework the flatpak catalog system to fetch and display apps from all available repositories, linking them correctly on the app page headers, using a specialized icon when available like flathub, verified flathub and flatpark, otherwise using a fallback generic flatpak icon

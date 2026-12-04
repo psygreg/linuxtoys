@@ -12,9 +12,11 @@ import shutil
 import subprocess
 
 from . import manifest_helper
+from .appstream_parser import flatpak_remote_label
 
 
 _SOURCE_LABELS = {
+    "flatpak": "Flatpak",
     "flathub": "Flathub",
     "flatpark": "FlatPark",
     "snap": "Snap Store",
@@ -44,15 +46,20 @@ def _flatpak_supported_host():
         return False
 
 
-def _flatpak_remote_ready(remote, installation=""):
-    """Whether one Flatpak remote exists in the requested installation."""
+def _flatpak_remote_ready(remote, installation="", scope=""):
+    """Whether one Flatpak remote exists in the requested installation/scope."""
     executable = shutil.which("flatpak")
     if not executable:
         return False
     wanted = str(remote or "flathub").strip()
     installation = str(installation or "").strip()
-    if installation and installation != "default":
+    scope = str(scope or "").strip()
+    if scope == "user":
+        commands = [[executable, "--user", "remotes", "--columns=name"]]
+    elif installation and installation not in {"default", "user"}:
         commands = [[executable, f"--installation={installation}", "remotes", "--columns=name"]]
+    elif scope == "system":
+        commands = [[executable, "--system", "remotes", "--columns=name"]]
     else:
         commands = [
             [executable, "--user", "remotes", "--columns=name"],
@@ -126,7 +133,11 @@ def _aur_client_ready():
 
 def _flatpak_source(entry):
     remote = str(entry.get("flatpak_remote") or "flathub").strip().casefold()
-    return "flatpark" if remote == "flatpark" else "flathub"
+    if remote in {"flathub", "flatpark"}:
+        return remote
+    # Custom remotes are user-configured sources: there is no LinuxToys setup
+    # script for them, so they only need the generic Flatpak policy check.
+    return "flatpak"
 
 
 def source_kind(entry):
@@ -204,8 +215,11 @@ def setup_plan(entry, translations=None):
     if source in {"native", "none", "appimage", "nix", "nix-flake"}:
         return plan
 
-    if source in {"flathub", "flatpark"}:
-        remote = "flatpark" if source == "flatpark" else "flathub"
+    if source in {"flathub", "flatpark", "flatpak"}:
+        remote = str(
+            entry.get("flatpak_remote")
+            or ("flatpark" if source == "flatpark" else "flathub")
+        ).strip()
         if not _flatpak_supported_host():
             plan["ready"] = False
             plan["error"] = _error(
@@ -215,8 +229,22 @@ def setup_plan(entry, translations=None):
             )
             return plan
         if _flatpak_remote_ready(
-            remote, entry.get("flatpak_installation")
+            remote,
+            entry.get("flatpak_installation"),
+            entry.get("flatpak_scope"),
         ):
+            return plan
+        if source == "flatpak":
+            # A custom remote cannot be bootstrapped from the catalog: it must
+            # already be configured (which is also the only way its AppStream
+            # entries entered the catalog).
+            plan["ready"] = False
+            plan["error"] = _error(
+                translations,
+                "uri_flatpak_source_unavailable",
+                "{source} Flatpak support is not available on this system.",
+                source=flatpak_remote_label(entry),
+            )
             return plan
         script_id = "flatpark" if remote == "flatpark" else "flathub"
         if manifest_helper.find_script_by_id(script_id, translations) is None:

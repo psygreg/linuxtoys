@@ -12,6 +12,7 @@ Agents must adhere to standard best practices for the languages used:
 **Every repository/catalog source the app exposes must be linkable on app pages.**
 - When adding a new repository or catalog source to the app (a new Flatpak remote, AppStream source, store catalog, etc.), its repository URL must be registered in `CATALOG_REPOSITORY_URLS` in [p3/app/appstream_parser.py](../p3/app/appstream_parser.py) so the app-page repository label opens it.
 - Entries that already carry their own URL in `repo` (repository-list entries, AUR packages) need no registration — `repository_link()` links them as-is.
+- Dynamically configured Flatpak remotes are the exception: the catalog stores each remote's homepage/URL from `flatpak remotes` in `flatpak_remote_url`, and `repository_link()` prefers it. Only built-in fallbacks such as Flathub and FlatPark belong in `CATALOG_REPOSITORY_URLS`.
 - Native distro packages are never linked: they have no website specific to them.
 
 ## 🧪 Testing Requirement

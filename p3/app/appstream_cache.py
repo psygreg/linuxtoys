@@ -31,7 +31,7 @@ from . import _catalog_rs as _catalog_rs
 from .compat import get_linuxtoys_cache_dir
 
 
-CACHE_SCHEMA = 27
+CACHE_SCHEMA = 28
 CACHE_MAX_AGE = 14 * 24 * 60 * 60
 CHECKPOINT_EVERY = 100
 
@@ -1046,31 +1046,90 @@ def _flatpak_installations():
     return result
 
 
+def _flatpak_scope_args(scope, installation):
+    """Return the flatpak CLI scope arguments for one installation."""
+    if scope == "user":
+        return ["--user"]
+    if installation and installation != "default":
+        return [f"--installation={installation}"]
+    return ["--system"]
+
+
+def _flatpak_remote_table(cmd):
+    """Read one remote listing, tolerating older flatpak column sets.
+
+    ``title``/``homepage`` are available in current flatpak releases; when an
+    older build rejects them, retry with the URL column and finally with names
+    only so the catalog still lists every configured remote.
+    """
+    for columns in ("name,title,url,homepage", "name,url", "name"):
+        try:
+            proc = subprocess.run(
+                [*cmd, "remotes", f"--columns={columns}"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if proc.returncode == 0:
+            return proc.stdout, columns
+    return "", ""
+
+
 def _configured_flatpak_remotes():
-    """Enumerate configured remotes without requiring libflatpak GI bindings."""
+    """Enumerate every configured remote without requiring libflatpak GI bindings.
+
+    Flatpak's own remote list only returns enabled remotes unless
+    ``--show-disabled`` is passed, which is exactly the catalog policy: a
+    disabled remote's applications cannot be installed without enabling it
+    first. Alongside the remote name, keep the user-facing title and the remote
+    homepage/URL so app-page repository labels can link arbitrary remotes.
+    """
     remotes = []
     if not shutil.which("flatpak"):
         return remotes
     for scope, installation, root in _flatpak_installations():
-        cmd = ["flatpak"]
-        if scope == "user":
-            cmd.append("--user")
-        elif installation == "default":
-            cmd.append("--system")
-        else:
-            cmd.append(f"--installation={installation}")
-        cmd += ["remotes", "--columns=name"]
-        try:
-            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=15, check=False)
-        except (OSError, subprocess.SubprocessError):
-            continue
-        if proc.returncode != 0:
-            continue
-        for line in proc.stdout.splitlines():
-            remote = line.strip()
-            if not remote or remote.lower() == "name":
+        cmd = ["flatpak", *_flatpak_scope_args(scope, installation)]
+        output, columns = _flatpak_remote_table(cmd)
+        for raw in output.splitlines():
+            line = raw.rstrip("\r\n")
+            if not line.strip():
                 continue
-            remotes.append({"scope": scope, "installation": installation, "root": root, "remote": remote})
+            if columns == "name":
+                name = line.strip()
+                title = url = homepage = ""
+            else:
+                fields = line.split("\t")
+                name = fields[0].strip()
+                title = fields[1].strip() if "title" in columns and len(fields) > 1 else ""
+                offset = 2 if "title" in columns else 1
+                url = fields[offset].strip() if len(fields) > offset else ""
+                homepage = (
+                    fields[offset + 1].strip()
+                    if "homepage" in columns and len(fields) > offset + 1
+                    else ""
+                )
+            if not name or name.lower() == "name":
+                continue
+            web_url = next(
+                (
+                    value
+                    for value in (homepage, url)
+                    if value.startswith(("https://", "http://"))
+                ),
+                "",
+            )
+            remotes.append({
+                "scope": scope,
+                "installation": installation,
+                "root": root,
+                "remote": name,
+                "title": title,
+                "url": web_url,
+            })
     return remotes
 
 
@@ -1123,30 +1182,27 @@ def _flatpak_eol_app_ids(source):
 
 
 def _refresh_missing_flatpak_appstream():
-    """Refresh FlatPark/Flathub AppStream metadata when an installation has none.
+    """Refresh AppStream metadata for configured remotes that have none cached.
 
     Flatpak normally refreshes this metadata itself, but a newly added remote can
     exist before its local AppStream database has been populated. Keep this as a
-    narrow safeguard: only installations with a configured catalog remote and no
-    local AppStream directory for it are refreshed.
+    narrow safeguard: only installations with a configured remote and no local
+    AppStream directory for it are refreshed.
     """
     if not _flatpak_supported_host() or not shutil.which("flatpak"):
         return
 
     for remote in _configured_flatpak_remotes():
-        if remote["remote"] not in ("flathub", "flatpark"):
-            continue
         if (remote["root"] / "appstream" / remote["remote"]).is_dir():
             continue
 
-        cmd = ["flatpak"]
-        if remote["scope"] == "user":
-            cmd.append("--user")
-        elif remote["installation"] == "default":
-            cmd.append("--system")
-        else:
-            cmd.append(f"--installation={remote['installation']}")
-        cmd += ["update", "--appstream", remote["remote"]]
+        cmd = [
+            "flatpak",
+            *_flatpak_scope_args(remote["scope"], remote["installation"]),
+            "update",
+            "--appstream",
+            remote["remote"],
+        ]
 
         # With terminal progress enabled, let flatpak's own output through: the
         # metadata download can legitimately take most of the command's timeout
@@ -1172,18 +1228,17 @@ def _refresh_missing_flatpak_appstream():
 
 
 def _flatpak_appstream_sources():
-    """Locate locally cached AppStream catalogs for configured Flatpak remotes."""
+    """Locate locally cached AppStream catalogs for every configured Flatpak remote.
+
+    Every Flatpak remote publishes AppStream metadata at the same per-remote
+    location, so the catalog does not need a hardcoded list of supported hubs:
+    ``pkg_flat`` installs from whichever remote the entry names.
+    """
     if not _flatpak_supported_host():
         return []
 
     sources = []
     for remote in _configured_flatpak_remotes():
-        # LinuxToys installs from the remotes below (pkg_flat accepts --remote
-        # and bootstraps each through call_script <remote>). Every other
-        # user-configured Flatpak remote stays out of the catalog until its
-        # install source is supported here.
-        if remote["remote"] not in ("flathub", "flatpark"):
-            continue
         base = remote["root"] / "appstream" / remote["remote"]
         if not base.is_dir():
             continue
@@ -1220,6 +1275,8 @@ def _load_flatpak_components(generation, *, starter=False):
             "scope": source.get("scope", ""),
             "installation": source.get("installation", ""),
             "remote": source.get("remote", ""),
+            "remote_title": source.get("title", ""),
+            "remote_url": source.get("url", ""),
             "arch": source.get("arch", ""),
             "appstream_dir": os.fspath(source.get("appstream_dir", "")),
             "media_baseurl": "",
@@ -1428,7 +1485,7 @@ def _native_source_fingerprint(inventory=None):
 
 
 def _flatpak_source_fingerprint():
-    """Fingerprint Flathub configuration and its locally cached AppStream data."""
+    """Fingerprint configured Flatpak remotes and their cached AppStream data."""
     if not _flatpak_supported_host():
         return "unsupported"
 
@@ -1439,6 +1496,8 @@ def _flatpak_source_fingerprint():
             source["scope"],
             source["installation"],
             source["remote"],
+            source.get("title", ""),
+            source.get("url", ""),
             source["arch"],
             path_state,
         ))

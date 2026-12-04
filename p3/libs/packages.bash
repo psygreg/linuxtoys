@@ -1113,10 +1113,10 @@ _flatpak_runtime_extension_delta() {
 }
 
 pkg_flat() {
-    # --remote selects the Flatpak destination: "flathub" by default, any other
-    # configured-through-LinuxToys remote (FlatPark) once given by name. The
-    # remote's bootstrap script configures it (plus whatever runtimes it needs)
-    # and owns its own session idempotency.
+    # --remote selects the Flatpak destination: "flathub" by default, or any
+    # configured remote (FlatPark, a vendor hub, ...) given by name. Catalog
+    # remotes are configured on the host before their AppStream apps appear;
+    # LinuxToys' own bootstrap scripts own their session idempotency.
     local _skip_user=0
     local _next_remote=0 _next_scope=0 _explicit_scope=""
     local _remote="flathub"
@@ -1147,7 +1147,7 @@ pkg_flat() {
     done
     [[ $_next_remote -eq 0 && $_next_scope -eq 0 ]] || die "$PKG_FLAT_ARG_REQUIRES_VALUE"
     if [[ "$_remote" != "flathub" ]]; then
-        [[ "$_remote" =~ ^[a-z0-9][a-z0-9._-]*$ ]] \
+        [[ "$_remote" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] \
             || die "pkg_flat: unsupported Flatpak remote: $_remote"
     fi
 

@@ -1,7 +1,7 @@
 import os
 
 from .gtk_common import Gtk, escape_markup, load_scaled_pixbuf
-from .appstream_parser import repository_link
+from .appstream_parser import repository_label, repository_link
 from . import get_icon_path, gui_rs
 
 class InfosHead(Gtk.Box):
@@ -29,31 +29,10 @@ class InfosHead(Gtk.Box):
     def _update_header_labels(self, script_info: dict):
         name = escape_markup(script_info.get("name", ""))
         description = str(script_info.get("description", "") or "")
-        repo = str(script_info.get("repo", "") or "").strip()
 
         self.label_name.set_markup(f"<big><big><b>{name}</b></big></big>")
         self.label_desc.set_text(description)
-
-        if repo:
-            repo_display = escape_markup(
-                repo.replace("https://", "").replace("http://", "").rstrip("/")
-            )
-            link = repository_link(script_info)
-            if link:
-                # Real upstream URL (repository-list entries, AUR packages) or
-                # the catalog's own website (Flathub, Snapcraft, Brew, ...).
-                # Native distro packages stay plain text: no link exists.
-                self.label_repo.set_markup(
-                    f"<a href='{escape_markup(link)}'>{repo_display}</a>"
-                )
-            else:
-                self.label_repo.set_text(
-                    repo.replace("https://", "").replace("http://", "").rstrip("/")
-                )
-            self.label_repo.show()
-        else:
-            self.label_repo.set_text("")
-            self.label_repo.hide()
+        self.update_repository(script_info)
 
         icon_value = str(script_info.get("icon") or "local-script.svg")
         icon_size = 100
@@ -86,3 +65,27 @@ class InfosHead(Gtk.Box):
             # Named icons belong to the active GTK icon theme.
             self.icon_head.set_from_icon_name(icon_value, Gtk.IconSize.DIALOG)
             self.icon_head.set_pixel_size(icon_size)
+
+    def update_repository(self, script_info: dict):
+        """Render the repository row/link for one source entry."""
+        repo = repository_label(script_info)
+        if repo:
+            repo_display = escape_markup(
+                repo.replace("https://", "").replace("http://", "").rstrip("/")
+            )
+            link = repository_link(script_info)
+            if link:
+                # Real upstream URL (repository-list entries, AUR packages) or
+                # the selected catalog/Flatpak remote's website. Native distro
+                # packages stay plain text: no link exists.
+                self.label_repo.set_markup(
+                    f"<a href='{escape_markup(link)}'>{repo_display}</a>"
+                )
+            else:
+                self.label_repo.set_text(
+                    repo.replace("https://", "").replace("http://", "").rstrip("/")
+                )
+            self.label_repo.show()
+        else:
+            self.label_repo.set_text("")
+            self.label_repo.hide()

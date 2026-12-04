@@ -286,7 +286,7 @@ fn adapt_appstream_maps_values(components:Vec<serde_json::Map<String,Value>>, ca
         let (name,_)=localized(&m,"localized_names",lang,m.get("name").cloned().unwrap_or(Value::String(String::new())));let(summary,_)=localized(&m,"localized_summaries",lang,m.get("summary").cloned().unwrap_or(Value::String(String::new())));let(dev,_)=localized(&m,"localized_developers",lang,m.get("developer").cloned().unwrap_or(Value::String(String::new())));let(blocks,bloc)=localized(&m,"localized_descriptions",lang,m.get("description_blocks").cloned().unwrap_or_else(||Value::Array(vec![])));let shots=clean_screens(m.get("screenshots"));let source=m.get("source").and_then(Value::as_str).unwrap_or("native");let flat=source=="flatpak";let snap=source=="snap";let origin=m.get("origin").and_then(Value::as_str).unwrap_or("");let scope=m.get("flatpak_scope").and_then(Value::as_str).unwrap_or("");let long=flatten_blocks(&blocks);
         let mut e=serde_json::Map::new();macro_rules! s { ($k:expr, $v:expr) => {{ let _ = e.insert($k.into(), Value::String($v.to_string())); }} }
         s!("id",id);e.insert("name".into(),name);s!("appstream_canonical_name",m.get("name").and_then(Value::as_str).unwrap_or(id));e.insert("description".into(),summary);s!("description_tag","");e.insert("description_localized".into(),Value::Bool(has_localized(&m,"localized_summaries",lang)));s!("long_description",long);e.insert("long_description_blocks".into(),blocks);s!("long_description_locale",bloc);s!("long_description_tag","");s!("long_description_format",m.get("metadata_description_format").and_then(Value::as_str).filter(|value|!value.is_empty()).unwrap_or(if snap{"markdown"}else{"appstream"}));e.insert("screenshots".into(),shots.clone());
-        for(k,src)in [("homepage_url","homepage"),("donate","donation"),("donate_url","donation"),("license","license")]{s!(k,m.get(src).and_then(Value::as_str).unwrap_or(""));}e.insert("developer".into(),dev);let icon_value=if brew{"brewpkg.webp"}else if nix{let candidate=m.get("icon").and_then(Value::as_str).unwrap_or("");if source_icon_rank_rs(candidate)>1{candidate}else{"nix.svg"}}else{m.get("icon").and_then(Value::as_str).unwrap_or("application-x-executable")};s!("icon",icon_value);s!("category",category);s!("type",if flat{"flathub"}else if snap{"snap"}else if brew{"homebrew"}else if nix{"nix"}else if source=="appimage"{"appimage"}else{"native"});e.insert("package-name".into(),if flat||snap||brew||nix||source=="appimage"{Value::String(packages.first().cloned().unwrap_or_else(||id.into()))}else{Value::Array(packages.iter().cloned().map(Value::String).collect())});s!("repo",if origin.is_empty(){"appstream"}else{origin});for(k,v)in [("revert","yes"),("reboot","no")]{s!(k,v)}for k in ["is_script","is_repo_entry","is_appstream_entry"]{e.insert(k.into(),Value::Bool(true));}e.insert("is_subcategory".into(),Value::Bool(false));s!("appstream_id",id);s!("appstream_launchable",m.get("launchable").and_then(Value::as_str).unwrap_or(""));s!("appstream_source",source);s!("appstream_origin",origin);for k in ["flatpak_remote","flatpak_scope","flatpak_installation","flatpak_ref","flatpak_arch","flatpak_branch"]{s!(k,m.get(k).and_then(Value::as_str).unwrap_or(""));}for k in ["snap_name","snap_id","snap_channel","snap_confinement"]{s!(k,m.get(k).and_then(Value::as_str).unwrap_or(""));}e.insert("overrides".into(),if flat&&scope=="system"{serde_json::json!({"skip-user":true})}else{serde_json::json!({})});for k in ["review_rating","review_count"]{e.insert(k.into(),m.get(k).cloned().unwrap_or(Value::Null));}s!("appstream_version",m.get("version").and_then(Value::as_str).unwrap_or(""));s!("repo_app_id",id);e.insert("is_new".into(),Value::Bool(false));e.insert("is_verified".into(),Value::Bool(flat&&m.get("verified").and_then(Value::as_bool).unwrap_or(false)));s!("native_distro_badge",if flat||snap||brew||nix||source=="appimage"{""}else{native_badge});s!("appstream_badge",if flat{if origin=="flatpark"{"distros/flatpark.webp"}else{"distros/flathub.webp"}}else if snap{"snapbadge.webp"}else if brew{"brew.png"}else if nix{"nix.svg"}else if source=="appimage"{"appimages.webp"}else{""});e.insert("has_app_page".into(),Value::Bool(brew||nix||source=="appimage"||!long.is_empty()||shots.as_array().is_some_and(|a|!a.is_empty())));s!("path",format!("appstream://{source}/{id}"));
+        for(k,src)in [("homepage_url","homepage"),("donate","donation"),("donate_url","donation"),("license","license")]{s!(k,m.get(src).and_then(Value::as_str).unwrap_or(""));}e.insert("developer".into(),dev);let icon_value=if brew{"brewpkg.webp"}else if nix{let candidate=m.get("icon").and_then(Value::as_str).unwrap_or("");if source_icon_rank_rs(candidate)>1{candidate}else{"nix.svg"}}else{m.get("icon").and_then(Value::as_str).unwrap_or("application-x-executable")};s!("icon",icon_value);s!("category",category);s!("type",if flat{"flathub"}else if snap{"snap"}else if brew{"homebrew"}else if nix{"nix"}else if source=="appimage"{"appimage"}else{"native"});e.insert("package-name".into(),if flat||snap||brew||nix||source=="appimage"{Value::String(packages.first().cloned().unwrap_or_else(||id.into()))}else{Value::Array(packages.iter().cloned().map(Value::String).collect())});s!("repo",if origin.is_empty(){"appstream"}else{origin});for(k,v)in [("revert","yes"),("reboot","no")]{s!(k,v)}for k in ["is_script","is_repo_entry","is_appstream_entry"]{e.insert(k.into(),Value::Bool(true));}e.insert("is_subcategory".into(),Value::Bool(false));s!("appstream_id",id);s!("appstream_launchable",m.get("launchable").and_then(Value::as_str).unwrap_or(""));s!("appstream_source",source);s!("appstream_origin",origin);for k in ["flatpak_remote","flatpak_remote_title","flatpak_remote_url","flatpak_scope","flatpak_installation","flatpak_ref","flatpak_arch","flatpak_branch"]{s!(k,m.get(k).and_then(Value::as_str).unwrap_or(""));}for k in ["snap_name","snap_id","snap_channel","snap_confinement"]{s!(k,m.get(k).and_then(Value::as_str).unwrap_or(""));}e.insert("overrides".into(),if flat&&scope=="system"{serde_json::json!({"skip-user":true})}else{serde_json::json!({})});for k in ["review_rating","review_count"]{e.insert(k.into(),m.get(k).cloned().unwrap_or(Value::Null));}s!("appstream_version",m.get("version").and_then(Value::as_str).unwrap_or(""));s!("repo_app_id",id);e.insert("is_new".into(),Value::Bool(false));let flat_verified=flat&&m.get("verified").and_then(Value::as_bool).unwrap_or(false);e.insert("is_verified".into(),Value::Bool(flatpak_is_verified_rs(origin,flat_verified)));s!("native_distro_badge",if flat||snap||brew||nix||source=="appimage"{""}else{native_badge});s!("appstream_badge",if flat{flatpak_badge_rs(origin,flat_verified)}else if snap{"snapbadge.webp"}else if brew{"brew.png"}else if nix{"nix.svg"}else if source=="appimage"{"appimages.webp"}else{""});e.insert("has_app_page".into(),Value::Bool(brew||nix||source=="appimage"||!long.is_empty()||shots.as_array().is_some_and(|a|!a.is_empty())));s!("path",format!("appstream://{source}/{id}"));
         if source=="appimage" {
             e.insert("appimage_links".into(),m.get("appimage_links").cloned().unwrap_or(Value::Array(vec![])));
             e.insert("appimage_needs_resolution".into(),Value::Bool(true));
@@ -1435,6 +1435,22 @@ fn normalize_flatpak_extension_rs(component: &XmlNode, source: &serde_json::Map<
     Some(m)
 }
 
+fn flatpak_badge_rs(origin: &str, verified: bool) -> &'static str {
+    if origin.eq_ignore_ascii_case("flatpark") {
+        "distros/flatpark.webp"
+    } else if origin.eq_ignore_ascii_case("flathub") {
+        if verified { "verified.svg" } else { "distros/flathub.webp" }
+    } else {
+        // Any other configured remote uses the generic Flatpak fallback.
+        "flathub.svg"
+    }
+}
+
+fn flatpak_is_verified_rs(origin: &str, verified: bool) -> bool {
+    // AppStream's developer-verification marker is a Flathub convention.
+    verified && origin.eq_ignore_ascii_case("flathub")
+}
+
 fn normalize_flatpak_component_rs(component:&XmlNode, source:&serde_json::Map<String,Value>, eol:&std::collections::HashSet<String>, _now:i64)->Option<serde_json::Map<String,Value>>{
     let id=default_localized_text_rs(component,"id"); let app_id=id.strip_suffix(".desktop").unwrap_or(&id).to_string(); if eol.contains(&id)||eol.contains(&app_id){return None}
     let name=default_localized_text_rs(component,"name");let summary=default_localized_text_rs(component,"summary");
@@ -1442,13 +1458,13 @@ fn normalize_flatpak_component_rs(component:&XmlNode, source:&serde_json::Map<St
     let mut developer=default_localized_text_rs(component,"developer_name");if developer.is_empty(){if let Some(d)=component.child("developer"){developer=default_localized_text_rs(d,"name")}}
     let media=source.get("media_baseurl").and_then(Value::as_str).unwrap_or("");let mut screenshots=Vec::new();if let Some(ss)=component.child("screenshots"){for shot in ss.children_named("screenshot"){let mut seen=std::collections::HashSet::new();let mut imgs=Vec::new();for im in shot.children_named("image"){let v=im.text_trimmed();let candidate=if v.starts_with("http://")||v.starts_with("https://"){v}else if !media.is_empty(){join_url_rs(media,&v)}else{String::new()};if candidate.is_empty()||!seen.insert(candidate.clone()){continue}let w=im.attrs.get("width").and_then(|x|x.parse::<i64>().ok()).unwrap_or(0).max(0);let h=im.attrs.get("height").and_then(|x|x.parse::<i64>().ok()).unwrap_or(0).max(0);imgs.push(serde_json::json!({"url":candidate,"width":w,"height":h}));}imgs.sort_by_key(|v|(v.get("width").and_then(Value::as_i64).unwrap_or(0),v.get("height").and_then(Value::as_i64).unwrap_or(0)));if !imgs.is_empty(){screenshots.push(serde_json::json!({"images":imgs}));}}}
     let url_of=|kind:&str|component.children_named("url").find(|n|n.attrs.get("type").map(String::as_str)==Some(kind)).map(XmlNode::text_trimmed).unwrap_or_default();
-    let remote=source.get("remote").and_then(Value::as_str).unwrap_or("");let scope=source.get("scope").and_then(Value::as_str).unwrap_or("");let installation=source.get("installation").and_then(Value::as_str).unwrap_or("");let dir=source.get("appstream_dir").and_then(Value::as_str).unwrap_or("");
+    let remote=source.get("remote").and_then(Value::as_str).unwrap_or("");let remote_title=source.get("remote_title").and_then(Value::as_str).unwrap_or("");let remote_url=source.get("remote_url").and_then(Value::as_str).unwrap_or("");let scope=source.get("scope").and_then(Value::as_str).unwrap_or("");let installation=source.get("installation").and_then(Value::as_str).unwrap_or("");let dir=source.get("appstream_dir").and_then(Value::as_str).unwrap_or("");
     let verified=component.child("custom").into_iter().flat_map(|n|n.children_named("value")).find(|n|n.attrs.get("key").map(String::as_str)==Some("flathub::verification::verified")).is_some_and(|n|n.text_trimmed().eq_ignore_ascii_case("true"));
     let version=component.child("releases").and_then(|r|r.child("release")).and_then(|r|r.attrs.get("version")).cloned().unwrap_or_default();
     let localized_names=localized_text_values_rs(component,"name");let localized_summaries=localized_text_values_rs(component,"summary");let localized_desc=localized_description_values_rs(component);let localized_devs={let a=localized_text_values_rs(component,"developer_name");if !a.is_empty(){a}else{component.child("developer").map(|d|localized_text_values_rs(d,"name")).unwrap_or_default()}};
-    let raw_hash={use sha2::{Digest,Sha256};let mut h=Sha256::new();h.update(format!("{}\0{}\0{}\0{}\0{}\0{}",scope,installation,remote,source.get("arch").and_then(Value::as_str).unwrap_or(""),media,dir));let mut stable=String::new();stable_xml_repr(component,&mut stable);h.update(stable.as_bytes());format!("{:x}",h.finalize())};
+    let raw_hash={use sha2::{Digest,Sha256};let mut h=Sha256::new();h.update(format!("{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",scope,installation,remote,source.get("arch").and_then(Value::as_str).unwrap_or(""),media,dir,source.get("remote_title").and_then(Value::as_str).unwrap_or(""),source.get("remote_url").and_then(Value::as_str).unwrap_or("")));let mut stable=String::new();stable_xml_repr(component,&mut stable);h.update(stable.as_bytes());format!("{:x}",h.finalize())};
     let mut m=serde_json::Map::new();macro_rules! ins{($k:expr,$v:expr)=>{m.insert($k.into(),$v);}}
-    ins!("identity",Value::String(format!("flatpak:{scope}:{installation}:{remote}:{id}")));ins!("_metadata_hash",Value::String(raw_hash));ins!("id",Value::String(id.clone()));ins!("name",Value::String(name));ins!("summary",Value::String(summary));ins!("description_blocks",default_description_rs(component));ins!("localized_names",Value::Object(localized_names));ins!("localized_summaries",Value::Object(localized_summaries));ins!("localized_descriptions",Value::Object(localized_desc));ins!("localized_developers",Value::Object(localized_devs));ins!("packages",Value::Array(vec![Value::String(app_id)]));ins!("categories",Value::Array(categories));ins!("launchable",Value::String(launchable_rs(component,&id)));ins!("icon",Value::String(flatpak_icon_rs(component,dir,&id)));ins!("screenshots",Value::Array(screenshots));ins!("homepage",Value::String(url_of("homepage")));ins!("donation",Value::String(url_of("donation")));ins!("license",Value::String(default_localized_text_rs(component,"project_license")));ins!("developer",Value::String(developer));ins!("verified",Value::Bool(verified));ins!("origin",Value::String(remote.into()));ins!("source",Value::String("flatpak".into()));ins!("version",Value::String(version));ins!("flatpak_remote",Value::String(remote.into()));ins!("flatpak_scope",Value::String(scope.into()));ins!("flatpak_installation",Value::String(installation.into()));let bundle=flatpak_bundle_ref_rs(component);if !bundle.is_empty(){let parts:Vec<String>=bundle.split('/').map(str::to_string).collect();ins!("flatpak_ref",Value::String(bundle));if parts.len()>2{ins!("flatpak_arch",Value::String(parts[2].clone()));}if parts.len()>3{ins!("flatpak_branch",Value::String(parts[3].clone()));}}Some(m)
+    ins!("identity",Value::String(format!("flatpak:{scope}:{installation}:{remote}:{id}")));ins!("_metadata_hash",Value::String(raw_hash));ins!("id",Value::String(id.clone()));ins!("name",Value::String(name));ins!("summary",Value::String(summary));ins!("description_blocks",default_description_rs(component));ins!("localized_names",Value::Object(localized_names));ins!("localized_summaries",Value::Object(localized_summaries));ins!("localized_descriptions",Value::Object(localized_desc));ins!("localized_developers",Value::Object(localized_devs));ins!("packages",Value::Array(vec![Value::String(app_id)]));ins!("categories",Value::Array(categories));ins!("launchable",Value::String(launchable_rs(component,&id)));ins!("icon",Value::String(flatpak_icon_rs(component,dir,&id)));ins!("screenshots",Value::Array(screenshots));ins!("homepage",Value::String(url_of("homepage")));ins!("donation",Value::String(url_of("donation")));ins!("license",Value::String(default_localized_text_rs(component,"project_license")));ins!("developer",Value::String(developer));ins!("verified",Value::Bool(verified));ins!("origin",Value::String(remote.into()));ins!("source",Value::String("flatpak".into()));ins!("version",Value::String(version));ins!("flatpak_remote",Value::String(remote.into()));ins!("flatpak_remote_title",Value::String(remote_title.into()));ins!("flatpak_remote_url",Value::String(remote_url.into()));ins!("flatpak_scope",Value::String(scope.into()));ins!("flatpak_installation",Value::String(installation.into()));let bundle=flatpak_bundle_ref_rs(component);if !bundle.is_empty(){let parts:Vec<String>=bundle.split('/').map(str::to_string).collect();ins!("flatpak_ref",Value::String(bundle));if parts.len()>2{ins!("flatpak_arch",Value::String(parts[2].clone()));}if parts.len()>3{ins!("flatpak_branch",Value::String(parts[3].clone()));}}Some(m)
 }
 
 
@@ -4506,6 +4522,64 @@ mod appimage_source_tests {
             .collect();
         assert!(keys.contains(&"flatpak:user:user:flathub".to_string()), "{keys:?}");
         assert!(keys.contains(&"flatpak:system:default:flatpark".to_string()), "{keys:?}");
+    }
+
+    #[test]
+    fn flatpak_badges_keep_brand_icons_and_use_generic_fallback() {
+        assert_eq!(flatpak_badge_rs("flathub", false), "distros/flathub.webp");
+        assert_eq!(flatpak_badge_rs("flathub", true), "verified.svg");
+        assert_eq!(flatpak_badge_rs("FLATHUB", true), "verified.svg");
+        assert_eq!(flatpak_badge_rs("flatpark", true), "distros/flatpark.webp");
+        assert_eq!(flatpak_badge_rs("vendor-hub", false), "flathub.svg");
+        assert_eq!(flatpak_badge_rs("vendor-hub", true), "flathub.svg");
+    }
+
+    #[test]
+    fn flatpak_verification_is_flathub_only() {
+        assert!(flatpak_is_verified_rs("flathub", true));
+        assert!(flatpak_is_verified_rs("Flathub", true));
+        assert!(!flatpak_is_verified_rs("flatpark", true));
+        assert!(!flatpak_is_verified_rs("vendor-hub", true));
+        assert!(!flatpak_is_verified_rs("flathub", false));
+    }
+
+    #[test]
+    fn flatpak_components_carry_remote_title_and_url() {
+        let xml = br#"<components><component><id>org.example.App</id><name>Example</name><summary>Summary</summary><categories><category>Utility</category></categories></component></components>"#;
+        let root = parse_xml_tree(xml).unwrap();
+        let component = root.children_named("component").next().unwrap();
+        let source = serde_json::json!({
+            "scope": "user",
+            "installation": "user",
+            "remote": "vendor-hub",
+            "remote_title": "Vendor Hub",
+            "remote_url": "https://vendor.example/",
+            "arch": "x86_64",
+            "appstream_dir": "/tmp/appstream",
+            "media_baseurl": ""
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        let app = normalize_flatpak_component_rs(
+            component,
+            &source,
+            &std::collections::HashSet::new(),
+            0,
+        )
+        .unwrap();
+        assert_eq!(
+            app.get("flatpak_remote_title").and_then(Value::as_str),
+            Some("Vendor Hub"),
+        );
+        assert_eq!(
+            app.get("flatpak_remote_url").and_then(Value::as_str),
+            Some("https://vendor.example/"),
+        );
+        assert_eq!(
+            app.get("flatpak_remote").and_then(Value::as_str),
+            Some("vendor-hub"),
+        );
     }
 }
 

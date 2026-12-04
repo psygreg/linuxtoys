@@ -1169,8 +1169,8 @@ def compose_install_script(entry) -> str:
             raise ValueError("No Flatpak package name matches this operating system")
 
         # AppStream entries carry the Flatpak remote their metadata came from
-        # (flathub, flatpark); the default stays flathub so repo-list entries
-        # and hand-built entries keep their existing behavior.
+        # (any configured remote); the default stays flathub so repo-list
+        # entries and hand-built entries keep their existing behavior.
         remote = str(entry.get("flatpak_remote") or "").strip()
         remote_flag = f" --remote {shlex.quote(remote)}" if remote and remote.casefold() != "flathub" else ""
         skip_user_flag = " --skip-user" if _skip_user_override(entry) else ""

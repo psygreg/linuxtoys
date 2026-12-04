@@ -40,6 +40,8 @@ _BADGE_TOOLTIPS = {
     "distros/ubuntu": ("badge_tooltip_native", "Native package repository"),
     "distros/flathub": (None, "Flathub"),
     "distros/flatpark": (None, "FlatPark"),
+    # Generic fallback artwork for a Flatpak remote without dedicated branding.
+    "flathub": ("badge_tooltip_flatpak", "Flatpak repository"),
     "appimages": ("badge_tooltip_appimage", "AppImage Community Catalog"),
     "aur": ("badge_tooltip_aur", "Arch User Repository"),
     "brew": (None, "Homebrew"),

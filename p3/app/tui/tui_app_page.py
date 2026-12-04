@@ -27,7 +27,11 @@ from textual.widgets import (
 )
 
 from app import appstream_cache, installed_packages, nix_extensions, nix_queue, nix_services
-from app.appstream_parser import repository_link
+from app.appstream_parser import (
+    flatpak_remote_label,
+    repository_label,
+    repository_link,
+)
 
 __all__ = ["AppPageWidget", "FeaturedCard", "show_app_page", "hide_app_page"]
 
@@ -460,14 +464,6 @@ class AppPageWidget(Vertical):
             or ""
         )
 
-    # Remote display names for the Flatpak sources LinuxToys installs from.
-    _FLATPAK_SOURCE_LABELS = {"flathub": "Flathub", "flatpark": "FlatPark"}
-
-    @classmethod
-    def _flatpak_remote_label(cls, remote: str) -> str:
-        remote = str(remote or "").strip() or "flathub"
-        return cls._FLATPAK_SOURCE_LABELS.get(remote.casefold()) or remote.capitalize()
-
     @staticmethod
     def _source_key(entry: Mapping[str, Any]) -> str:
         source = str(entry.get("appstream_source", "") or "").strip()
@@ -507,8 +503,7 @@ class AppPageWidget(Vertical):
         source = str(entry.get("appstream_source", "") or "").strip()
         if source == "flatpak":
             scope = str(entry.get("flatpak_scope", "") or "").strip()
-            remote = str(entry.get("flatpak_remote", "") or "").strip()
-            label = self._flatpak_remote_label(remote)
+            label = flatpak_remote_label(entry)
             if scope == "system" and self._has_multiple_flatpak_scopes():
                 return (
                     f"{label} ({self._t('app_page_source_system', 'system')})"
@@ -564,7 +559,7 @@ class AppPageWidget(Vertical):
         verified entries, a cyan diamond for LinuxToys scripts and
         repository entries, and a dimmed diamond for AppStream entries.
         """
-        info = self.script_info
+        info = self._selected
         developer = str(info.get("developer", "") or "").strip()
         if not developer:
             return None
@@ -589,9 +584,9 @@ class AppPageWidget(Vertical):
         stars out of 5, followed by the review count. Invalid ratings and
         zero counts are hidden.
         """
-        info = self.script_info
+        info = self._selected
         text = Text()
-        repo = str(info.get("repo", "") or "").strip()
+        repo = repository_label(info)
         if repo:
             link = repository_link(info)
             if link:
@@ -610,6 +605,32 @@ class AppPageWidget(Vertical):
                 text.append(f"★ {rating / 20.0:.1f}", style="bold yellow")
                 text.append(f" ({count})")
         return text if text.plain else None
+
+    def _refresh_source_metadata(self) -> None:
+        """Refresh the header metadata after the install source changes."""
+        developer = self._developer_text()
+        try:
+            widget = self.query_one("#app-developer", Static)
+        except NoMatches:
+            widget = None
+        if widget is not None:
+            if developer is None:
+                widget.display = False
+            else:
+                widget.update(developer)
+                widget.display = True
+
+        meta = self._meta_text()
+        try:
+            widget = self.query_one("#app-meta", Static)
+        except NoMatches:
+            widget = None
+        if widget is not None:
+            if meta is None:
+                widget.display = False
+            else:
+                widget.update(meta)
+                widget.display = True
 
     def _commerce_label(
         self, kind: str, options: Sequence[Mapping[str, Any]]
@@ -1899,6 +1920,7 @@ class AppPageWidget(Vertical):
             if event.value is _BLANK:
                 return
             self._selected = self._source_options[int(event.value)]
+            self._refresh_source_metadata()
             self._close_rating_confirmation()
             self._rated, self._user_rating, self._can_rate = False, None, False
             self._refresh_rating()

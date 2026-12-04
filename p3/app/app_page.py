@@ -26,6 +26,7 @@ from . import (
 from .gtk_dialogs import run_message_dialog
 from .lang_utils import detect_system_language
 from . import translate_helper
+from .appstream_parser import flatpak_remote_label
 from .source_badges import badge_tooltip_text
 
 
@@ -146,7 +147,7 @@ class AppPageView(Gtk.Box):
         self._services_view = None
         self.connect("destroy", self._on_destroy)
         self.header = InfosHead(self.translations, show_terminal_controls=False)
-        self.header._update_header_labels(script_info)
+        self.header._update_header_labels(self._selected_install_info)
         app_icon = str(script_info.get("icon", "") or "").strip()
         if app_icon.startswith(("https://", "http://", "/v2/")):
             gui_rs.set_image_source(self.header.icon_head, icon_name=app_icon, size=100)
@@ -1485,32 +1486,59 @@ class AppPageView(Gtk.Box):
         return False
 
 
-    def _build_developer_line(self):
-        developer = str(self.script_info.get("developer", "") or "").strip()
-        if not developer:
-            return
-
+    def _developer_badge_path(self, info):
+        """Return the source badge artwork for one entry's developer line."""
         badge_path = ""
-        if self.script_info.get("is_official", False):
+        if info.get("is_official", False):
             badge_path = get_icon_path("ltverified.webp") or ""
-        elif self.script_info.get("is_verified", False):
+        elif info.get("is_verified", False):
             badge_path = get_icon_path("verified.svg") or ""
-        elif self.script_info.get("is_appstream_entry", False):
-            distro_badge = str(self.script_info.get("native_distro_badge", "") or "")
-            appstream_badge = str(self.script_info.get("appstream_badge", "") or "")
+        elif info.get("is_appstream_entry", False):
+            distro_badge = str(info.get("native_distro_badge", "") or "")
+            appstream_badge = str(info.get("appstream_badge", "") or "")
             if distro_badge:
                 badge_path = get_icon_path(distro_badge) or ""
             elif appstream_badge:
                 badge_path = get_icon_path(appstream_badge) or ""
-        elif self.script_info.get("is_repo_entry", False):
+        elif info.get("is_repo_entry", False):
             badge_path = get_icon_path("distros/linuxtoys.svg") or ""
-        elif (self.script_info.get("is_script", False)
-              and not self.script_info.get("is_subcategory", False)
-              and ".local/linuxtoys/scripts" not in str(self.script_info.get("path", ""))):
+        elif (info.get("is_script", False)
+              and not info.get("is_subcategory", False)
+              and ".local/linuxtoys/scripts" not in str(info.get("path", ""))):
             badge_path = get_icon_path("distros/linuxtoys.svg") or ""
+        return badge_path if badge_path and os.path.exists(badge_path) else ""
 
-        if badge_path and not os.path.exists(badge_path):
-            badge_path = ""
+    def _refresh_developer_badge(self):
+        """Update the developer badge after the install source changes."""
+        badge = gui_rs.card_child(
+            self.header.vbox_infos, "linuxtoys-app-developer-badge"
+        )
+        if not isinstance(badge, Gtk.Image):
+            return
+        badge_path = self._developer_badge_path(self._selected_install_info)
+        if not badge_path:
+            badge.hide()
+            return
+        try:
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                badge_path, 16, 16, True
+            )
+        except Exception:
+            badge.hide()
+            return
+        badge.set_from_pixbuf(pixbuf)
+        badge.set_tooltip_text(
+            badge_tooltip_text(badge_path, self.translations) or None
+        )
+        badge.show()
+
+    def _build_developer_line(self):
+        info = self._selected_install_info
+        developer = str(info.get("developer", "") or "").strip()
+        if not developer:
+            return
+
+        badge_path = self._developer_badge_path(info)
         badge_tooltip = badge_tooltip_text(badge_path, self.translations)
         if not gui_rs.add_app_page_developer_line(self.header.vbox_infos, developer, badge_path):
             raise RuntimeError("Native app-page developer line construction failed")
@@ -1643,21 +1671,11 @@ class AppPageView(Gtk.Box):
         button.get_style_context().add_class("suggested-action")
         return button
 
-    # Remote display names for the Flatpak sources LinuxToys installs from.
-    # Unknown remotes fall back to a capitalized name.
-    _FLATPAK_SOURCE_LABELS = {"flathub": "Flathub", "flatpark": "FlatPark"}
-
-    @classmethod
-    def _flatpak_remote_label(cls, remote):
-        remote = str(remote or "").strip() or "flathub"
-        return cls._FLATPAK_SOURCE_LABELS.get(remote.casefold()) or remote.capitalize()
-
     def _source_label(self, entry):
         source = str(entry.get("appstream_source", "") or "").strip()
         if source == "flatpak":
             scope = str(entry.get("flatpak_scope", "") or "").strip()
-            remote = str(entry.get("flatpak_remote", "") or "").strip()
-            label = self._flatpak_remote_label(remote)
+            label = flatpak_remote_label(entry)
             if scope == "system" and self._has_multiple_flatpak_scopes():
                 system = self.translations.get("app_page_source_system", "system")
                 return f"{label} ({system})"
@@ -1817,6 +1835,8 @@ class AppPageView(Gtk.Box):
 
     def _on_source_selected(self, _item, entry):
         self._selected_install_info = entry
+        self.header.update_repository(entry)
+        self._refresh_developer_badge()
         if self._source_button is not None:
             self._set_source_button_content(self._source_button, entry)
 
