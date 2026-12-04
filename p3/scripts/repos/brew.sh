@@ -76,5 +76,7 @@ if ! brew_bin=$(_brew_executable); then
         printf '%s shellenv | source\n' "$brew_bin" >> "$HOME/.config/fish/config.fish"
     fi
 fi
+_brew_ensure_pkgconfig "$brew_bin" \
+    || die "Failed to configure pkg-config for Homebrew"
 _brew_source_changed
 info "$finishmsg"

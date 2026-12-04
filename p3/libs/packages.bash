@@ -3773,6 +3773,108 @@ _brew_source_changed () {
     mkdir -p "$cache_dir" && touch "$cache_dir/source-changed"
 }
 
+# Homebrew formulae publish pkg-config metadata under <prefix>/lib/pkgconfig and
+# <prefix>/share/pkgconfig. Resolve the prefix from the executable layout first;
+# `brew --prefix` stays a last resort so the per-install check stays cheap.
+_brew_prefix_from_executable () {
+    local brew_bin="${1:-}" resolved candidate prefix
+    [[ -n "$brew_bin" ]] || return 1
+    resolved=$(readlink -f -- "$brew_bin" 2>/dev/null) || resolved=""
+    # Standard layout: <prefix>/bin/brew, where brew is often a symlink into
+    # <prefix>/Homebrew/bin/brew. Unwrap that repository level too.
+    for candidate in "$brew_bin" "$resolved"; do
+        [[ "$candidate" == */bin/brew ]] || continue
+        prefix="${candidate%/bin/brew}"
+        [[ "$prefix" = /* ]] || continue
+        if [[ -d "$prefix/Cellar" ]]; then
+            printf '%s\n' "$prefix"
+            return 0
+        fi
+        if [[ "${prefix##*/}" = Homebrew && -d "${prefix%/Homebrew}/Cellar" ]]; then
+            printf '%s\n' "${prefix%/Homebrew}"
+            return 0
+        fi
+    done
+    if [[ "${HOMEBREW_PREFIX:-}" = /* ]]; then
+        printf '%s\n' "${HOMEBREW_PREFIX%/}"
+        return 0
+    fi
+    if prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix 2>/dev/null) \
+        && [[ "$prefix" = /* ]]; then
+        printf '%s\n' "${prefix%/}"
+        return 0
+    fi
+    return 1
+}
+
+_brew_pkgconfig_env () {
+    local prefix="$1" pcdir
+    for pcdir in "$prefix/share/pkgconfig" "$prefix/lib/pkgconfig"; do
+        case ":${PKG_CONFIG_PATH:-}:" in
+            *":$pcdir:"*) ;;
+            *) PKG_CONFIG_PATH="$pcdir${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" ;;
+        esac
+    done
+    export PKG_CONFIG_PATH
+}
+
+_brew_pkgconfig_posix_block () {
+    local prefix_q
+    prefix_q=$(printf '%q' "$1") || return 1
+    printf '%s\n' \
+        '# LinuxToys: expose Homebrew libraries to pkg-config' \
+        "_lt_brew_pc_prefix=$prefix_q" \
+        'case ":${PKG_CONFIG_PATH:-}:" in *":$_lt_brew_pc_prefix/share/pkgconfig:"*) ;; *) PKG_CONFIG_PATH="$_lt_brew_pc_prefix/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" ;; esac' \
+        'case ":${PKG_CONFIG_PATH:-}:" in *":$_lt_brew_pc_prefix/lib/pkgconfig:"*) ;; *) PKG_CONFIG_PATH="$_lt_brew_pc_prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" ;; esac' \
+        'unset _lt_brew_pc_prefix' \
+        'export PKG_CONFIG_PATH'
+}
+
+_brew_pkgconfig_fish_block () {
+    local prefix_q="$1"
+    prefix_q=${prefix_q//\\/\\\\}
+    prefix_q=${prefix_q//\'/\\\'}
+    printf '%s\n' \
+        '# LinuxToys: expose Homebrew libraries to pkg-config' \
+        "contains -- '$prefix_q'/share/pkgconfig \$PKG_CONFIG_PATH; or set -gx PKG_CONFIG_PATH '$prefix_q'/share/pkgconfig \$PKG_CONFIG_PATH" \
+        "contains -- '$prefix_q'/lib/pkgconfig \$PKG_CONFIG_PATH; or set -gx PKG_CONFIG_PATH '$prefix_q'/lib/pkgconfig \$PKG_CONFIG_PATH"
+}
+
+# Ensure both Homebrew pkg-config directories are visible in this run and in
+# the user's shell startup files. Existing entries are left untouched.
+_brew_ensure_pkgconfig () {
+    local brew_bin="${1:-}" prefix="${2:-}" target
+    local marker='# LinuxToys: expose Homebrew libraries to pkg-config'
+    local -a posix_rcs=()
+    if [[ -z "$prefix" ]]; then
+        prefix=$(_brew_prefix_from_executable "$brew_bin") || return 1
+    fi
+    prefix="${prefix%/}"
+    [[ "$prefix" = /* ]] || return 1
+    _brew_pkgconfig_env "$prefix"
+    if [[ -f "$HOME/.bashrc" ]]; then
+        posix_rcs+=("$HOME/.bashrc")
+    fi
+    if [[ -f "$HOME/.zshrc" ]]; then
+        posix_rcs+=("$HOME/.zshrc")
+    fi
+    for target in "${posix_rcs[@]}"; do
+        if grep -Fq "$marker" "$target" 2>/dev/null; then
+            continue
+        fi
+        prep_edit "$target"
+        _brew_pkgconfig_posix_block "$prefix" >> "$target" \
+            || die "Failed to update pkg-config paths in $target"
+    done
+    target="$HOME/.config/fish/config.fish"
+    if [[ -f "$target" ]] && ! grep -Fq "$marker" "$target" 2>/dev/null; then
+        prep_edit "$target"
+        _brew_pkgconfig_fish_block "$prefix" >> "$target" \
+            || die "Failed to update pkg-config paths in $target"
+    fi
+    return 0
+}
+
 _brew_formula_valid () {
     [[ "$1" =~ ^[[:alnum:]][[:alnum:]+_.@-]*$ ]]
 }
@@ -3785,6 +3887,8 @@ pkg_brew () {
         call_script brew || return "$?"
         brew_bin=$(_brew_executable) || die "Homebrew is not installed"
     fi
+    _brew_ensure_pkgconfig "$brew_bin" \
+        || die "Failed to configure pkg-config for Homebrew"
     for pak in "$@"; do
         _brew_formula_valid "$pak" || die "Invalid Homebrew formula name: $pak"
         if HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" list --formula --versions "$pak" 2>/dev/null | grep -q .; then
