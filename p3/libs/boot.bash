@@ -1,23 +1,32 @@
 
+# GRUB helpers save the caller's working directory and chdir back after probing
+# devices. When a script inherits a cwd the elevated user cannot traverse (for
+# example the FUSE mount of an AppImage or a user-only home), grub-probe aborts
+# with "cannot restore the original directory" and the bootloader update fails.
+# Run bootloader commands from / so that restore always succeeds.
+_bootloader_run() {
+    ( cd / && "$@" )
+}
+
 bootloader_upd() {
     if ! is_ostree; then
         local exit_status
         if is_fedora || is_rhel; then
-            sudo_ grub2-mkconfig -o /boot/grub2/grub.cfg || die "Unable to update bootloader"
+            _bootloader_run sudo_ grub2-mkconfig -o /boot/grub2/grub.cfg || die "Unable to update bootloader"
             _append_transmap "updated bootloader"
         elif is_suse; then
             if command -v sdbootutil >/dev/null 2>&1 && sudo_ sdbootutil is-installed >/dev/null 2>&1; then
-                sudo_ sdbootutil update-all-entries || die "Unable to update bootloader"
+                _bootloader_run sudo_ sdbootutil update-all-entries || die "Unable to update bootloader"
             else
-                sudo_ grub2-mkconfig -o /boot/grub2/grub.cfg || die "Unable to update bootloader"
+                _bootloader_run sudo_ grub2-mkconfig -o /boot/grub2/grub.cfg || die "Unable to update bootloader"
             fi
             _append_transmap "updated bootloader"
         elif is_arch || is_cachy; then
             if command -v limine-mkinitcpio >/dev/null 2>&1; then
-                sudo_ limine-mkinitcpio || die "Unable to update bootloader"
+                _bootloader_run sudo_ limine-mkinitcpio || die "Unable to update bootloader"
             elif command -v sdboot-manage >/dev/null 2>&1 &&
                 sudo_ bootctl is-installed >/dev/null 2>&1; then
-                sudo_ sdboot-manage gen || die "Unable to update bootloader"
+                _bootloader_run sudo_ sdboot-manage gen || die "Unable to update bootloader"
             elif command -v bootctl >/dev/null 2>&1 && sudo_ bootctl is-installed >/dev/null 2>&1; then
                 # systemd-boot is what is actually installed in the ESP. Check it
                 # before grub-mkconfig: the grub package can be present (and even
@@ -31,33 +40,33 @@ bootloader_upd() {
                 # is already current ("same boot loader version in place
                 # already"). Keep it graceful so a no-op update cannot abort the
                 # operation.
-                sudo_ bootctl update --graceful ||
+                _bootloader_run sudo_ bootctl update --graceful ||
                     echo "Could not update the systemd-boot EFI binary; continuing." >&2
             elif command -v grub-mkconfig >/dev/null 2>&1; then
-                sudo_ grub-mkconfig -o /boot/grub/grub.cfg || die "Unable to update bootloader"
+                _bootloader_run sudo_ grub-mkconfig -o /boot/grub/grub.cfg || die "Unable to update bootloader"
             else
                 die "Unable to determine installed bootloader"
             fi
             _append_transmap "updated bootloader"
         elif is_ubuntu; then
             if command -v update-grub >/dev/null 2>&1; then
-                sudo_ update-grub || fatal "Unable to update bootloader"
+                _bootloader_run sudo_ update-grub || fatal "Unable to update bootloader"
             elif command -v kernelstub >/dev/null 2>&1 && sudo_ bootctl is-installed >/dev/null 2>&1; then
                 # GRUB-less systemd-boot installs like Pop!_OS manage entries
                 # through kernelstub; a plain run regenerates them from its
                 # configuration.
-                sudo_ kernelstub || fatal "Unable to update bootloader"
+                _bootloader_run sudo_ kernelstub || fatal "Unable to update bootloader"
             elif command -v bootctl >/dev/null 2>&1 && sudo_ bootctl is-installed >/dev/null 2>&1; then
-                sudo_ bootctl update || fatal "Unable to update bootloader"
+                _bootloader_run sudo_ bootctl update || fatal "Unable to update bootloader"
             else
                 fatal "Unable to determine installed bootloader"
             fi
             _append_transmap "updated bootloader"
         elif is_debian; then
             {
-                sudo_ update-grub && exit_status=0 || {
+                _bootloader_run sudo_ update-grub && exit_status=0 || {
                     if sudo_ bootctl is-installed >/dev/null 2>&1; then
-                        sudo_ bootctl update
+                        _bootloader_run sudo_ bootctl update
                         exit_status=0
                     else
                         exit_status=1
@@ -67,7 +76,7 @@ bootloader_upd() {
             [ "$exit_status" -eq 0 ] || fatal "Unable to update bootloader"
             _append_transmap "updated bootloader"
         elif is_solus; then
-            { sudo_ clr-boot-manager update || sudo_ grub-mkconfig -o /boot/grub/grub.cfg; } || fatal "Unable to update bootloader"
+            { _bootloader_run sudo_ clr-boot-manager update || _bootloader_run sudo_ grub-mkconfig -o /boot/grub/grub.cfg; } || fatal "Unable to update bootloader"
             _append_transmap "updated bootloader"
         fi
     else
