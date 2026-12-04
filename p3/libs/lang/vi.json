@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Do LinuxToys tuyển chọn",
   "badge_tooltip_native": "Kho gói gốc",
   "badge_tooltip_appimage": "Danh mục cộng đồng AppImage",
-  "badge_tooltip_aur": "Kho người dùng Arch"
+  "badge_tooltip_aur": "Kho người dùng Arch",
+  "eac2": "Kích hoạt EasyAntiCheat 2",
+  "eac2_desc": "Thêm các đối số dòng lệnh kernel cần thiết để đảm bảo các tiêu chuẩn toàn vẹn mà EAC2 yêu cầu. CẢNH BÁO: nó sẽ KHÔNG hoạt động với trình điều khiển mô-đun `dkms` hoặc `kmod` bên ngoài."
 }

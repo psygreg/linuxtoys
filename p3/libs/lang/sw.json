@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Ilichaguliwa na LinuxToys",
   "badge_tooltip_native": "Ghala la asili la vifurushi",
   "badge_tooltip_appimage": "Katalogi ya jumuiya ya AppImage",
-  "badge_tooltip_aur": "Ghala la watumiaji wa Arch"
+  "badge_tooltip_aur": "Ghala la watumiaji wa Arch",
+  "eac2": "Washa EasyAntiCheat 2",
+  "eac2_desc": "Ongeza hoja zinazohitajika za kernel cmdline ili kuhakikisha viwango vya uadilifu vinavyohitajika na EAC2. ONYO: HAITAFANYA kazi na viendeshi vya moduli za `dkms` au `kmod` za nje."
 }

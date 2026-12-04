@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Përzgjedhur nga LinuxToys",
   "badge_tooltip_native": "Depo e natyshme e paketave",
   "badge_tooltip_appimage": "Katalogu i komunitetit AppImage",
-  "badge_tooltip_aur": "Depoja e përdoruesve të Arch"
+  "badge_tooltip_aur": "Depoja e përdoruesve të Arch",
+  "eac2": "Aktivizo EasyAntiCheat 2",
+  "eac2_desc": "Shtoni argumentet e nevojshme cmdline të kernelit për të siguruar standardet e integritetit të kërkuara nga EAC2. PARALAJMËRIM: NUK do të funksionojë me drejtuesit e modulit të jashtëm \"dkms\" ose \"kmod\"."
 }

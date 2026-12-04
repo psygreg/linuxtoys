@@ -97,6 +97,29 @@ kargs_upd() {
     done
 }
 
+# Idempotent rpm-ostree variants: --append-if-missing/--delete-if-present keep
+# repeated script runs from stacking duplicate arguments or leaving conflict
+# arguments in the pending deployment.
+kargs_add() {
+    local _args=()
+    for arg in "$@"; do
+        _args+=("--append-if-missing=$arg")
+    done
+    (( ${#_args[@]} )) || return 0
+    sudo_ rpm-ostree kargs "${_args[@]}" || fatal "Failed to update rpm-ostree kargs"
+    _append_transmap "added kargs $*"
+}
+
+kargs_rm() {
+    local _args=()
+    for arg in "$@"; do
+        _args+=("--delete-if-present=$arg")
+    done
+    (( ${#_args[@]} )) || return 0
+    sudo_ rpm-ostree kargs "${_args[@]}" || fatal "Failed to update rpm-ostree kargs"
+    _append_transmap "removed kargs $*"
+}
+
 grubbyargs_upd () {
     if ! which grubby &> /dev/null; then
         pkg_install grubby
@@ -105,6 +128,15 @@ grubbyargs_upd () {
         sudo_ grubby --args="$arg" --update-kernel ALL || fatal "Failed to update grubby kargs"
         _append_transmap "updated grubby kargs $arg"
     done
+}
+
+grubbyargs_rm () {
+    if ! which grubby &> /dev/null; then
+        pkg_install grubby
+    fi
+    (( $# )) || return 0
+    sudo_ grubby --remove-args="$*" --update-kernel ALL || fatal "Failed to update grubby kargs"
+    _append_transmap "removed grubby kargs $*"
 }
 
 # Kernel parameters on kernelstub-managed systemd-boot installs (Pop!_OS):

@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "LinuxToys tarafından seçildi",
   "badge_tooltip_native": "Yerel paket deposu",
   "badge_tooltip_appimage": "AppImage Topluluk Kataloğu",
-  "badge_tooltip_aur": "Arch Kullanıcı Deposu"
+  "badge_tooltip_aur": "Arch Kullanıcı Deposu",
+  "eac2": "EasyAntiCheat 2'yi etkinleştirin",
+  "eac2_desc": "EAC2'nin gerektirdiği bütünlük standartlarını sağlamak için gerekli çekirdek cmdline bağımsız değişkenlerini ekleyin. UYARI: harici 'dkms' veya 'kmod' modül sürücüleri ile ÇALIŞMAZ."
 }

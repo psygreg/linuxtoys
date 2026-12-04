@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "LinuxToys မှ ရွေးချယ်ထားသည်",
   "badge_tooltip_native": "မူရင်း ပက်ကတ် သိုလှောင်ရာ",
   "badge_tooltip_appimage": "AppImage အသိုင်းအဝိုင်း စာရင်းညွှန်း",
-  "badge_tooltip_aur": "Arch အသုံးပြုသူ သိုလှောင်ရာ"
+  "badge_tooltip_aur": "Arch အသုံးပြုသူ သိုလှောင်ရာ",
+  "eac2": "EasyAntiCheat 2 ကိုဖွင့်ပါ။",
+  "eac2_desc": "EAC2 မှလိုအပ်သော ခိုင်မာမှုစံနှုန်းများကိုသေချာစေရန် လိုအပ်သော kernel cmdline အကြောင်းပြချက်များကို ပေါင်းထည့်ပါ။ သတိပေးချက်- ပြင်ပ `dkms` သို့မဟုတ် `kmod` မော်ဂျူးဒရိုက်ဗာများနှင့် အလုပ်မလုပ်ပါ။"
 }

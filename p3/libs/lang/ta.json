@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "LinuxToys தேர்ந்தெடுத்தது",
   "badge_tooltip_native": "நேட்டிவ் தொகுப்பு ரிபோசிட்டரி",
   "badge_tooltip_appimage": "AppImage சமூக பட்டியல்",
-  "badge_tooltip_aur": "Arch பயனர் ரிபோசிட்டரி"
+  "badge_tooltip_aur": "Arch பயனர் ரிபோசிட்டரி",
+  "eac2": "EasyAntiCheat 2ஐ இயக்கு",
+  "eac2_desc": "EAC2 க்கு தேவையான ஒருமைப்பாடு தரநிலைகளை உறுதிப்படுத்த தேவையான கர்னல் cmdline வாதங்களைச் சேர்க்கவும். எச்சரிக்கை: இது வெளிப்புற `dkms` அல்லது `kmod` தொகுதி இயக்கிகளுடன் வேலை செய்யாது."
 }

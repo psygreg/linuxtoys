@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "A LinuxToys válogatta",
   "badge_tooltip_native": "Natív csomagtároló",
   "badge_tooltip_appimage": "AppImage közösségi katalógus",
-  "badge_tooltip_aur": "Arch felhasználói tároló"
+  "badge_tooltip_aur": "Arch felhasználói tároló",
+  "eac2": "Engedélyezze az EasyAntiCheat 2-t",
+  "eac2_desc": "Adja hozzá a szükséges kernel parancssor argumentumokat az EAC2 által megkövetelt integritási szabványok biztosításához. FIGYELMEZTETÉS: NEM fog működni külső `dkms` vagy `kmod` modul-illesztőprogramokkal."
 }

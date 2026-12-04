@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Dikurasi oleh LinuxToys",
   "badge_tooltip_native": "Repositori paket asli",
   "badge_tooltip_appimage": "Katalog komunitas AppImage",
-  "badge_tooltip_aur": "Repositori pengguna Arch"
+  "badge_tooltip_aur": "Repositori pengguna Arch",
+  "eac2": "Aktifkan EasyAntiCheat 2",
+  "eac2_desc": "Tambahkan argumen cmdline kernel yang diperlukan untuk memastikan standar integritas yang disyaratkan oleh EAC2. PERINGATAN: ini TIDAK akan berfungsi dengan driver modul `dkms` atau `kmod` eksternal."
 }

@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Izbrano s strani LinuxToys",
   "badge_tooltip_native": "Izvorni repozitorij paketov",
   "badge_tooltip_appimage": "Katalog skupnosti AppImage",
-  "badge_tooltip_aur": "Uporabniški repozitorij Arch"
+  "badge_tooltip_aur": "Uporabniški repozitorij Arch",
+  "eac2": "Omogoči EasyAntiCheat 2",
+  "eac2_desc": "Dodajte potrebne argumente cmdline jedra, da zagotovite standarde celovitosti, ki jih zahteva EAC2. OPOZORILO: NE bo deloval z zunanjimi gonilniki modula `dkms` ali `kmod`."
 }

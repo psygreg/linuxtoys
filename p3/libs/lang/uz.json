@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "LinuxToys tomonidan tanlangan",
   "badge_tooltip_native": "Mahalliy paket repozitoriyasi",
   "badge_tooltip_appimage": "AppImage hamjamiyat katalogi",
-  "badge_tooltip_aur": "Arch foydalanuvchilari repozitoriyasi"
+  "badge_tooltip_aur": "Arch foydalanuvchilari repozitoriyasi",
+  "eac2": "EasyAntiCheat 2-ni yoqing",
+  "eac2_desc": "EAC2 tomonidan talab qilinadigan yaxlitlik standartlarini ta'minlash uchun zarur yadro cmdline argumentlarini qo'shing. OGOHLANTIRISH: u tashqi “dkms” yoki “kmod” modul drayverlari bilan ishlamaydi."
 }

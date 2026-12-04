@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Roghnaithe ag LinuxToys",
   "badge_tooltip_native": "Taisclann phacáistí dúchais",
   "badge_tooltip_appimage": "Catalóg phobal AppImage",
-  "badge_tooltip_aur": "Taisclann úsáideoirí Arch"
+  "badge_tooltip_aur": "Taisclann úsáideoirí Arch",
+  "eac2": "Cumasaigh EasyAntiCheat 2",
+  "eac2_desc": "Cuir leis na hargóintí eithne cmdline is gá chun na caighdeáin sláine a éilíonn EAC2 a chinntiú. RABHADH: NÍ oibreoidh sé le tiománaithe modúl seachtracha `dkms` nó `kmod`."
 }

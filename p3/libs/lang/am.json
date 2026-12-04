@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "በLinuxToys የተመረጠ",
   "badge_tooltip_native": "የተለመደ የፓኬጅ ማከማቻ",
   "badge_tooltip_appimage": "የAppImage የማህበረሰብ መዝገብ",
-  "badge_tooltip_aur": "የArch ተጠቃሚ ማከማቻ"
+  "badge_tooltip_aur": "የArch ተጠቃሚ ማከማቻ",
+  "eac2": "EasyAntiCheat 2ን አንቃ",
+  "eac2_desc": "በEAC2 የሚፈለጉትን የአቋም ደረጃዎች ለማረጋገጥ አስፈላጊውን የከርነል cmdline ነጋሪ እሴቶችን ያክሉ። ማስጠንቀቂያ፡ ከውጫዊ `dkms` ወይም `kmod` ሞጁል ነጂዎች ጋር አይሰራም።"
 }

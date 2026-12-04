@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "คัดสรรโดย LinuxToys",
   "badge_tooltip_native": "ที่เก็บแพ็กเกจในตัว",
   "badge_tooltip_appimage": "แคตตาล็อกชุมชน AppImage",
-  "badge_tooltip_aur": "คลังผู้ใช้ Arch"
+  "badge_tooltip_aur": "คลังผู้ใช้ Arch",
+  "eac2": "เปิดใช้งาน EasyAntiCheat 2",
+  "eac2_desc": "เพิ่มอาร์กิวเมนต์เคอร์เนล cmdline ที่จำเป็นเพื่อให้แน่ใจว่ามีมาตรฐานความสมบูรณ์ที่กำหนดโดย EAC2 คำเตือน: มันจะไม่ทำงานกับไดรเวอร์โมดูล `dkms` หรือ `kmod` ภายนอก"
 }

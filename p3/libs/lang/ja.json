@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "LinuxToys による厳選",
   "badge_tooltip_native": "ネイティブパッケージリポジトリ",
   "badge_tooltip_appimage": "AppImage コミュニティカタログ",
-  "badge_tooltip_aur": "Arch ユーザーリポジトリ"
+  "badge_tooltip_aur": "Arch ユーザーリポジトリ",
+  "eac2": "EasyAntiCheat 2 を有効にする",
+  "eac2_desc": "必要なカーネル コマンドライン引数を追加して、EAC2 で必要な整合性標準を確保します。警告: 外部の `dkms` または `kmod` モジュール ドライバーでは動作しません。"
 }

@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Selectat de LinuxToys",
   "badge_tooltip_native": "Depozit nativ de pachete",
   "badge_tooltip_appimage": "Catalogul comunității AppImage",
-  "badge_tooltip_aur": "Depozitul utilizatorilor Arch"
+  "badge_tooltip_aur": "Depozitul utilizatorilor Arch",
+  "eac2": "Activați EasyAntiCheat 2",
+  "eac2_desc": "Adăugați argumentele cmdline ale nucleului necesare pentru a asigura standardele de integritate cerute de EAC2. AVERTISMENT: NU va funcționa cu drivere externe de module `dkms` sau `kmod`."
 }

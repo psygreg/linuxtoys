@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "منسَّق بواسطة LinuxToys",
   "badge_tooltip_native": "مستودع حزم أصلي",
   "badge_tooltip_appimage": "كتالوج مجتمع AppImage",
-  "badge_tooltip_aur": "مستودع مستخدمي Arch"
+  "badge_tooltip_aur": "مستودع مستخدمي Arch",
+  "eac2": "تمكين EasyAntiCheat 2",
+  "eac2_desc": "أضف وسيطات cmdline الضرورية لـ kernel لضمان معايير التكامل المطلوبة بواسطة EAC2. تحذير: لن يعمل مع برامج تشغيل الوحدة النمطية \"dkms\" أو \"kmod\" الخارجية."
 }

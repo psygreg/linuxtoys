@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Одабрано од стране LinuxToys",
   "badge_tooltip_native": "Изворни репозиторијум пакета",
   "badge_tooltip_appimage": "Каталог AppImage заједнице",
-  "badge_tooltip_aur": "Кориснички репозиторијум Arch-а"
+  "badge_tooltip_aur": "Кориснички репозиторијум Arch-а",
+  "eac2": "Омогућите EasyAntiCheat 2",
+  "eac2_desc": "Додајте неопходне аргументе cmdline кернела да бисте осигурали стандарде интегритета које захтева EAC2. УПОЗОРЕЊЕ: НЕЋЕ функционисати са екстерним драјверима `dkms` или `kmod` модула."
 }

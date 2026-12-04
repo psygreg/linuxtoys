@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Аз ҷониби LinuxToys интихоб шудааст",
   "badge_tooltip_native": "Репозитории маҳаллии бастаҳо",
   "badge_tooltip_appimage": "Каталоги ҷомеаи AppImage",
-  "badge_tooltip_aur": "Репозитории корбарони Arch"
+  "badge_tooltip_aur": "Репозитории корбарони Arch",
+  "eac2": "EasyAntiCheat 2-ро фаъол созед",
+  "eac2_desc": "Барои таъмини стандартҳои якпорчагӣ, ки EAC2 талаб мекунад, далелҳои зарурии cmdline ядроро илова кунед. ОГОҲ: он бо драйверҳои модули берунии \"dkms\" ё \"kmod\" кор намекунад."
 }

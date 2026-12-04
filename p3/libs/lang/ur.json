@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "LinuxToys کی جانب سے منتخب کردہ",
   "badge_tooltip_native": "مقامی پیکج ریپازٹری",
   "badge_tooltip_appimage": "AppImage کمیونٹی کیٹلاگ",
-  "badge_tooltip_aur": "Arch یوزر ریپازٹری"
+  "badge_tooltip_aur": "Arch یوزر ریپازٹری",
+  "eac2": "EasyAntiCheat 2 کو فعال کریں۔",
+  "eac2_desc": "EAC2 کے لیے درکار سالمیت کے معیارات کو یقینی بنانے کے لیے ضروری کرنل cmdline دلائل شامل کریں۔ انتباہ: یہ بیرونی `dkms` یا `kmod` ماڈیول ڈرائیوروں کے ساتھ کام نہیں کرے گا۔"
 }

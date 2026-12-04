@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "منتخب LinuxToys",
   "badge_tooltip_native": "مخزن بسته بومی",
   "badge_tooltip_appimage": "کاتالوگ جامعه AppImage",
-  "badge_tooltip_aur": "مخزن کاربران Arch"
+  "badge_tooltip_aur": "مخزن کاربران Arch",
+  "eac2": "EasyAntiCheat 2 را فعال کنید",
+  "eac2_desc": "برای اطمینان از یکپارچگی استانداردهای مورد نیاز EAC2، آرگومان های cmdline هسته لازم را اضافه کنید. هشدار: با درایورهای ماژول «dkms» یا «kmod» خارجی کار نخواهد کرد."
 }

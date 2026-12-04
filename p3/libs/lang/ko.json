@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "LinuxToys 엄선",
   "badge_tooltip_native": "네이티브 패키지 저장소",
   "badge_tooltip_appimage": "AppImage 커뮤니티 카탈로그",
-  "badge_tooltip_aur": "Arch 사용자 저장소"
+  "badge_tooltip_aur": "Arch 사용자 저장소",
+  "eac2": "EasyAntiCheat 2 활성화",
+  "eac2_desc": "EAC2에서 요구하는 무결성 표준을 보장하려면 필요한 커널 cmdline 인수를 추가하세요. 경고: 외부 `dkms` 또는 `kmod` 모듈 드라이버에서는 작동하지 않습니다."
 }

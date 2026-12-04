@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Подбрано от LinuxToys",
   "badge_tooltip_native": "Нативно хранилище на пакети",
   "badge_tooltip_appimage": "Каталог на общността AppImage",
-  "badge_tooltip_aur": "Потребителско хранилище на Arch"
+  "badge_tooltip_aur": "Потребителско хранилище на Arch",
+  "eac2": "Активирайте EasyAntiCheat 2",
+  "eac2_desc": "Добавете необходимите аргументи на cmdline на ядрото, за да осигурите стандартите за интегритет, изисквани от EAC2. ПРЕДУПРЕЖДЕНИЕ: НЯМА да работи с външни драйвери за модули `dkms` или `kmod`."
 }

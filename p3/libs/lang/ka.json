@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "შერჩეულია LinuxToys-ის მიერ",
   "badge_tooltip_native": "ნატიური პაკეტების რეპოზიტორია",
   "badge_tooltip_appimage": "AppImage-ის საზოგადოების კატალოგი",
-  "badge_tooltip_aur": "Arch-ის მომხმარებელთა რეპოზიტორია"
+  "badge_tooltip_aur": "Arch-ის მომხმარებელთა რეპოზიტორია",
+  "eac2": "ჩართეთ EasyAntiCheat 2",
+  "eac2_desc": "დაამატეთ ბირთვის საჭირო cmdline არგუმენტები EAC2-ის მიერ მოთხოვნილი მთლიანობის სტანდარტების უზრუნველსაყოფად. გაფრთხილება: ის არ იმუშავებს გარე `dkms` ან `kmod` მოდულის დრაივერებთან."
 }

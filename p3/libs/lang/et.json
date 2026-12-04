@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "LinuxToysi poolt valitud",
   "badge_tooltip_native": "Natiivne paketirepositoorium",
   "badge_tooltip_appimage": "AppImage'i kogukonna kataloog",
-  "badge_tooltip_aur": "Archi kasutajate repositoorium"
+  "badge_tooltip_aur": "Archi kasutajate repositoorium",
+  "eac2": "Luba EasyAntiCheat 2",
+  "eac2_desc": "Lisage vajalikud kerneli cmdrea argumendid, et tagada EAC2 nõutud terviklikkuse standardid. HOIATUS: see EI tööta väliste mooduli dkms või kmod draiveritega."
 }

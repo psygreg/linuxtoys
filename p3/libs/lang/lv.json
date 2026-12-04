@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Atlasījis LinuxToys",
   "badge_tooltip_native": "Natīva pakotņu krātuve",
   "badge_tooltip_appimage": "AppImage kopienas katalogs",
-  "badge_tooltip_aur": "Arch lietotāju krātuve"
+  "badge_tooltip_aur": "Arch lietotāju krātuve",
+  "eac2": "Iespējojiet EasyAntiCheat 2",
+  "eac2_desc": "Pievienojiet nepieciešamos kodola cmdline argumentus, lai nodrošinātu EAC2 pieprasītos integritātes standartus. BRĪDINĀJUMS: tas NEdarbosies ar ārējiem dkms vai kmod moduļu draiveriem."
 }

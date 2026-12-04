@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Von LinuxToys kuratiert",
   "badge_tooltip_native": "Natives Paket-Repository",
   "badge_tooltip_appimage": "AppImage-Community-Katalog",
-  "badge_tooltip_aur": "Arch-Nutzer-Repository"
+  "badge_tooltip_aur": "Arch-Nutzer-Repository",
+  "eac2": "Aktivieren Sie EasyAntiCheat 2",
+  "eac2_desc": "Fügen Sie die erforderlichen Kernel-Cmdline-Argumente hinzu, um die von EAC2 geforderten Integritätsstandards sicherzustellen. ACHTUNG: Es funktioniert NICHT mit externen „dkms“- oder „kmod“-Modultreibern."
 }

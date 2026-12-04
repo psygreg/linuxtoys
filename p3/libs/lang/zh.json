@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "由 LinuxToys 精选",
   "badge_tooltip_native": "系统软件源",
   "badge_tooltip_appimage": "AppImage 社区目录",
-  "badge_tooltip_aur": "Arch 用户仓库"
+  "badge_tooltip_aur": "Arch 用户仓库",
+  "eac2": "启用 EasyAntiCheat 2",
+  "eac2_desc": "添加必要的内核命令行参数以确保 EAC2 所需的完整性标准。警告：它不适用于外部“dkms”或“kmod”模块驱动程序。"
 }

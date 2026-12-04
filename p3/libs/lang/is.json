@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Valið af LinuxToys",
   "badge_tooltip_native": "Innbyggð pakka-geymsla",
   "badge_tooltip_appimage": "Skrá AppImage-samfélagsins",
-  "badge_tooltip_aur": "Geymsla Arch-notenda"
+  "badge_tooltip_aur": "Geymsla Arch-notenda",
+  "eac2": "Virkjaðu EasyAntiCheat 2",
+  "eac2_desc": "Bættu við nauðsynlegum kjarna cmdline rökum til að tryggja heiðarleikastaðla sem krafist er af EAC2. VIÐVÖRUN: það mun EKKI virka með ytri 'dkms' eða 'kmod' rekla."
 }

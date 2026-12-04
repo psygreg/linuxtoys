@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Odabrano od strane LinuxToys",
   "badge_tooltip_native": "Izvorni repozitorij paketa",
   "badge_tooltip_appimage": "Katalog AppImage zajednice",
-  "badge_tooltip_aur": "Korisnički repozitorij Archa"
+  "badge_tooltip_aur": "Korisnički repozitorij Archa",
+  "eac2": "Omogućite EasyAntiCheat 2",
+  "eac2_desc": "Dodajte potrebne argumente cmdline kernela da osigurate standarde integriteta koje zahtijeva EAC2. UPOZORENJE: NEĆE raditi sa eksternim drajverima `dkms` ili `kmod` modula."
 }

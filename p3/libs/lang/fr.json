@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Sélectionné par LinuxToys",
   "badge_tooltip_native": "Dépôt de paquets natif",
   "badge_tooltip_appimage": "Catalogue de la communauté AppImage",
-  "badge_tooltip_aur": "Dépôt des utilisateurs d'Arch"
+  "badge_tooltip_aur": "Dépôt des utilisateurs d'Arch",
+  "eac2": "Activer EasyAntiCheat 2",
+  "eac2_desc": "Ajoutez les arguments de ligne de commande du noyau nécessaires pour garantir les normes d'intégrité requises par EAC2. AVERTISSEMENT : cela ne fonctionnera PAS avec les pilotes de module externes `dkms` ou `kmod`."
 }

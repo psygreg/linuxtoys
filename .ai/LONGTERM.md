@@ -110,3 +110,23 @@
 - - **Rust:** Follow Rust best practices (e.g., idiomatic usage, error handling via `Result`).
 - - The final link step for the lib test binary (`_catalog_rs-<hash>`) failed because the PyO3 (0.24.2) symbols are unresolved — the Python shared library is not being linked into the test harness.
 - We need to rework the flatpak catalog system to fetch and display apps from all available repositories, linking them correctly on the app page headers, using a specialized icon when available like flathub, verified flathub and flatpark, otherwise using a fallback generic flatpak icon
+
+## 2026-12-04 02:01 — session ses_dc14
+- - Any sufficiently relevant changes must be reflected in the file.
+- - **Rust:** Follow Rust best practices (e.g., idiomatic usage, error handling via `Result`).
+- - ODRS ratings now use a **star icon + 1–5 dropdown** instead of five clickable stars.
+
+## 2026-12-04 02:36 — session ses_dc14
+- `cargo check` and `git diff --check` also pass.
+- - aggregate placement before/after install,
+- - The ODRS aggregate rating (`★ 4.0 (12)`) now lives in the review row, next to the dropdown, instead of the separate top-right overlay.
+- We should make it available for such cases.
+- Note: the content scanner flagged invisible/format characters in the existing `src/translate_json.py`; I did not modify that file.
+- The problem was that the aggregate ratings were never used in place of the star marker - that just didn't work - and the new aggregate ratings and review element should be displayed where the current aggregate ratings are, but it's being displayed where the old review elements were.
+
+## 2026-12-04 03:30 — session ses_dc10
+- - All changes must remain **uncommitted** in the working directory.
+- - **Rust:** Follow Rust best practices (e.g., idiomatic usage, error handling via `Result`).
+- - Warns with BIOS-specific actions when TPM, IOMMU, Secure Boot, or measured boot still need attention.
+- - Hidden on **gregOS** (`!gregos`), plus `!steamos` and `!cachy` because those platforms require their own signed-kernel flows.
+- We need to make a new script for the

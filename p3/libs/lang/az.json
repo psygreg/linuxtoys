@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "LinuxToys tərəfindən seçilib",
   "badge_tooltip_native": "Yerli paket repozitoriyası",
   "badge_tooltip_appimage": "AppImage icma kataloqu",
-  "badge_tooltip_aur": "Arch istifadəçi repozitoriyası"
+  "badge_tooltip_aur": "Arch istifadəçi repozitoriyası",
+  "eac2": "EasyAntiCheat 2-ni aktivləşdirin",
+  "eac2_desc": "EAC2-nin tələb etdiyi bütövlük standartlarını təmin etmək üçün lazımi kernel cmdline arqumentlərini əlavə edin. XƏBƏRDARLIQ: o, xarici “dkms” və ya “kmod” modul drayverləri ilə işləməyəcək."
 }

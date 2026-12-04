@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Отобрано LinuxToys",
   "badge_tooltip_native": "Нативный репозиторий пакетов",
   "badge_tooltip_appimage": "Каталог сообщества AppImage",
-  "badge_tooltip_aur": "Пользовательский репозиторий Arch"
+  "badge_tooltip_aur": "Пользовательский репозиторий Arch",
+  "eac2": "Включить EasyAntiCheat 2",
+  "eac2_desc": "Добавьте необходимые аргументы командной строки ядра, чтобы обеспечить стандарты целостности, требуемые EAC2. ВНИМАНИЕ: он НЕ будет работать с внешними драйверами модулей dkms или kmod."
 }

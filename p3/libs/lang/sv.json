@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Kurerad av LinuxToys",
   "badge_tooltip_native": "Inbyggt paketarkiv",
   "badge_tooltip_appimage": "AppImage-gemenskapens katalog",
-  "badge_tooltip_aur": "Arch-användararkiv"
+  "badge_tooltip_aur": "Arch-användararkiv",
+  "eac2": "Aktivera EasyAntiCheat 2",
+  "eac2_desc": "Lägg till de nödvändiga kernel cmdline-argumenten för att säkerställa de integritetsstandarder som krävs av EAC2. VARNING: det fungerar INTE med externa \"dkms\" eller \"kmod\" moduldrivrutiner."
 }

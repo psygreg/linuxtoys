@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "ຄັດເລືອກໂດຍ LinuxToys",
   "badge_tooltip_native": "ທີ່ຈັດເກັບແພັກເກັດຕົ້ນກຳເນີດ",
   "badge_tooltip_appimage": "ບັນຊີຊຸມຊົນ AppImage",
-  "badge_tooltip_aur": "ທີ່ເກັບຜູ້ໃຊ້ Arch"
+  "badge_tooltip_aur": "ທີ່ເກັບຜູ້ໃຊ້ Arch",
+  "eac2": "ເປີດໃຊ້ EasyAntiCheat 2",
+  "eac2_desc": "ເພີ່ມ kernel cmdline arguments ທີ່ຈໍາເປັນເພື່ອຮັບປະກັນມາດຕະຖານຄວາມສົມບູນທີ່ຕ້ອງການໂດຍ EAC2. ຄຳເຕືອນ: ມັນຈະບໍ່ເຮັດວຽກກັບຕົວຂັບໂມດູນ `dkms` ຫຼື `kmod` ພາຍນອກ."
 }

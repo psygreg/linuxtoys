@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "LinuxToys द्वारा छानिएको",
   "badge_tooltip_native": "स्थानीय प्याकेज भण्डार",
   "badge_tooltip_appimage": "AppImage समुदाय सूची",
-  "badge_tooltip_aur": "Arch प्रयोगकर्ता भण्डार"
+  "badge_tooltip_aur": "Arch प्रयोगकर्ता भण्डार",
+  "eac2": "EasyAntiCheat 2 सक्षम गर्नुहोस्",
+  "eac2_desc": "EAC2 द्वारा आवश्यक अखण्डता मापदण्डहरू सुनिश्चित गर्न आवश्यक कर्नेल cmdline तर्कहरू थप्नुहोस्। चेतावनी: यसले बाह्य `dkms` वा `kmod` मोड्युल चालकहरूसँग काम गर्दैन।"
 }

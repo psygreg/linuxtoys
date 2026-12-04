@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Kureret af LinuxToys",
   "badge_tooltip_native": "Native pakke-repository",
   "badge_tooltip_appimage": "AppImage-fællesskabskatalog",
-  "badge_tooltip_aur": "Arch-brugerrepository"
+  "badge_tooltip_aur": "Arch-brugerrepository",
+  "eac2": "Aktiver EasyAntiCheat 2",
+  "eac2_desc": "Tilføj de nødvendige kerne-cmdline-argumenter for at sikre de integritetsstandarder, der kræves af EAC2. ADVARSEL: det vil IKKE fungere med eksterne `dkms` eller `kmod` moduldrivere."
 }

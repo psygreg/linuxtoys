@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Atrinkta LinuxToys",
   "badge_tooltip_native": "Natyvinė paketų saugykla",
   "badge_tooltip_appimage": "AppImage bendruomenės katalogas",
-  "badge_tooltip_aur": "Arch naudotojų saugykla"
+  "badge_tooltip_aur": "Arch naudotojų saugykla",
+  "eac2": "Įgalinkite EasyAntiCheat 2",
+  "eac2_desc": "Pridėkite reikiamus branduolio cmdline argumentus, kad užtikrintumėte EAC2 reikalaujamus vientisumo standartus. ĮSPĖJIMAS: jis neveiks su išorinėmis „dkms“ arba „kmod“ modulių tvarkyklėmis."
 }

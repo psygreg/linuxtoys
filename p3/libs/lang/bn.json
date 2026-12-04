@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "LinuxToys দ্বারা বাছাইকৃত",
   "badge_tooltip_native": "স্থানীয় প্যাকেজ রিপোজিটরি",
   "badge_tooltip_appimage": "AppImage কমিউনিটি ক্যাটালগ",
-  "badge_tooltip_aur": "Arch ব্যবহারকারী রিপোজিটরি"
+  "badge_tooltip_aur": "Arch ব্যবহারকারী রিপোজিটরি",
+  "eac2": "EasyAntiCheat 2 সক্ষম করুন",
+  "eac2_desc": "EAC2 দ্বারা প্রয়োজনীয় অখণ্ডতার মান নিশ্চিত করতে প্রয়োজনীয় কার্নেল cmdline আর্গুমেন্ট যোগ করুন। সতর্কতা: এটি বাহ্যিক `dkms` বা `kmod` মডিউল ড্রাইভারের সাথে কাজ করবে না।"
 }

@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "נבחר על ידי LinuxToys",
   "badge_tooltip_native": "מאגר חבילות מקורי",
   "badge_tooltip_appimage": "קטלוג הקהילה של AppImage",
-  "badge_tooltip_aur": "מאגר המשתמשים של Arch"
+  "badge_tooltip_aur": "מאגר המשתמשים של Arch",
+  "eac2": "הפעל את EasyAntiCheat 2",
+  "eac2_desc": "הוסף את הארגומנטים הדרושים ל-cmdline של הליבה כדי להבטיח את תקני השלמות הנדרשים על-ידי EAC2. אזהרה: זה לא יעבוד עם מנהלי התקנים חיצוניים של 'dkms' או 'kmod'."
 }

@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Seleccionado por LinuxToys",
   "badge_tooltip_native": "Repositorio de paquetes nativo",
   "badge_tooltip_appimage": "Catálogo de la comunidad AppImage",
-  "badge_tooltip_aur": "Repositorio de usuarios de Arch"
+  "badge_tooltip_aur": "Repositorio de usuarios de Arch",
+  "eac2": "Habilitar EasyAntiCheat 2",
+  "eac2_desc": "Agregue los argumentos necesarios de la línea cmdline del kernel para garantizar los estándares de integridad requeridos por EAC2. ADVERTENCIA: NO funcionará con controladores de módulos externos `dkms` o `kmod`."
 }

@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Vybráno projektem LinuxToys",
   "badge_tooltip_native": "Nativní repozitář balíčků",
   "badge_tooltip_appimage": "Katalog komunity AppImage",
-  "badge_tooltip_aur": "Uživatelský repozitář Archu"
+  "badge_tooltip_aur": "Uživatelský repozitář Archu",
+  "eac2": "Povolte EasyAntiCheat 2",
+  "eac2_desc": "Přidejte potřebné argumenty cmdline jádra, abyste zajistili standardy integrity požadované EAC2. VAROVÁNÍ: NEBUDE fungovat s externími ovladači modulu `dkms` nebo `kmod`."
 }

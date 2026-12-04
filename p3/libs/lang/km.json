@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "ត្រូវបានជ្រើសរើសដោយ LinuxToys",
   "badge_tooltip_native": "ឃ្លាំងកញ្ចប់ដើម",
   "badge_tooltip_appimage": "កាតាឡុកសហគមន៍ AppImage",
-  "badge_tooltip_aur": "ឃ្លាំងអ្នកប្រើ Arch"
+  "badge_tooltip_aur": "ឃ្លាំងអ្នកប្រើ Arch",
+  "eac2": "បើកដំណើរការ EasyAntiCheat 2",
+  "eac2_desc": "បន្ថែមអាគុយម៉ង់ cmdline ខឺណែលចាំបាច់ ដើម្បីធានាបាននូវស្តង់ដារសុចរិតភាពដែលតម្រូវដោយ EAC2។ ការព្រមាន៖ វានឹងមិនដំណើរការជាមួយកម្មវិធីបញ្ជាម៉ូឌុល `dkms` ឬ `kmod` ខាងក្រៅទេ។"
 }

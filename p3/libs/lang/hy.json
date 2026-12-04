@@ -773,5 +773,7 @@
   "badge_tooltip_curated": "Ընտրված է LinuxToys-ի կողմից",
   "badge_tooltip_native": "Նատիվ փաթեթների պահեստ",
   "badge_tooltip_appimage": "AppImage համայնքի կատալոգ",
-  "badge_tooltip_aur": "Arch-ի օգտատերերի պահեստ"
+  "badge_tooltip_aur": "Arch-ի օգտատերերի պահեստ",
+  "eac2": "Միացնել EasyAntiCheat 2-ը",
+  "eac2_desc": "Ավելացրեք միջուկի անհրաժեշտ cmdline արգումենտները՝ ապահովելու EAC2-ի կողմից պահանջվող ամբողջականության ստանդարտները: ԶԳՈՒՇԱՑՈՒՄ. այն ՉԻ աշխատի արտաքին «dkms» կամ «kmod» մոդուլի դրայվերների հետ:"
 }
