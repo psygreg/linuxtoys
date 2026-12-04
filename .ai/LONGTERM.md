@@ -189,3 +189,21 @@
 - - `test_search_filters_lt.py`
 - Fixed the GUI search bar so it now follows typed text.
 - Just one final adjustment: the filters set should reset when the user leaves the search.
+
+## 2026-12-04 13:05 — session ses_dbed
+- - All changes must remain **uncommitted** in the working directory.
+- - **Rust:** Follow Rust best practices (e.g., idiomatic usage, error handling via `Result`).
+- I'll start by reading the project guidance and investigating the installed features view.
+
+## 2026-12-04 13:15 — session ses_dbed
+- The primary cause is repeated filesystem/PATH probes.
+- Let me find the remaining per-open work.
+- The profile pinpoints it: `installed_source()` probes `which("nix")` / `which("brew")` tens of thousands of times per refresh.
+- The parser memoization key includes the translations object identity; my harness was passing a fresh dict each time.
+- Before changing the view's filtering, let me verify that the AppStream installed-entry path covers everything the full 40k scan finds.
+
+## 2026-12-04 13:33 — session ses_dbed
+- The executable cache needs invalidation on the post-install checks in the URI, MCP, and manifest bootstrap flows, otherwise a fresh install could be missed.
+- Now I'll verify the optimized logic produces identical installed/removable decisions across the whole catalog.
+- I found one remaining self-invalidation: the population increments the cache generation after building the removable state, so the first refresh still recomputes.
+- The remaining ~100 ms in `installed_nix_entries` comes from rebuilding the Nix merge-identity index for every Nix row.
