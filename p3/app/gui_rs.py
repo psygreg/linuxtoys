@@ -658,6 +658,8 @@ def populate_app_page_header(overlay, infos_box, repo_label, *,
         "aggregate": "linuxtoys-app-aggregate-rating",
         "repository_rating_row": "linuxtoys-app-repository-rating-row",
         "rating_box": "linuxtoys-app-rating-control",
+        "rating_summary": "linuxtoys-app-rating-summary",
+        "rating_select": "linuxtoys-app-rating-select",
         "controls": "linuxtoys-app-actions",
         "install_button": "linuxtoys-app-install",
         "open_button": "linuxtoys-app-open",
@@ -668,7 +670,12 @@ def populate_app_page_header(overlay, infos_box, repo_label, *,
     if show_aggregate and widgets["aggregate"] is None:
         return None
     if show_rating:
-        if widgets["repository_rating_row"] is None or widgets["rating_box"] is None:
+        if (
+            widgets["repository_rating_row"] is None
+            or widgets["rating_box"] is None
+            or widgets["rating_summary"] is None
+            or widgets["rating_select"] is None
+        ):
             return None
         rating_buttons = [
             card_child(widgets["rating_box"], f"linuxtoys-app-rating-{stars}")

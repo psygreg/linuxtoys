@@ -114,6 +114,8 @@ class AppPageView(Gtk.Box):
         self._install_state = "available"
         self._rating_buttons = []
         self._rating_box = None
+        self._rating_select = None
+        self._rating_syncing = False
         self._rating_submitting = False
         self._rating_submission_backend = "odrs"
         self._snap_vote_synced = set()
@@ -1171,6 +1173,7 @@ class AppPageView(Gtk.Box):
         self._install_button = widgets["install_button"]
         self._open_button = widgets["open_button"]
         self._rating_box = widgets["rating_box"]
+        self._rating_select = widgets["rating_select"]
         self._rating_buttons = widgets["rating_buttons"]
         controls = widgets["controls"]
 
@@ -1182,6 +1185,8 @@ class AppPageView(Gtk.Box):
             for stars, button in enumerate(self._rating_buttons, start=1):
                 button.set_tooltip_text(tooltip.format(stars=stars))
                 button.connect("clicked", self._on_rating_clicked, stars)
+        if self._rating_select is not None:
+            self._setup_rating_select()
 
         # Rust creates the stable shell. Dynamic/source-specific controls remain
         # Python-owned because their presence and behavior are application state.
@@ -1283,6 +1288,43 @@ class AppPageView(Gtk.Box):
     def _rating_app_id(self):
         return str(self.script_info.get("appstream_id") or self.script_info.get("id") or "").strip()
 
+    def _setup_rating_select(self):
+        """Populate the ODRS review dropdown with star-number choices."""
+        combo = self._rating_select
+        combo.remove_all()
+        review_label = self.translations.get("app_page_review", "Review")
+        combo.append_text(review_label)
+        for stars in range(1, 6):
+            combo.append(str(stars), f"★ {stars}")
+        combo.set_popup_fixed_width(True)
+        for cell in combo.get_cells():
+            cell.set_property("xalign", 0.5)
+            cell.set_property("alignment", Pango.Alignment.CENTER)
+        self._set_rating_select_active(0)
+        combo.connect("changed", self._on_rating_selection_changed)
+        accessible = combo.get_accessible()
+        if accessible is not None:
+            accessible.set_name(review_label)
+
+    def _set_rating_select_active(self, index):
+        """Select a dropdown row without re-triggering the rating dialog."""
+        if self._rating_select is None:
+            return
+        self._rating_syncing = True
+        try:
+            self._rating_select.set_active(index)
+        finally:
+            self._rating_syncing = False
+
+    def _on_rating_selection_changed(self, combo):
+        if self._rating_syncing:
+            return
+        active = combo.get_active()
+        if active is None or active < 1:
+            return
+        # Row 0 is the prompt; rows 1-5 are the 1-5 scores.
+        self._on_rating_clicked(combo, int(active))
+
     def _selected_is_snap(self):
         return str(self._selected_install_info.get("appstream_source", "") or "").strip() == "snap"
 
@@ -1306,15 +1348,29 @@ class AppPageView(Gtk.Box):
         threading.Thread(target=worker, daemon=True).start()
 
     def _refresh_rating_state(self):
-        if not self._rating_buttons:
-            return
-        if self._selected_install_info.get("appstream_source") in ("homebrew", "nix"):
-            if self._rating_box is not None:
-                self._rating_box.set_no_show_all(True)
-                self._rating_box.hide()
+        if not self._rating_buttons or self._rating_box is None:
             return
         installed = self._install_state == "installed"
-        if self._selected_is_snap():
+        snap = self._selected_is_snap()
+        unsupported = self._selected_install_info.get("appstream_source") in (
+            "homebrew",
+            "nix",
+        )
+        rate_tooltip = self.translations.get("app_page_rate", "Rate this app")
+        done_tooltip = self.translations.get(
+            "app_page_rate_done", "You have already rated this app."
+        )
+        if unsupported:
+            if self._rating_select is not None:
+                self._rating_select.set_no_show_all(True)
+                self._rating_select.hide()
+            self._rating_box.set_no_show_all(True)
+            self._rating_box.hide()
+            return
+        if snap:
+            if self._rating_select is not None:
+                self._rating_select.set_no_show_all(True)
+                self._rating_select.hide()
             snap_id, snap_name = self._snap_rating_identity()
             revision = appstream_cache.get_snap_installed_revision(snap_name) if installed else None
             submitted = appstream_cache.get_submitted_snap_vote(snap_id, revision)
@@ -1332,41 +1388,46 @@ class AppPageView(Gtk.Box):
                     )
                 else:
                     button.hide()
+            box_visible = installed
             self._sync_snap_rating_state()
         else:
+            for button in self._rating_buttons:
+                button.set_no_show_all(True)
+                button.hide()
             app_id = self._rating_app_id()
             rated = appstream_cache.has_submitted_odrs_rating(app_id)
             submitted_stars = appstream_cache.get_submitted_odrs_rating(app_id) if rated else None
             enabled = installed and not rated and not self._rating_submitting
-            tooltip = self.translations.get("app_page_rate_stars", "Rate {stars} stars")
-            for index, button in enumerate(self._rating_buttons, start=1):
-                button.set_no_show_all(False)
-                button.show()
-                button.set_sensitive(enabled)
-                button.set_tooltip_text(tooltip.format(stars=index))
-                if rated and submitted_stars is not None:
-                    button.set_label("★" if index <= submitted_stars else "☆")
+            if self._rating_select is not None:
+                self._rating_select.set_no_show_all(not installed)
+                if installed:
+                    self._rating_select.show()
+                    self._set_rating_select_active(
+                        int(submitted_stars)
+                        if rated and submitted_stars is not None
+                        else 0
+                    )
+                    self._rating_select.set_sensitive(enabled)
+                    self._rating_select.set_tooltip_text(
+                        done_tooltip if rated else rate_tooltip
+                    )
                 else:
-                    button.set_label("☆")
+                    self._rating_select.hide()
+            # ODRS review lives in the top-right summary, not this row.
+            box_visible = False
 
-        if self._rating_box is not None:
-            self._rating_box.set_no_show_all(not installed)
-            if installed:
-                self._rating_box.show_all()
-                # show_all() can reveal the three Snap-only hidden buttons; restore
-                # their source-specific visibility after the parent is shown.
-                if self._selected_is_snap():
-                    for index, button in enumerate(self._rating_buttons, start=1):
-                        if index not in (1, 5):
-                            button.hide()
-            else:
-                self._rating_box.hide()
-            if rated:
-                self._rating_box.set_tooltip_text(
-                    self.translations.get("app_page_rate_done", "You have already rated this app.")
-                )
-            else:
-                self._rating_box.set_tooltip_text(None)
+        self._rating_box.set_no_show_all(not box_visible)
+        if box_visible:
+            self._rating_box.show_all()
+            # show_all() can reveal the Snap-only hidden buttons; restore
+            # their visibility after the parent is shown.
+            if snap:
+                for index, button in enumerate(self._rating_buttons, start=1):
+                    if index not in (1, 5):
+                        button.hide()
+        else:
+            self._rating_box.hide()
+        self._rating_box.set_tooltip_text(done_tooltip if rated else None)
 
     def _on_rating_clicked(self, _button, stars):
         if self._install_state != "installed" or self._rating_submitting:
@@ -1421,7 +1482,7 @@ class AppPageView(Gtk.Box):
             "This rating cannot be changed or retracted after it is submitted.",
         ).replace("\\n", "\n")
         confirm_warning = confirm_template.split("\n\n", 1)[0].strip()
-        star_rating = "★" * int(stars) + "☆" * (5 - int(stars))
+        star_rating = f"{int(stars)}/5  " + "★" * int(stars) + "☆" * (5 - int(stars))
 
         dialog = Gtk.MessageDialog(
             transient_for=self.parent,
@@ -1444,6 +1505,7 @@ class AppPageView(Gtk.Box):
         response = dialog.run()
         dialog.destroy()
         if response != Gtk.ResponseType.OK:
+            self._refresh_rating_state()
             return
 
         self._rating_submitting = True

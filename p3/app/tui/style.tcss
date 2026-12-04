@@ -532,15 +532,24 @@ AppPageWidget { height: 100%; padding: 0 1; }
 AppPageWidget #app-top { height: 3; }
 AppPageWidget #app-back { min-width: 5; width: 5; margin-right: 1; }
 AppPageWidget #app-name { width: 1fr; height: 3; content-align: left middle; color: $accent; }
-AppPageWidget #app-developer,
-AppPageWidget #app-meta { height: 1; }
+AppPageWidget #app-developer { height: 1; }
+AppPageWidget #app-meta-row { height: auto; }
+AppPageWidget #app-meta { height: 3; width: 1fr; content-align: left middle; }
+AppPageWidget #app-rating-summary { height: 3; width: auto; }
+AppPageWidget #app-rating-aggregate {
+    height: 3;
+    width: auto;
+    content-align: right middle;
+    margin-right: 1;
+}
 AppPageWidget .app-row { height: auto; margin-top: 1; }
 AppPageWidget .app-row > Button { margin-right: 1; }
 AppPageWidget .act-select { width: 28; margin-right: 1; }
 AppPageWidget #app-actions { overflow-x: auto; }
 AppPageWidget #app-rating { height: auto; }
-AppPageWidget #app-rating Label { height: 3; content-align: left middle; margin-right: 1; }
 AppPageWidget #app-rating Button { min-width: 5; width: 5; }
+AppPageWidget #app-rating-select { width: 16; margin-left: 1; }
+AppPageWidget #app-rating-select SelectCurrent #label { text-align: center; }
 AppPageWidget #app-tabs { height: 1fr; margin-top: 1; }
 AppPageWidget #app-content { height: 1fr; margin-top: 1; }
 AppPageWidget TabPane { padding: 0; }

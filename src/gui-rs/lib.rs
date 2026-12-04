@@ -2283,20 +2283,40 @@ pub unsafe extern "C" fn lt_gui_populate_app_page_header(
     };
     let spec = &*spec;
 
-    if show_aggregate != 0 {
-        let aggregate = gtk::Label::new(None);
-        aggregate.set_widget_name("linuxtoys-app-aggregate-rating");
-        aggregate.set_markup(&cstr(spec.aggregate_markup));
-        aggregate.set_halign(gtk::Align::End);
-        aggregate.set_valign(gtk::Align::Start);
-        aggregate.set_margin_top(16);
-        aggregate.set_margin_end(32);
-        aggregate.set_selectable(false);
-        aggregate.set_can_focus(false);
-        overlay.add_overlay(&aggregate);
-    }
-
     if show_rating != 0 {
+        // The aggregate rating and the review action share the top-right
+        // summary so the review control lives where the rating already was.
+        let summary = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        summary.set_widget_name("linuxtoys-app-rating-summary");
+        summary.set_halign(gtk::Align::End);
+        summary.set_valign(gtk::Align::Start);
+        summary.set_margin_top(16);
+        summary.set_margin_end(32);
+
+        if show_aggregate != 0 {
+            let aggregate = gtk::Label::new(None);
+            aggregate.set_widget_name("linuxtoys-app-aggregate-rating");
+            aggregate.set_markup(&cstr(spec.aggregate_markup));
+            aggregate.set_valign(gtk::Align::Center);
+            aggregate.set_selectable(false);
+            aggregate.set_can_focus(false);
+            summary.pack_start(&aggregate, false, false, 0);
+        }
+
+        let rating_select = gtk::ComboBoxText::new();
+        rating_select.set_widget_name("linuxtoys-app-rating-select");
+        rating_select.set_valign(gtk::Align::Center);
+        rating_select.set_tooltip_text(Some("Review"));
+        for stars in 1..=5 {
+            let label = format!("★ {stars}");
+            rating_select.append(Some(&stars.to_string()), &label);
+        }
+        rating_select.set_active(None);
+        rating_select.set_no_show_all(true);
+        rating_select.hide();
+        summary.pack_start(&rating_select, false, false, 0);
+        overlay.add_overlay(&summary);
+
         if let Some(parent) = repo.parent() {
             if let Ok(container) = parent.downcast::<gtk::Container>() {
                 container.remove(&repo);

@@ -538,6 +538,7 @@
   "tools": "Tools",
   "tools_desc": "Debugging, profiling, revision control and other tools that may come in handy.",
   "app_page_rate": "Rate this app",
+  "app_page_review": "Review",
   "app_page_rate_stars": "Rate {stars} stars",
   "app_page_rate_done": "You have already rated this app.",
   "app_page_rate_5": "Excellent, this app is a must have!!",

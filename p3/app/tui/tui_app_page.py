@@ -573,16 +573,30 @@ class AppPageWidget(Vertical):
         text.append(developer)
         return text
 
+    def _aggregate_text(self) -> Text | None:
+        """Return the ODRS aggregate rating, or None when unavailable."""
+        info = self._selected
+        if not info.get("is_appstream_entry"):
+            return None
+        try:
+            rating = float(info.get("review_rating"))
+            count = int(info.get("review_count"))
+        except (TypeError, ValueError):
+            return None
+        if count <= 0 or not (0.0 <= rating <= 100.0):
+            return None
+        text = Text()
+        text.append(f"★ {rating / 20.0:.1f}", style="bold yellow")
+        text.append(f" ({count})")
+        return text
+
     def _meta_text(self) -> Text | None:
-        """Build the repository and rating line, or None if empty.
+        """Build the repository line, or None if empty.
 
         The repository is a clickable link when an URL resolves for it
         (repository-list entries, AUR packages and catalog sources such as
         Flathub); native distro packages have no website of their own and
-        stay dimmed plain text. The rating applies only to AppStream
-        entries. ``review_rating`` is on a 0 to 100 scale and is shown as
-        stars out of 5, followed by the review count. Invalid ratings and
-        zero counts are hidden.
+        stay dimmed plain text.
         """
         info = self._selected
         text = Text()
@@ -593,17 +607,6 @@ class AppPageWidget(Vertical):
                 text.append(repo, style=f"dim link {link}")
             else:
                 text.append(repo, style="dim")
-        if info.get("is_appstream_entry"):
-            try:
-                rating = float(info.get("review_rating"))
-                count = int(info.get("review_count"))
-            except (TypeError, ValueError):
-                rating, count = -1.0, 0
-            if count > 0 and 0.0 <= rating <= 100.0:
-                if text.plain:
-                    text.append("   ")
-                text.append(f"★ {rating / 20.0:.1f}", style="bold yellow")
-                text.append(f" ({count})")
         return text if text.plain else None
 
     def _refresh_source_metadata(self) -> None:
@@ -738,8 +741,21 @@ class AppPageWidget(Vertical):
         if description is not None:
             yield Static(description, id="app-description-short")
         meta = self._meta_text()
-        if meta is not None:
-            yield Static(meta, id="app-meta")
+        aggregate = self._aggregate_text()
+        with Horizontal(id="app-meta-row"):
+            yield Static(meta or "", id="app-meta")
+            with Horizontal(id="app-rating-summary"):
+                yield Static(aggregate or "", id="app-rating-aggregate")
+                yield Select(
+                    [
+                        (Text(f"★ {i}", justify="center"), i)
+                        for i in range(1, 6)
+                    ],
+                    prompt=self._t("app_page_review", "Review"),
+                    allow_blank=True,
+                    id="app-rating-select",
+                    classes="rating-select",
+                )
 
         yield Horizontal(
             *self._primary_actions(),
@@ -869,11 +885,13 @@ class AppPageWidget(Vertical):
         return widgets
 
     def _rating_row(self) -> Horizontal:
-        """Build the hidden row of five rating buttons.
-        Visibility and labels are managed by ``_refresh_rating``.
+        """Build the hidden Snap vote row.
+
+        ODRS review lives in the top-right meta summary instead. Snap keeps
+        its two thumb buttons, which are hidden here until ``_refresh_rating``
+        picks the source-specific control.
         """
         row = Horizontal(
-            Label(self._t("app_page_rate", "Rate:")),
             *[Button("☆", id=f"app-rate-{i}") for i in range(1, 6)],
             id="app-rating",
             classes="app-row",
@@ -1570,37 +1588,81 @@ class AppPageWidget(Vertical):
             and self._selected.get("appstream_source") not in ("homebrew", "nix")
         )
 
-    def _refresh_rating(self) -> None:
+    def _set_rating_select(self, stars: int | None) -> None:
+        """Select a dropdown value without reopening the confirmation."""
         try:
-            row = self.query_one("#app-rating")
+            select = self.query_one("#app-rating-select", Select)
         except NoMatches:
             return
-        row.display = self._installed and self._rating_supported()
+        if stars is None:
+            select.clear()
+        else:
+            select.value = int(stars)
+
+    def _refresh_rating(self) -> None:
         snap = self._is_snap()
+        supported = self._rating_supported()
+        aggregate = self._aggregate_text()
+        try:
+            aggregate_widget = self.query_one("#app-rating-aggregate", Static)
+        except NoMatches:
+            aggregate_widget = None
+        if aggregate_widget is not None:
+            if aggregate is None:
+                aggregate_widget.update("")
+                aggregate_widget.display = False
+            else:
+                aggregate_widget.update(aggregate)
+                aggregate_widget.display = True
         tooltip = self._t("app_page_rate_stars", "Rate {stars} stars")
+        rate_tooltip = self._t("app_page_rate", "Rate this app")
+        done_tooltip = self._t(
+            "app_page_rate_done", "You have already rated this app."
+        )
         blocked = (
             not self._installed
             or self._rated
             or self._rating_busy
             or not self._can_rate
         )
+        try:
+            select = self.query_one("#app-rating-select", Select)
+        except NoMatches:
+            select = None
+        if select is not None:
+            select.display = supported and not snap and self._installed
+            select.disabled = blocked
+            select.tooltip = done_tooltip if self._rated else rate_tooltip
+        if not snap:
+            selected = (
+                self._pending_stars
+                if self._pending_stars is not None
+                else (
+                    self._user_rating
+                    if self._rated and self._user_rating
+                    else None
+                )
+            )
+            self._set_rating_select(selected)
+        try:
+            row = self.query_one("#app-rating")
+        except NoMatches:
+            row = None
+        if row is not None:
+            row.display = supported and snap and self._installed
+            row.tooltip = done_tooltip if (snap and self._rated) else None
         for i in range(1, 6):
             btn = self.query_one(f"#app-rate-{i}", Button)
             if snap:
-                btn.display = i in (1, 5)
+                btn.display = supported and self._installed and i in (1, 5)
                 btn.label = "👎" if i == 1 else "👍"
                 btn.tooltip = "Do not recommend" if i == 1 else "Recommend"
             else:
-                btn.display = True
+                btn.display = False
                 shown = self._rated and i <= (self._user_rating or 0)
                 btn.label = "★" if shown else "☆"
                 btn.tooltip = tooltip.format(stars=i)
             btn.disabled = blocked
-        row.tooltip = (
-            self._t("app_page_rate_done", "You have already rated this app.")
-            if self._rated
-            else None
-        )
 
     def _rating_app_id(self) -> str:
         info = self.script_info
@@ -1686,7 +1748,10 @@ class AppPageWidget(Vertical):
                 .split("\n\n", 1)[0]
                 .strip()
             )
-            text.append("\n" + "★" * stars + "☆" * (5 - stars), style="yellow")
+            text.append(
+                f"\n{stars}/5  " + "★" * stars + "☆" * (5 - stars),
+                style="yellow",
+            )
             text.append("\n" + warning, style="dim")
         return text
 
@@ -1702,6 +1767,7 @@ class AppPageWidget(Vertical):
 
     def _close_rating_confirmation(self) -> None:
         self._pending_stars = None
+        self._set_rating_select(None)
         try:
             self.query_one("#app-rating-confirm").display = False
         except NoMatches:
@@ -1916,7 +1982,16 @@ class AppPageWidget(Vertical):
     async def _select_changed(self, event: Select.Changed) -> None:
         event.stop()
         sid = event.select.id or ""
-        if sid == "app-source":
+        if sid == "app-rating-select":
+            if event.value is _BLANK:
+                return
+            stars = int(event.value)
+            if self._rated and stars == (self._user_rating or 0):
+                return
+            if self._pending_stars is not None and stars == self._pending_stars:
+                return
+            self._ask_rating_confirmation(stars)
+        elif sid == "app-source":
             if event.value is _BLANK:
                 return
             self._selected = self._source_options[int(event.value)]
