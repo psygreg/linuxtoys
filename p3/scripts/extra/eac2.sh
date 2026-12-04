@@ -13,11 +13,45 @@
 source "$SCRIPT_DIR/libs/linuxtoys.lib"
 _lang_
 
+# Dialog strings live in libs/lang/<code>.lib. The inline English floors keep
+# the script readable when a synced language file predates these keys.
+: "${_eac2_tainted:=The running kernel is tainted by an unsigned module. EAC2 cannot work in this state. Remove the external driver, or reboot without loading it, then run this script again.}"
+: "${_eac2_taint_unreadable:=Could not read the kernel taint flags from /proc/sys/kernel/tainted.}"
+: "${_eac2_attention_handheld:=Handheld device: EAC2 setup is not supported on handhelds, because kernel lockdown can break TDP and fan controls. No changes were made.}"
+: "${_eac2_attention_secure_boot:=Secure Boot: enable it in the BIOS using the keys from your distribution.}"
+: "${_eac2_attention_mok:=Machine Owner Keys: remove keys that are not well-known with mokutil.}"
+: "${_eac2_attention_tpm:=TPM 2.0: enable it in the BIOS (often called fTPM, PTT or Security Device).}"
+: "${_eac2_attention_measured_boot:=Measured boot: enable Secure Boot and TPM 2.0, and update the BIOS so the boot manager records its measurements.}"
+: "${_eac2_attention_iommu:=IOMMU: enable VT-d (Intel) or AMD-Vi (AMD) in the BIOS, and remove IOMMU-off arguments from the kernel command line.}"
+: "${_eac2_attention_lockdown:=Kernel lockdown: remove conflicting lockdown arguments; EAC2 needs lockdown=integrity.}"
+: "${_eac2_attention_kexec:=Kexec: remove conflicting kexec arguments; EAC2 needs sysctl.kernel.kexec_load_disabled=1.}"
+: "${_eac2_attention_bpf:=BPF LSM: use a kernel built with CONFIG_BPF_LSM and bpf in its LSM list.}"
+: "${_eac2_attention_kernel_signature:=Kernel signature: boot a kernel signed by a well-known key.}"
+: "${_eac2_attention_dkms:=DKMS modules: remove external DKMS/kmod drivers; EAC2 only accepts modules signed by well-known keys.}"
+: "${_eac2_attention_modules:=Kernel modules: remove unsigned modules and modules signed by non-well-known keys.}"
+: "${_eac2_attention_flatpak:=Flatpak helper: install the EAC Flatpak helper service while connected to the internet.}"
+: "${_eac2_report_handheld:=EAC2 setup is not supported on handheld devices. Kernel lockdown can break TDP and fan controls, so no changes were made.}"
+: "${_eac2_report_fail:=EAC2 setup needs your attention. Complete these items, then reboot and run this script again:}"
+: "${_eac2_report_warn:=EAC2 checks passed, but note:}"
+: "${_eac2_report_pending:=The kernel arguments are set for the next boot. Reboot, then run this script again to verify.}"
+: "${_eac2_report_skip:=EAC2 checks completed, but some items could not be verified on this system. Review the terminal output.}"
+: "${_eac2_report_success:=All EAC2 readiness checks passed.}"
+: "${_eac2_err_rpm_ostree:=Unable to read the rpm-ostree kernel arguments.}"
+: "${_eac2_err_grubby:=Unable to read the kernel arguments from grubby.}"
+: "${_eac2_err_bootloader:=Unable to determine the bootloader. This script needs GRUB, systemd-boot with kernelstub, or an rpm-ostree system.}"
+: "${_eac2_err_systemd_boot:=This script supports GRUB or kernelstub-managed systemd-boot. Add the EAC2 kernel arguments to /etc/kernel/cmdline manually for plain systemd-boot.}"
+: "${_eac2_err_grub_old:=This GRUB version does not read /etc/default/grub.d. Update GRUB, then run this script again.}"
+: "${_eac2_err_write_cfg:=Failed to write the GRUB drop-in file.}"
+: "${_eac2_err_kernelstub:=Unable to update the kernel arguments through kernelstub.}"
+
 # Epic's Linux setup steps:
 # https://www.easy.ac/support/articles#linux-setup
 # The well-known signing keys come from:
 # https://onlineservices.epicgames.com/news/introducing-easy-anti-cheat-linux-v2
 EAC2_WELL_KNOWN_KEYS='Canonical Ltd\. Master Certificate Authority|Fedora Secure Boot CA|Universal Blue|Debian Secure Boot CA|openSUSE Secure Boot CA|SUSE Linux Enterprise Secure Boot CA|Rocky Linux Secure Boot Root CA|Microsoft (Corporation )?UEFI CA|AlmaLinux Secure Boot CA|CachyOS'
+# Epic's helper service lets EAC configure and reach its system service from
+# sandboxed launchers such as Flatpak, so install it on every distribution.
+EAC2_FLATPAK_SETUP_URL='https://modules-cdn.eac-prod.on.epicgames.com/service/linux_x64/easyanticheat_eos_setup'
 
 EAC2_REQUIRED_ARGS=(
     lockdown=integrity
@@ -45,8 +79,9 @@ EAC2_PASS=0
 EAC2_FAIL=0
 EAC2_SKIP=0
 EAC2_PENDING=0
-EAC2_WARNINGS=()
-EAC2_FAILURES=()
+EAC2_ATTENTION=()
+EAC2_FLATPAK_SERVICE_ERROR=""
+EAC2_FLATPAK_SERVICE_READY=0
 
 _eac2_read() {
     [[ -r "$1" ]] && cat "$1" 2>/dev/null || true
@@ -67,7 +102,7 @@ _eac2_fail() {
     printf '[FAIL] %s\n' "$1"
     [[ -n "${2:-}" ]] && printf '       %s\n' "$2"
     EAC2_FAIL=$((EAC2_FAIL + 1))
-    EAC2_FAILURES+=("$1${2:+: $2}")
+    EAC2_ATTENTION+=("${3:-$1${2:+: $2}}")
 }
 
 _eac2_skip() {
@@ -85,7 +120,7 @@ _eac2_pending() {
 _eac2_warn() {
     printf '[WARN] %s\n' "$1"
     [[ -n "${2:-}" ]] && printf '       %s\n' "$2"
-    EAC2_WARNINGS+=("$1${2:+: $2}")
+    EAC2_ATTENTION+=("${3:-$1${2:+: $2}}")
 }
 
 _eac2_ubuntu_needs_lsm() {
@@ -131,23 +166,67 @@ eac2_secure_boot_enabled() {
     return 1
 }
 
-eac2_unsigned_module_loaded() {
+eac2_require_untainted_kernel() {
     local tainted
     tainted=$(_eac2_read /proc/sys/kernel/tainted)
-    [[ "$tainted" =~ ^[0-9]+$ ]] || return 1
-    (( tainted & 8192 ))
+    [[ "$tainted" =~ ^[0-9]+$ ]] || die "$_eac2_taint_unreadable"
+    (( tainted & 8192 )) || return 0
+    die "$_eac2_tainted"
+}
+
+eac2_flatpak_service_installed() {
+    (( EAC2_FLATPAK_SERVICE_READY )) && return 0
+    [[ -x /usr/local/bin/easyanticheat_eos ]] &&
+        [[ -d /var/lib/easyanticheat_eos ]] &&
+        [[ -f /usr/lib/systemd/system/easyanticheat_eos.service ]] &&
+        [[ -f /usr/lib/systemd/system/easyanticheat_eos.socket ]]
+}
+
+eac2_install_flatpak_service() {
+    local base dir status=0
+
+    EAC2_FLATPAK_SERVICE_ERROR=""
+    base="${TEMPDIR:-$HOME/.cache/linuxtoys/tmp}"
+    mkdir -p "$base" 2>/dev/null || {
+        EAC2_FLATPAK_SERVICE_ERROR="tmpdir"
+        return 1
+    }
+    dir=$(mktemp -d "$base/eac2.XXXXXX" 2>/dev/null) || {
+        EAC2_FLATPAK_SERVICE_ERROR="tmpdir"
+        return 1
+    }
+
+    if command -v curl >/dev/null 2>&1; then
+        curl -fL --proto '=https' --proto-redir '=https' \
+            --connect-timeout 15 --max-time 300 \
+            --output "$dir/easyanticheat_eos_setup" \
+            -- "$EAC2_FLATPAK_SETUP_URL" || status=1
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q -O "$dir/easyanticheat_eos_setup" "$EAC2_FLATPAK_SETUP_URL" || status=1
+    else
+        status=1
+    fi
+
+    if (( status == 0 )); then
+        chmod +x "$dir/easyanticheat_eos_setup" || status=1
+    fi
+    if (( status == 0 )); then
+        sudo_ "$dir/easyanticheat_eos_setup" install standalone || status=1
+    fi
+    rm -rf "$dir"
+
+    if (( status != 0 )); then
+        EAC2_FLATPAK_SERVICE_ERROR="install"
+        eac2_flatpak_service_installed && return 0
+        return 1
+    fi
+    EAC2_FLATPAK_SERVICE_READY=1
+    return 0
 }
 
 eac2_dkms_modules() {
     command -v dkms >/dev/null 2>&1 || return 1
     dkms status 2>/dev/null
-}
-
-eac2_iommu_off_args() {
-    local arg
-    for arg in "${EAC2_IOMMU_OFF_ARGS[@]}"; do
-        _eac2_has_arg "$arg" "$EAC2_NEXT_ARGS" && printf '%s\n' "$arg"
-    done
 }
 
 eac2_collect_next_args() {
@@ -224,45 +303,9 @@ eac2_needs_apply() {
     return 1
 }
 
-eac2_safety_check() {
-    local blockers=() dkms_out blocker
-
-    if eac2_is_handheld; then
-        blockers+=("This looks like a handheld device. Kernel lockdown can break TDP and fan controls on handhelds, so EAC2 setup is not applied here yet.")
-    fi
-
-    if ! eac2_secure_boot_enabled; then
-        blockers+=("Secure Boot is disabled or in setup mode. Enable it in your BIOS first, using your distribution's keys. Kernel lockdown is not applied until Secure Boot is on.")
-    fi
-
-    if eac2_unsigned_module_loaded; then
-        blockers+=("An unsigned kernel module was loaded during this boot. Kernel lockdown would prevent it from loading after the reboot. Remove the external DKMS/kmod driver, or reboot without loading it, then run this script again.")
-    fi
-
-    local iommu_off
-    iommu_off=$(eac2_iommu_off_args | tr '\n' ' ')
-    if [[ -n "${iommu_off// /}" ]]; then
-        blockers+=("The IOMMU is turned off on the kernel command line (${iommu_off% }). Remove those arguments only if you are sure your hardware supports the IOMMU, then run this script again.")
-    fi
-
-    if dkms_out=$(eac2_dkms_modules) && [[ -n "$dkms_out" ]]; then
-        EAC2_WARNINGS+=("DKMS modules are installed. EAC2 only accepts modules signed by a well-known key, so remove the external DKMS driver if you want to play protected games: $dkms_out")
-    fi
-
-    if (( ${#blockers[@]} )); then
-        printf '\n'
-        for blocker in "${blockers[@]}"; do
-            printf '[BLOCKED] %s\n' "$blocker"
-        done
-        eac2_assess
-        warn "EAC2 setup was not applied.\n\n$(printf '%s\n' "${blockers[@]}")\n\nFix the items above in your BIOS or driver setup, then run this script again."
-        exit 100
-    fi
-}
-
 eac2_apply_ostree() {
     local next add=() del=() arg
-    next=$(rpm-ostree kargs 2>/dev/null) || die "Unable to read the rpm-ostree kernel arguments."
+    next=$(rpm-ostree kargs 2>/dev/null) || die "$_eac2_err_rpm_ostree"
     EAC2_NEXT_ARGS="$next"
 
     for arg in "${EAC2_CONFLICT_ARGS[@]}"; do
@@ -289,7 +332,7 @@ eac2_apply_grubby() {
         sed -n 's/^args=//p' |
         tr -d '"' |
         head -n1)
-    [[ -n "$next" ]] || die "Unable to read the kernel arguments from grubby."
+    [[ -n "$next" ]] || die "$_eac2_err_grubby"
     EAC2_NEXT_ARGS="$next"
 
     for arg in "${EAC2_CONFLICT_ARGS[@]}"; do
@@ -317,7 +360,7 @@ eac2_apply_grub_dropin() {
     if command -v kernelstub >/dev/null 2>&1 &&
         sudo_ bootctl is-installed >/dev/null 2>&1; then
         if ! kernelstubargs_upd "${EAC2_REQUIRED_ARGS[*]}"; then
-            die "Unable to update the kernel arguments through kernelstub."
+            die "$_eac2_err_kernelstub"
         fi
         EAC2_APPLIED_ARGS="${EAC2_REQUIRED_ARGS[*]}"
         EAC2_NEXT_ARGS="$EAC2_LIVE_ARGS $EAC2_APPLIED_ARGS"
@@ -327,14 +370,14 @@ eac2_apply_grub_dropin() {
 
     if ! command -v update-grub >/dev/null 2>&1 &&
         ! command -v grub-mkconfig >/dev/null 2>&1; then
-        die "Unable to determine the bootloader. This script needs GRUB, systemd-boot with kernelstub, or an rpm-ostree system."
+        die "$_eac2_err_bootloader"
     fi
 
     # Plain systemd-boot entries are regenerated by kernel-install, not by
     # bootloader_upd; writing a GRUB drop-in there would silently do nothing.
     if command -v bootctl >/dev/null 2>&1 &&
         sudo_ bootctl is-installed >/dev/null 2>&1; then
-        die "This script supports GRUB or kernelstub-managed systemd-boot. Add the EAC2 kernel arguments to /etc/kernel/cmdline manually for plain systemd-boot."
+        die "$_eac2_err_systemd_boot"
     fi
 
     # GRUB 2.12-1 and newer read /etc/default/grub.d on every distribution.
@@ -342,7 +385,7 @@ eac2_apply_grub_dropin() {
     # booting without the arguments.
     if command -v grub-mkconfig >/dev/null 2>&1 &&
         ! grep -q 'grub\.d' "$(command -v grub-mkconfig)" 2>/dev/null; then
-        die "This GRUB version does not read /etc/default/grub.d. Update GRUB, then run this script again."
+        die "$_eac2_err_grub_old"
     fi
 
     wanted="GRUB_CMDLINE_LINUX_DEFAULT=\"\$GRUB_CMDLINE_LINUX_DEFAULT ${EAC2_REQUIRED_ARGS[*]}\""
@@ -366,7 +409,7 @@ eac2_apply_grub_dropin() {
     else
         prep_create "$cfg"
     fi
-    printf '%s\n' "$wanted" | sudo_ tee "$cfg" >/dev/null || die "Failed to write $cfg"
+    printf '%s\n' "$wanted" | sudo_ tee "$cfg" >/dev/null || die "$_eac2_err_write_cfg: $cfg"
     _append_transmap "wrote $cfg"
     EAC2_CHANGED=1
     EAC2_APPLIED_ARGS="${EAC2_REQUIRED_ARGS[*]}"
@@ -377,6 +420,7 @@ eac2_apply_grub_dropin() {
 eac2_apply() {
     eac2_build_required_args
     eac2_collect_next_args
+    eac2_is_handheld && return 0
     eac2_needs_apply || return 0
 
     if is_ostree; then
@@ -398,7 +442,8 @@ eac2_check_secure_boot() {
         state=$(mokutil --sb-state 2>&1 || true)
     fi
     _eac2_fail "Secure Boot enabled" \
-        "Enable Secure Boot in your BIOS. Use your distribution's keys, not self-signed keys you generated yourself.${state:+ mokutil says: ${state//$'\n'/ }}"
+        "Enable Secure Boot in your BIOS. Use your distribution's keys, not self-signed keys you generated yourself.${state:+ mokutil says: ${state//$'\n'/ }}" \
+        "$_eac2_attention_secure_boot"
 }
 
 eac2_check_mok() {
@@ -431,7 +476,8 @@ eac2_check_mok() {
 
     if (( ${#unknown[@]} )); then
         _eac2_fail "Only well-known Machine Owner Keys" \
-            "Enrolled keys that EAC2 does not recognize: ${unknown[*]}. Remove them if they are not required to boot this system."
+            "Enrolled keys that EAC2 does not recognize: ${unknown[*]}. Remove them if they are not required to boot this system." \
+            "$_eac2_attention_mok"
     else
         _eac2_pass "Only well-known Machine Owner Keys"
     fi
@@ -443,16 +489,16 @@ eac2_check_tpm() {
     if [[ "$version" == "2" ]]; then
         _eac2_pass "TPM 2.0"
     elif [[ -e /sys/class/tpm/tpm0 ]]; then
-        _eac2_fail "TPM 2.0" "A TPM was found, but it is not version 2.0."
+        _eac2_fail "TPM 2.0" "A TPM was found, but it is not version 2.0." "$_eac2_attention_tpm"
     else
-        _eac2_fail "TPM 2.0" "No TPM found. Enable TPM 2.0 in your BIOS (often called fTPM, PTT or Security Device)."
+        _eac2_fail "TPM 2.0" "No TPM found. Enable TPM 2.0 in your BIOS (often called fTPM, PTT or Security Device)." "$_eac2_attention_tpm"
     fi
 }
 
 eac2_check_measured_boot() {
     local log="/sys/kernel/security/tpm0/binary_bios_measurements" events
     if [[ ! -s "$log" ]]; then
-        _eac2_fail "Measured boot" "No TPM boot measurements found. Enable TPM 2.0 and Secure Boot, update your BIOS, and make sure the bootloader measures the boot."
+        _eac2_fail "Measured boot" "No TPM boot measurements found. Enable TPM 2.0 and Secure Boot, update your BIOS, and make sure the bootloader measures the boot." "$_eac2_attention_measured_boot"
         return
     fi
     if ! command -v tpm2_eventlog >/dev/null 2>&1; then
@@ -463,7 +509,7 @@ eac2_check_measured_boot() {
         if grep -Eq '^[[:space:]]*PCRIndex: (8|9|11|12)$' <<< "$events"; then
             _eac2_pass "Measured boot" "The boot manager recorded its measurements."
         else
-            _eac2_fail "Measured boot" "The firmware measured the boot, but the boot manager did not."
+            _eac2_fail "Measured boot" "The firmware measured the boot, but the boot manager did not." "$_eac2_attention_measured_boot"
         fi
         return
     fi
@@ -493,15 +539,16 @@ eac2_check_iommu() {
 
     if (( ${#off[@]} )); then
         _eac2_fail "IOMMU enabled, passthrough disabled" \
-            "The IOMMU is turned off with ${off[*]}. Remove those arguments only if you are sure your hardware supports the IOMMU."
+            "The IOMMU is turned off with ${off[*]}. Remove those arguments only if you are sure your hardware supports the IOMMU." \
+            "$_eac2_attention_iommu"
     elif (( ! iommu_devices )) && (( intel )); then
-        _eac2_fail "IOMMU enabled, passthrough disabled" "Enable VT-d in your BIOS."
+        _eac2_fail "IOMMU enabled, passthrough disabled" "Enable VT-d in your BIOS." "$_eac2_attention_iommu"
     elif (( ! iommu_devices )); then
-        _eac2_fail "IOMMU enabled, passthrough disabled" "Enable IOMMU (AMD-Vi) in your BIOS."
+        _eac2_fail "IOMMU enabled, passthrough disabled" "Enable IOMMU (AMD-Vi) in your BIOS." "$_eac2_attention_iommu"
     elif (( ${#conflict[@]} )); then
-        _eac2_fail "IOMMU enabled, passthrough disabled" "Passthrough is on (${conflict[*]})."
+        _eac2_fail "IOMMU enabled, passthrough disabled" "Passthrough is on (${conflict[*]})." "$_eac2_attention_iommu"
     elif (( ${#missing[@]} )); then
-        _eac2_fail "IOMMU enabled, passthrough disabled" "EAC2 needs ${missing[*]} on the kernel command line."
+        _eac2_fail "IOMMU enabled, passthrough disabled" "EAC2 needs ${missing[*]} on the kernel command line." "$_eac2_attention_iommu"
     elif (( ${#states[@]} )); then
         _eac2_pending "IOMMU enabled, passthrough disabled" "The IOMMU arguments are set for the next boot."
     else
@@ -518,16 +565,16 @@ eac2_check_lockdown() {
         case "$state" in
             live) _eac2_pass "Kernel lockdown integrity mode" "Lockdown mode is 'integrity'." ;;
             pending) _eac2_pending "Kernel lockdown integrity mode" "Lockdown is active, but EAC2 also needs lockdown=integrity on the kernel command line." ;;
-            *) _eac2_fail "Kernel lockdown integrity mode" "Lockdown is active, but EAC2 also needs lockdown=integrity on the kernel command line." ;;
+            *) _eac2_fail "Kernel lockdown integrity mode" "Lockdown is active, but EAC2 also needs lockdown=integrity on the kernel command line." "$_eac2_attention_lockdown" ;;
         esac
     elif [[ "$mode" == "confidentiality" ]] && [[ "$state" == "pending" ]]; then
         _eac2_pending "Kernel lockdown integrity mode" "Lockdown mode is 'confidentiality' on this boot; lockdown=integrity is set for the next boot."
     elif [[ "$mode" == "confidentiality" ]]; then
-        _eac2_fail "Kernel lockdown integrity mode" "Lockdown mode is 'confidentiality', but EAC2 needs exactly 'integrity'."
+        _eac2_fail "Kernel lockdown integrity mode" "Lockdown mode is 'confidentiality', but EAC2 needs exactly 'integrity'." "$_eac2_attention_lockdown"
     elif [[ "$state" == "pending" ]]; then
         _eac2_pending "Kernel lockdown integrity mode" "Lockdown mode is '${mode:-unavailable}'. lockdown=integrity is set for the next boot."
     else
-        _eac2_fail "Kernel lockdown integrity mode" "Lockdown mode is '${mode:-unavailable}'. EAC2 needs lockdown=integrity on the kernel command line."
+        _eac2_fail "Kernel lockdown integrity mode" "Lockdown mode is '${mode:-unavailable}'. EAC2 needs lockdown=integrity on the kernel command line." "$_eac2_attention_lockdown"
     fi
 }
 
@@ -537,15 +584,15 @@ eac2_check_kexec() {
     state=$(eac2_arg_status sysctl.kernel.kexec_load_disabled=1)
 
     if [[ -z "$value" ]]; then
-        _eac2_fail "Kexec disabled" "This kernel has no kexec_load_disabled sysctl, which EAC2 needs to read."
+        _eac2_fail "Kexec disabled" "This kernel has no kexec_load_disabled sysctl, which EAC2 needs to read." "$_eac2_attention_kexec"
     elif [[ "$value" == "1" ]] && [[ "$state" == "live" ]]; then
         _eac2_pass "Kexec disabled"
     elif [[ "$state" == "pending" ]]; then
         _eac2_pending "Kexec disabled" "The kexec argument is set for the next boot."
     elif [[ "$value" == "1" ]]; then
-        _eac2_fail "Kexec disabled" "Kexec is disabled, but EAC2 also needs sysctl.kernel.kexec_load_disabled=1 on the kernel command line."
+        _eac2_fail "Kexec disabled" "Kexec is disabled, but EAC2 also needs sysctl.kernel.kexec_load_disabled=1 on the kernel command line." "$_eac2_attention_kexec"
     else
-        _eac2_fail "Kexec disabled" "Kexec is enabled. EAC2 needs sysctl.kernel.kexec_load_disabled=1 on the kernel command line."
+        _eac2_fail "Kexec disabled" "Kexec is enabled. EAC2 needs sysctl.kernel.kexec_load_disabled=1 on the kernel command line." "$_eac2_attention_kexec"
     fi
 }
 
@@ -563,9 +610,9 @@ eac2_check_bpf() {
     if [[ "$state" == "pending" ]]; then
         _eac2_pending "BPF LSM active" "The BPF LSM argument is set for the next boot."
     elif [[ -z "$lsms" ]]; then
-        _eac2_fail "BPF LSM active" "Could not read the active LSMs from /sys/kernel/security/lsm."
+        _eac2_fail "BPF LSM active" "Could not read the active LSMs from /sys/kernel/security/lsm." "$_eac2_attention_bpf"
     else
-        _eac2_fail "BPF LSM active" "Active LSMs: ${lsms}. This kernel needs CONFIG_BPF_LSM and bpf in its LSM list."
+        _eac2_fail "BPF LSM active" "Active LSMs: ${lsms}. This kernel needs CONFIG_BPF_LSM and bpf in its LSM list." "$_eac2_attention_bpf"
     fi
 }
 
@@ -577,16 +624,16 @@ eac2_check_kernel_signature() {
     [[ -r "$kernel" ]] || kernel="/boot/vmlinuz-$(uname -r)"
     [[ -r "$kernel" ]] || kernel="/boot/vmlinuz-linux"
     if [[ ! -r "$kernel" ]]; then
-        _eac2_fail "Signed kernel" "Could not find the running kernel image."
+        _eac2_fail "Signed kernel" "Could not find the running kernel image." "$_eac2_attention_kernel_signature"
         return
     fi
 
     if ! signers=$(sbverify --list "$kernel" 2>&1); then
-        _eac2_fail "Signed kernel" "Could not read the kernel's signatures."
+        _eac2_fail "Signed kernel" "Could not read the kernel's signatures." "$_eac2_attention_kernel_signature"
         return
     fi
     if ! grep -q 'subject:' <<< "$signers"; then
-        _eac2_fail "Signed kernel" "Kernel $(uname -r) is not signed."
+        _eac2_fail "Signed kernel" "Kernel $(uname -r) is not signed." "$_eac2_attention_kernel_signature"
         return
     fi
     if grep -Eq "$EAC2_WELL_KNOWN_KEYS" <<< "$signers"; then
@@ -594,7 +641,7 @@ eac2_check_kernel_signature() {
         _eac2_pass "Signed kernel" "Kernel $(uname -r) is signed by '${signer_name:-a well-known key}'."
     else
         signer_name=$(sed -n 's|.*/CN=\([^/]*\).*|\1|p' <<< "$signers" | head -n1)
-        _eac2_fail "Signed kernel" "Kernel $(uname -r) is signed by '${signer_name:-an unknown key}', which is not a well-known key."
+        _eac2_fail "Signed kernel" "Kernel $(uname -r) is signed by '${signer_name:-an unknown key}', which is not a well-known key." "$_eac2_attention_kernel_signature"
     fi
 }
 
@@ -602,7 +649,8 @@ eac2_check_dkms() {
     local dkms_out
     if dkms_out=$(eac2_dkms_modules) && [[ -n "$dkms_out" ]]; then
         _eac2_warn "External DKMS modules installed" \
-            "$dkms_out — EAC2 only accepts modules signed by a well-known key. Remove the external DKMS driver if you want to play protected games."
+            "$dkms_out — EAC2 only accepts modules signed by a well-known key. Remove the external DKMS driver if you want to play protected games." \
+            "$_eac2_attention_dkms"
     fi
 }
 
@@ -615,11 +663,11 @@ eac2_check_modules() {
     command -v modinfo >/dev/null 2>&1 || { _eac2_skip "Signed kernel modules" "modinfo is not installed."; return; }
     tainted=$(_eac2_read /proc/sys/kernel/tainted)
     if [[ -z "$tainted" ]]; then
-        _eac2_fail "Signed kernel modules" "Could not read the kernel taint flags from /proc/sys/kernel/tainted."
+        _eac2_fail "Signed kernel modules" "Could not read the kernel taint flags from /proc/sys/kernel/tainted." "$_eac2_attention_modules"
         return
     fi
     if (( tainted & 8192 )); then
-        _eac2_fail "Signed kernel modules" "An unsigned module was loaded during this boot. Reboot after removing the external driver."
+        _eac2_fail "Signed kernel modules" "An unsigned module was loaded during this boot. Reboot after removing the external driver." "$_eac2_attention_modules"
         return
     fi
 
@@ -641,12 +689,32 @@ eac2_check_modules() {
     done < /proc/modules
 
     if (( ${#unsigned[@]} )); then
-        _eac2_fail "Signed kernel modules" "Unsigned modules loaded: ${unsigned[*]}."
+        _eac2_fail "Signed kernel modules" "Unsigned modules loaded: ${unsigned[*]}." "$_eac2_attention_modules"
     elif (( ${#external[@]} )); then
-        _eac2_fail "Signed kernel modules" "Modules signed by a non-well-known key: ${external[*]}. Remove the external DKMS/kmod drivers."
+        _eac2_fail "Signed kernel modules" "Modules signed by a non-well-known key: ${external[*]}. Remove the external DKMS/kmod drivers." "$_eac2_attention_modules"
     else
         _eac2_pass "Signed kernel modules" "All ${modules} loaded modules are signed."
     fi
+}
+
+eac2_check_handheld() {
+    if eac2_is_handheld; then
+        _eac2_fail "Supported device" \
+            "This looks like a handheld device. Kernel lockdown can break TDP and fan controls on handhelds." \
+            "$_eac2_attention_handheld"
+        return
+    fi
+    _eac2_pass "Supported device"
+}
+
+eac2_check_flatpak_service() {
+    if eac2_flatpak_service_installed; then
+        _eac2_pass "EAC Flatpak helper service"
+        return
+    fi
+    _eac2_fail "EAC Flatpak helper service" \
+        "The EAC helper service is not installed.${EAC2_FLATPAK_SERVICE_ERROR:+ Last attempt: ${EAC2_FLATPAK_SERVICE_ERROR}.}" \
+        "$_eac2_attention_flatpak"
 }
 
 eac2_assess() {
@@ -654,12 +722,17 @@ eac2_assess() {
     EAC2_FAIL=0
     EAC2_SKIP=0
     EAC2_PENDING=0
-    EAC2_WARNINGS=()
-    EAC2_FAILURES=()
+    EAC2_ATTENTION=()
 
     printf '\nEasy Anti-Cheat 2 readiness check\n'
     printf 'Requirements: https://www.easy.ac/support/articles#linux-setup\n\n'
 
+    eac2_check_handheld
+    if eac2_is_handheld; then
+        return
+    fi
+
+    eac2_check_flatpak_service
     eac2_check_secure_boot
     eac2_check_mok
     eac2_check_tpm
@@ -689,36 +762,36 @@ eac2_assess() {
 
 eac2_report() {
     local msg
-    if (( EAC2_FAIL )); then
-        msg="Easy Anti-Cheat 2 is not ready yet. Fix these items:\n\n"
-        msg+="$(printf '%s\n' "${EAC2_FAILURES[@]}")"
-        if (( ${#EAC2_WARNINGS[@]} )); then
-            msg+="\n\n$(printf '%s\n' "${EAC2_WARNINGS[@]}")"
-        fi
-        msg+="\n\nAfter fixing the items above, reboot and run this script again."
+    if eac2_is_handheld; then
+        warn "$_eac2_report_handheld"
+    elif (( EAC2_FAIL )); then
+        msg="$_eac2_report_fail\n\n$(printf '%s\n' "${EAC2_ATTENTION[@]}")"
         warn "$msg"
-    elif (( ${#EAC2_WARNINGS[@]} )); then
-        msg="EAC2 checks passed, but note:\n\n$(printf '%s\n' "${EAC2_WARNINGS[@]}")"
-        (( EAC2_PENDING )) && msg+="\n\nThe kernel arguments are set for the next boot; reboot to apply them."
+    elif (( ${#EAC2_ATTENTION[@]} )); then
+        msg="$_eac2_report_warn\n\n$(printf '%s\n' "${EAC2_ATTENTION[@]}")"
+        (( EAC2_PENDING )) && msg+="\n\n$_eac2_report_pending"
         warn "$msg"
     elif (( EAC2_PENDING )); then
-        info "The kernel arguments are set for the next boot. Reboot, then run this script again to verify."
+        info "$_eac2_report_pending"
     elif (( EAC2_SKIP )); then
-        info "EAC2 checks completed, but ${EAC2_SKIP} item(s) could not be verified on this system. Review the terminal output."
+        info "$_eac2_report_skip"
     else
-        info "All EAC2 readiness checks passed."
+        info "$_eac2_report_success"
     fi
 }
 
 eac2_main() {
+    eac2_require_untainted_kernel
     askpass
     eac2_collect_next_args
     eac2_build_required_args
-    eac2_safety_check
+    eac2_install_flatpak_service
     eac2_apply
     eac2_collect_next_args
     eac2_assess
     eac2_report
 }
 
-eac2_main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    eac2_main "$@"
+fi
