@@ -171,6 +171,16 @@ _NVIDIA_LIB_PATTERNS = (
 )
 # Keep in sync with bundle_format in p3/libs/nix-gpu32.bash.
 _GPU32_BUNDLE_FORMAT = "2"
+_GPU32_BUNDLE_ROOT = Path("/var/lib/linuxtoys/nix-graphics-32")
+_GPU32_RUNTIME = Path("/run/opengl-driver-32")
+_GPU32_SERVICE = Path("/etc/systemd/system/linuxtoys-nix-graphics.service")
+# Current releases install the helper in LinuxToys' writable state directory
+# because /usr is read-only on rpm-ostree systems (and newer atomic images may
+# not provide the legacy /usr/local -> /var/usrlocal link at all). The legacy
+# path stays accepted for installations created by earlier releases.
+_GPU32_SCRIPT = Path("/var/lib/linuxtoys/nix-gpu32")
+_GPU32_LEGACY_SCRIPT = Path("/usr/local/lib/linuxtoys/nix-gpu32")
+_GPU32_SCRIPTS = (_GPU32_SCRIPT, _GPU32_LEGACY_SCRIPT)
 _GPU_DRM_ROOT = Path("/sys/class/drm")
 _GPU_OFFLOAD_STATE_RE = re.compile(
     r"^# LinuxToys GPU offload state: install=(\w+) card=(\S+)",
@@ -1274,17 +1284,39 @@ def gpu32_setup_required():
     return _host_has_32bit_graphics()
 
 
+def _gpu32_service_script():
+    """Return the installed helper referenced by the boot service, if any.
+
+    The readiness check must agree with the helper's own ``status`` command:
+    a unit pointing at a missing script is not a working installation even
+    when another copy happens to exist elsewhere.
+    """
+    try:
+        content = _GPU32_SERVICE.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    for line in content.splitlines():
+        if not line.startswith("ExecStart="):
+            continue
+        for candidate in _GPU32_SCRIPTS:
+            if candidate.is_file() and str(candidate) in line:
+                return candidate
+    return None
+
+
 def gpu32_setup_ready():
     """Whether the 32-bit bundle, service and runtime mount are installed."""
-    bundle_format = Path("/var/lib/linuxtoys/nix-graphics-32/.format")
     try:
-        format_ok = bundle_format.read_text(encoding="utf-8").strip() == _GPU32_BUNDLE_FORMAT
+        raw_format = (_GPU32_BUNDLE_ROOT / ".format").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        format_ok = raw_format.strip() == _GPU32_BUNDLE_FORMAT
     except OSError:
         format_ok = False
     return (
-        Path("/run/opengl-driver-32").exists()
-        and Path("/etc/systemd/system/linuxtoys-nix-graphics.service").is_file()
-        and Path("/usr/local/lib/linuxtoys/nix-gpu32").is_file()
+        (_GPU32_RUNTIME / "libs.list").is_file()
+        and _GPU32_SERVICE.is_file()
+        and _gpu32_service_script() is not None
         and format_ok
     )
 

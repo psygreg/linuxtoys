@@ -27,6 +27,14 @@
 
 set -euo pipefail
 
+# This helper creates system-wide state that the desktop user must read (the
+# bundle contents, the installed copy and the service). LinuxToys releases
+# before the polkit broker child-umask fix inherited the broker's 0077 umask,
+# leaving those paths root-only; the unprivileged readiness check then failed
+# even though the GPU stack was installed. Keep the ordinary system umask here
+# so every caller (broker, sudo, boot service) produces the same layout.
+umask 022
+
 # Run through sudo may reset PATH to the privileged default; make the host
 # locations explicit so tools installed by LinuxToys are found regardless of
 # the caller's user/Nix profile. A user-profile-only jq is not usable here.
@@ -37,7 +45,12 @@ bundle_root="${LINUXTOYS_NIX_GPU32_BUNDLE:-/var/lib/linuxtoys/nix-graphics-32}"
 runtime="${LINUXTOYS_NIX_GPU32_RUNTIME:-/run/opengl-driver-32}"
 service_name=linuxtoys-nix-graphics.service
 service_path="${LINUXTOYS_NIX_GPU32_SERVICE:-/etc/systemd/system/${service_name}}"
-script_path="${LINUXTOYS_NIX_GPU32_SCRIPT:-/usr/local/lib/linuxtoys/nix-gpu32}"
+# /usr is read-only on rpm-ostree systems, and newer atomic images may expose a
+# plain read-only /usr/local instead of the legacy /var/usrlocal symlink. Keep
+# the executable in LinuxToys' writable state directory; the old location stays
+# readable for installations created by earlier releases.
+script_path="${LINUXTOYS_NIX_GPU32_SCRIPT:-/var/lib/linuxtoys/nix-gpu32}"
+legacy_script_path="${LINUXTOYS_NIX_GPU32_LEGACY_SCRIPT:-/usr/local/lib/linuxtoys/nix-gpu32}"
 environment_file="${LINUXTOYS_NIX_GPU32_ENVIRONMENT:-/etc/environment}"
 env_dir="${LINUXTOYS_NIX_GPU32_ENV_DIR:-/etc/environment.d}"
 profile_file="${LINUXTOYS_NIX_GPU32_PROFILE:-/etc/profile.d/90-linuxtoys-nix-graphics.sh}"
@@ -526,16 +539,64 @@ PY
     return 0
 }
 
+# Repair permissions left by older releases whose privileged child inherited a
+# restrictive umask. The bundle and the installed helper are consumed by the
+# unprivileged desktop session (readiness checks and 32-bit Nix applications),
+# so they must always be world-readable/traversable.
+repair_permissions() {
+    local path parent
+    if [ -d "${bundle_root}" ]; then
+        chmod -R a+rX "${bundle_root}" 2>/dev/null || true
+    fi
+    if [ -d "${runtime}" ]; then
+        chmod 0755 "${runtime}" 2>/dev/null || true
+    fi
+    for path in "${script_path}" "${legacy_script_path}"; do
+        [ -f "${path}" ] || continue
+        chmod 0755 "${path}" 2>/dev/null || true
+        parent="$(dirname "${path}")"
+        # Old installs may have created both levels under a 0077 umask.
+        chmod a+rx "${parent}" "$(dirname "${parent}")" 2>/dev/null || true
+    done
+    [ -f "${service_path}" ] && chmod 0644 "${service_path}" 2>/dev/null || true
+    return 0
+}
+
 install_self() {
+    local parent
     if [ "$(readlink -f "$0")" != "$(readlink -f "${script_path}")" ]; then
-        install -d "$(dirname "${script_path}")"
+        install -d -m 0755 "$(dirname "${script_path}")"
         install -m 0755 "$0" "${script_path}"
     fi
+    chmod 0755 "${script_path}" 2>/dev/null || true
+    parent="$(dirname "${script_path}")"
+    chmod a+rx "${parent}" "$(dirname "${parent}")" 2>/dev/null || true
+}
+
+# The script lives below /var/lib on current releases. Invoke it through bash:
+# this works regardless of the state directory's SELinux label and keeps the
+# unit valid when reading an older installation whose helper was executable.
+service_script_ready() {
+    local line path
+    [ -r "${service_path}" ] || return 1
+    while IFS= read -r line; do
+        case "${line}" in
+            ExecStart=*) ;;
+            *) continue ;;
+        esac
+        for path in "${script_path}" "${legacy_script_path}"; do
+            [ -f "${path}" ] || continue
+            case "${line}" in
+                *"${path}"*) return 0 ;;
+            esac
+        done
+    done < "${service_path}"
+    return 1
 }
 
 install_service() {
-    install -d "$(dirname "${service_path}")"
-    cat > "${service_path}" <<EOF
+    local content
+    content="$(cat <<EOF
 [Unit]
 Description=LinuxToys 32-bit host graphics drivers for Nix applications
 DefaultDependencies=no
@@ -545,13 +606,21 @@ Before=display-manager.service
 
 [Service]
 Type=oneshot
-ExecStart=${script_path} refresh
+ExecStart=/bin/bash ${script_path} refresh
 ExecStop=-/usr/bin/umount -l ${runtime}
 RemainAfterExit=yes
 
 [Install]
 WantedBy=multi-user.target
 EOF
+)"
+    install -d -m 0755 "$(dirname "${service_path}")"
+    if [ -f "${service_path}" ] \
+        && [ "$(cat -- "${service_path}" 2>/dev/null)" = "${content}" ]; then
+        chmod 0644 "${service_path}" 2>/dev/null || true
+        return 0
+    fi
+    printf '%s\n' "${content}" > "${service_path}"
     chmod 0644 "${service_path}"
     systemctl daemon-reload 2>/dev/null || true
 }
@@ -563,6 +632,7 @@ mount_ready() {
 
 setup() {
     require_root
+    repair_permissions
     cleanup_environment
     if ! supported; then
         say "No 32-bit host graphics drivers found; skipping the 32-bit bundle."
@@ -575,6 +645,7 @@ setup() {
     fingerprint="$(host_fingerprint)"
     build_bundle "${fingerprint}"
     mount_bundle
+    repair_permissions
     if command -v systemctl >/dev/null 2>&1; then
         systemctl enable "${service_name}" >/dev/null 2>&1 || true
         systemctl restart "${service_name}" || true
@@ -584,14 +655,19 @@ setup() {
 
 refresh() {
     require_root
+    # Repair the restrictive modes older privileged sessions left behind before
+    # deciding whether the bundle is current; otherwise the root-run refresh
+    # keeps a bundle the desktop user cannot read.
+    repair_permissions
     # Clean the legacy host-wide environment even when this host no longer has
     # 32-bit drivers (the old setup may still have left the exports behind).
     cleanup_environment
     # Keep the installed copy current so the boot service also uses the new
     # bundle format and cleanup logic after a LinuxToys upgrade.
     install_self
-    # Repair a missing unit file as well; enabling stays a setup action.
-    [ -r "${service_path}" ] || install_service
+    # Rewrite the unit so installations made by older releases move off
+    # /usr/local (read-only on atomic systems) and keep the current command.
+    install_service
     if ! supported; then
         return 0
     fi
@@ -608,6 +684,7 @@ refresh() {
         elif ! mount_ready; then
             mount_bundle
         fi
+        repair_permissions
     else
         if [ -s "${bundle_root}/libs.list" ]; then
             if [ "$(cat "${bundle_root}/.format" 2>/dev/null || true)" != "${bundle_format}" ]; then
@@ -615,6 +692,7 @@ refresh() {
                 return 1
             fi
             mount_ready || mount_bundle
+            repair_permissions
         else
             warn "32-bit graphics bundle tools are unavailable and no existing bundle exists."
             return 1
@@ -625,7 +703,7 @@ refresh() {
 status() {
     [ -s "${bundle_root}/libs.list" ] \
         && [ "$(cat "${bundle_root}/.format" 2>/dev/null || true)" = "${bundle_format}" ] \
-        && [ -r "${service_path}" ] \
+        && service_script_ready \
         && mount_ready
 }
 
@@ -639,6 +717,8 @@ remove() {
     fi
     rm -rf "${runtime}" "${bundle_root}"
     rm -f "${service_path}" "${script_path}"
+    # An immutable legacy copy under /usr/local must not block teardown.
+    rm -f "${legacy_script_path}" 2>/dev/null || true
     cleanup_environment
     if command -v systemctl >/dev/null 2>&1; then
         systemctl daemon-reload || true
@@ -649,6 +729,10 @@ remove() {
 case "${1:-setup}" in
     supported) supported ;;
     status) status ;;
+    repair-permissions)
+        require_root
+        repair_permissions
+        ;;
     build)
         require_root
         supported || {
@@ -670,7 +754,7 @@ case "${1:-setup}" in
     refresh) refresh ;;
     remove) remove ;;
     *)
-        warn "usage: $0 {supported|status|build|mount|cleanup-env|setup|refresh|remove}"
+        warn "usage: $0 {supported|status|repair-permissions|build|mount|cleanup-env|setup|refresh|remove}"
         exit 2
         ;;
 esac

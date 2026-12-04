@@ -1292,10 +1292,23 @@ _nix_cleanup_gpu_env() {
     fi
     # If the 32-bit boot service is installed, its script must be replaced too;
     # otherwise the old copy's refresh would export the paths again on reboot.
-    if [ -z "${LINUXTOYS_NIX_GPU_ENV_ROOT:-}" ] \
-        && [ -e /usr/local/lib/linuxtoys/nix-gpu32 ]; then
-        sudo_ install -D -m 0755 -- "$helper" /usr/local/lib/linuxtoys/nix-gpu32 \
-            || rc=1
+    # Current releases install it under /var/lib; keep updating the legacy
+    # /usr/local copy when an older installation still has one.
+    if [ -z "${LINUXTOYS_NIX_GPU_ENV_ROOT:-}" ]; then
+        local installed
+        for installed in \
+            /var/lib/linuxtoys/nix-gpu32 \
+            /usr/local/lib/linuxtoys/nix-gpu32; do
+            [ -e "$installed" ] || continue
+            if ! sudo_ install -D -m 0755 -- "$helper" "$installed"; then
+                # An immutable legacy copy cannot be rewritten; the setup pass
+                # installs the current helper under /var/lib and repoints the
+                # boot service there. Only the writable copy is mandatory.
+                if [ "$installed" != "/usr/local/lib/linuxtoys/nix-gpu32" ]; then
+                    rc=1
+                fi
+            fi
+        done
     fi
     rm -f -- "$helper"
     return "$rc"
