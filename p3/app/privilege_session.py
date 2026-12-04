@@ -39,6 +39,13 @@ MIN_TIMEOUT = 5
 MAX_TIMEOUT = 3600
 MAX_REQUEST_BYTES = 1 << 20
 
+# Root commands keep the ordinary system umask, matching sudo's own default.
+# Privileged helpers create system configuration that unprivileged tools must
+# read later (a package manager repository file is the critical case); running
+# them under the broker's private 0077 turned those files into root-only 0600
+# and made dnf's unprivileged metadata preflight fail with EACCES.
+CHILD_UMASK = 0o022
+
 # sudo uses a small secure path; NixOS and the Nix profile need their system
 # profile locations for systemctl/bash/nixos-rebuild to resolve after the
 # caller's PATH has been reset.
@@ -272,6 +279,8 @@ def _run_command(
             stderr=stderr_fd,
             close_fds=True,
             start_new_session=True,
+            # sudo-like modes for files the root command creates.
+            umask=CHILD_UMASK,
         )
     except FileNotFoundError:
         _write_stderr(stderr_fd, f"linuxtoys: {argv[0]}: command not found\n")
@@ -510,6 +519,8 @@ def serve(socket_path: str, uid: int, timeout: int) -> int:
         os.setsid()
     except OSError:
         pass
+    # Broker-private state only: commands run with CHILD_UMASK, and the socket
+    # is already explicitly 0600.
     os.umask(0o077)
     try:
         devnull = os.open(os.devnull, os.O_RDWR)

@@ -528,6 +528,43 @@ _metadata_recovered_preflight () {
     _architecture_check packages "$manager" "$@"
 }
 
+# dnf parses every configured repository before resolving the requested name,
+# so one repo file the invoking user cannot read makes the unprivileged
+# metadata preflight fail with EACCES even though the privileged install
+# transaction can read it. LinuxToys builds before the broker child-umask fix
+# created such root-only 0600 files when a script wrote a repository through
+# sudo; vendor instructions and manual setups can produce the same mode.
+# The first preflight stays unprivileged, so policy refusals never
+# authenticate; only an availability refusal on such a host earns one
+# read-only retry under the broker's root identity — the identity the install
+# transaction itself uses. No package operation starts before the gate
+# passes, and no repository permissions or contents are changed.
+_dnf_repo_configs_unreadable () {
+    local _repo_dir="${LINUXTOYS_DNF_REPOS_DIR:-/etc/yum.repos.d}"
+    local _repo
+    for _repo in "$_repo_dir"/*.repo; do
+        [[ -f "$_repo" && ! -r "$_repo" ]] && return 0
+    done
+    return 1
+}
+
+_dnf_architecture_check () {
+    : "${arch_preflight_refused:=Refusing operation: architecture/availability preflight failed}"
+    local _refusal _status=0
+    # Keep the first judgement unprivileged: policy refusals (exit 2) never
+    # authenticate. Only an availability refusal on a host whose repo config
+    # the user cannot read earns the read-only root retry.
+    _refusal=$(python3 "$SCRIPT_DIR/app/architecture_cli.py" packages dnf "$@" 2>&1) || _status=$?
+    (( _status == 0 )) && return 0
+    if (( _status == 1 )) && _dnf_repo_configs_unreadable; then
+        sudo_ python3 "$SCRIPT_DIR/app/architecture_cli.py" packages dnf "$@" || \
+            die "$arch_preflight_refused"
+        return 0
+    fi
+    printf '%s\n' "$_refusal" >&2
+    die "$arch_preflight_refused"
+}
+
 interrupted_apt_guard () {
     apt_busy_wait
     local needs_repair=0
@@ -966,10 +1003,15 @@ pkg_install () {
     elif is_solus; then architecture_manager=eopkg
     else architecture_manager=dnf; fi
     # The root-owned-cache managers recover from a cold or stale cache before
-    # a verdict is issued; dnf keeps the plain (already-fetching) preflight.
+    # a verdict is issued; dnf's unprivileged retry already fetches fresh
+    # metadata, and only an unreadable repository config routes it through the
+    # broker's root identity (see _dnf_architecture_check).
     case "$architecture_manager" in
         apt|pacman|zypper|eopkg)
             _metadata_recovered_preflight "$architecture_manager" "${pkg_notfound[@]}"
+            ;;
+        dnf)
+            _dnf_architecture_check "${pkg_notfound[@]}"
             ;;
         *)
             _architecture_check packages "$architecture_manager" "${pkg_notfound[@]}"

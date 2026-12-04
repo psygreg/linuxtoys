@@ -30,6 +30,10 @@ gpgcheck=1
 repo_gpgcheck=1
 gpgkey=https://keys.anydesk.com/repos/RPM-GPG-KEY
 EOF
+    # dnf's unprivileged metadata preflight reads every repository file, so
+    # the repo must stay world-readable even when an older privileged session
+    # created it with a restrictive umask.
+    sudo chmod a+r /etc/yum.repos.d/AnyDesk-RPM.repo
 fi
 
 pkg_install anydesk
