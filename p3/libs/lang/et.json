@@ -231,7 +231,7 @@
   "term_view_running": "Töötab {current}/{total}",
   "term_view_done_text": "Valmis",
   "archsb": "Secure Boot Archi jaoks",
-  "archsb_desc": "Seadistage Secure Boot kiiresti Arch Linuxis. Nõuab Secure Boot režiimi seadmist \"Setup\"-ile teie UEFI firmware seadetes.",
+  "archsb_desc": "Seadistage Secure Boot kiiresti Arch Linuxis. Nõuab Secure Boot režiimi seadmist \"Setup\"-ile teie UEFI firmware seadetes.\nWARNING: THIS IS NOT COMPATIBLE WITH EASY ANTICHEAT v2.",
   "kernel_update_available_title": "Kerneli värskendus saadaval",
   "kernel_update_available_message": "Saadaval on kerneli uus versioon.",
   "kernel_update_current_version": "Praegune versioon:",

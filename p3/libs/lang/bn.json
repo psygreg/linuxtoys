@@ -231,7 +231,7 @@
   "term_view_running": "চলছে {current}/{total}",
   "term_view_done_text": "সম্পন্ন",
   "archsb": "Arch এর জন্য সিকিউর বুট",
-  "archsb_desc": "Arch Linux-এ দ্রুত সিকিউর বুট সেট আপ করুন। আপনার UEFI ফার্মওয়্যার সেটিংসে সিকিউর বুট মোড \"Setup\"-এ সেট করা প্রয়োজন।",
+  "archsb_desc": "Arch Linux-এ দ্রুত সিকিউর বুট সেট আপ করুন। আপনার UEFI ফার্মওয়্যার সেটিংসে সিকিউর বুট মোড \"Setup\"-এ সেট করা প্রয়োজন।\nWARNING: THIS IS NOT COMPATIBLE WITH EASY ANTICHEAT v2.",
   "kernel_update_available_title": "কার্নেল আপডেট উপলব্ধ",
   "kernel_update_available_message": "কার্নেলের একটি নতুন সংস্করণ উপলব্ধ।",
   "kernel_update_current_version": "বর্তমান সংস্করণ:",

@@ -231,7 +231,7 @@
   "term_view_running": "En cours {current}/{total}",
   "term_view_done_text": "Terminé",
   "archsb": "Démarrage sécurisé pour Arch",
-  "archsb_desc": "Configurez rapidement le démarrage sécurisé sur Arch Linux. Nécessite de définir le mode de démarrage sécurisé sur \"Setup\" dans les paramètres du firmware UEFI.",
+  "archsb_desc": "Configurez rapidement le démarrage sécurisé sur Arch Linux. Nécessite de définir le mode de démarrage sécurisé sur \"Setup\" dans les paramètres du firmware UEFI.\nWARNING: THIS IS NOT COMPATIBLE WITH EASY ANTICHEAT v2.",
   "kernel_update_available_title": "Mise à jour du noyau disponible",
   "kernel_update_available_message": "Une nouvelle version du noyau est disponible.",
   "kernel_update_current_version": "Version actuelle :",

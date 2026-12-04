@@ -231,7 +231,7 @@
   "term_view_running": "Đang chạy {current}/{total}",
   "term_view_done_text": "Hoàn thành",
   "archsb": "Secure Boot cho Arch",
-  "archsb_desc": "Thiết lập Secure Boot nhanh chóng trên Arch Linux. Yêu cầu đặt chế độ Secure Boot thành \"Setup\" trong cài đặt firmware UEFI của bạn.",
+  "archsb_desc": "Thiết lập Secure Boot nhanh chóng trên Arch Linux. Yêu cầu đặt chế độ Secure Boot thành \"Setup\" trong cài đặt firmware UEFI của bạn.\nWARNING: THIS IS NOT COMPATIBLE WITH EASY ANTICHEAT v2.",
   "kernel_update_available_title": "Có bản cập nhật kernel",
   "kernel_update_available_message": "Có phiên bản mới của kernel.",
   "kernel_update_current_version": "Phiên bản hiện tại:",

@@ -231,7 +231,7 @@
   "term_view_running": "Rulează {current}/{total}",
   "term_view_done_text": "Terminat",
   "archsb": "Secure Boot pentru Arch",
-  "archsb_desc": "Configurați rapid Secure Boot pe Arch Linux. Necesită setarea modului Secure Boot pe \"Setup\" în setările firmware-ului UEFI.",
+  "archsb_desc": "Configurați rapid Secure Boot pe Arch Linux. Necesită setarea modului Secure Boot pe \"Setup\" în setările firmware-ului UEFI.\nWARNING: THIS IS NOT COMPATIBLE WITH EASY ANTICHEAT v2.",
   "kernel_update_available_title": "Actualizare kernel disponibilă",
   "kernel_update_available_message": "Este disponibilă o nouă versiune a kernelului.",
   "kernel_update_current_version": "Versiunea curentă:",

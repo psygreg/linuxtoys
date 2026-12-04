@@ -231,7 +231,7 @@
   "term_view_running": "چل رہا ہے {current}/{total}",
   "term_view_done_text": "مکمل",
   "archsb": "Arch کے لیے سیکیور بوٹ",
-  "archsb_desc": "Arch Linux پر سیکیور بوٹ کو تیزی سے سیٹ اپ کریں۔ آپ کی UEFI فرم ویئر سیٹنگز میں سیکیور بوٹ موڈ کو \"Setup\" پر سیٹ کرنے کی ضرورت ہے۔",
+  "archsb_desc": "Arch Linux پر سیکیور بوٹ کو تیزی سے سیٹ اپ کریں۔ آپ کی UEFI فرم ویئر سیٹنگز میں سیکیور بوٹ موڈ کو \"Setup\" پر سیٹ کرنے کی ضرورت ہے۔\nWARNING: THIS IS NOT COMPATIBLE WITH EASY ANTICHEAT v2.",
   "kernel_update_available_title": "کرنل اپ ڈیٹ دستیاب ہے",
   "kernel_update_available_message": "کرنل کا ایک نیا ورژن دستیاب ہے۔",
   "kernel_update_current_version": "موجودہ ورژن:",

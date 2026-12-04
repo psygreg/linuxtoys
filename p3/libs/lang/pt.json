@@ -239,7 +239,7 @@
   "term_view_running": "Executando {current}/{total}",
   "term_view_done_text": "Concluído",
   "archsb": "Secure Boot para Arch",
-  "archsb_desc": "Configure rapidamente o Secure Boot no Arch Linux. Requer configurar o modo Secure Boot para \"Setup\" nas configurações de firmware UEFI.",
+  "archsb_desc": "Configure rapidamente o Secure Boot no Arch Linux. Requer configurar o modo Secure Boot para \"Setup\" nas configurações de firmware UEFI.\nWARNING: THIS IS NOT COMPATIBLE WITH EASY ANTICHEAT v2.",
   "kernel_update_available_title": "Atualização do kernel disponível",
   "kernel_update_available_message": "Uma nova versão do kernel está disponível.",
   "kernel_update_current_version": "Versão atual:",

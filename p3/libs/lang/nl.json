@@ -231,7 +231,7 @@
   "term_view_running": "Bezig {current}/{total}",
   "term_view_done_text": "Klaar",
   "archsb": "Secure Boot voor Arch",
-  "archsb_desc": "Stel Secure Boot snel in op Arch Linux. Vereist dat de Secure Boot-modus op \"Setup\" wordt ingesteld in uw UEFI-firmware-instellingen.",
+  "archsb_desc": "Stel Secure Boot snel in op Arch Linux. Vereist dat de Secure Boot-modus op \"Setup\" wordt ingesteld in uw UEFI-firmware-instellingen.\nWARNING: THIS IS NOT COMPATIBLE WITH EASY ANTICHEAT v2.",
   "kernel_update_available_title": "Kernel-update beschikbaar",
   "kernel_update_available_message": "Er is een nieuwe versie van de kernel beschikbaar.",
   "kernel_update_current_version": "Huidige versie:",

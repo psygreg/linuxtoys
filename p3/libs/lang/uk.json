@@ -231,7 +231,7 @@
   "term_view_running": "Виконується {current}/{total}",
   "term_view_done_text": "Готово",
   "archsb": "Безпечне завантаження для Arch",
-  "archsb_desc": "Швидко налаштуйте безпечне завантаження на Arch Linux. Потрібно встановити режим безпечного завантаження на \"Setup\" у налаштуваннях мікропрограми UEFI.",
+  "archsb_desc": "Швидко налаштуйте безпечне завантаження на Arch Linux. Потрібно встановити режим безпечного завантаження на \"Setup\" у налаштуваннях мікропрограми UEFI.\nWARNING: THIS IS NOT COMPATIBLE WITH EASY ANTICHEAT v2.",
   "kernel_update_available_title": "Доступне оновлення ядра",
   "kernel_update_available_message": "Доступна нова версія ядра.",
   "kernel_update_current_version": "Поточна версія:",

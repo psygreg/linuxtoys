@@ -231,7 +231,7 @@
   "term_view_running": "Sedang berjalan {current}/{total}",
   "term_view_done_text": "Selesai",
   "archsb": "Secure Boot untuk Arch",
-  "archsb_desc": "Sediakan Secure Boot dengan cepat di Arch Linux. Memerlukan penetapan mod Secure Boot kepada \"Setup\" dalam tetapan perisian tegar UEFI anda.",
+  "archsb_desc": "Sediakan Secure Boot dengan cepat di Arch Linux. Memerlukan penetapan mod Secure Boot kepada \"Setup\" dalam tetapan perisian tegar UEFI anda.\nWARNING: THIS IS NOT COMPATIBLE WITH EASY ANTICHEAT v2.",
   "kernel_update_available_title": "Kemas Kini Kernel Tersedia",
   "kernel_update_available_message": "Versi baharu kernel tersedia.",
   "kernel_update_current_version": "Versi semasa:",

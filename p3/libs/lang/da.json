@@ -231,7 +231,7 @@
   "term_view_running": "Kører {current}/{total}",
   "term_view_done_text": "Færdig",
   "archsb": "Secure Boot til Arch",
-  "archsb_desc": "Opsæt hurtigt Secure Boot på Arch Linux. Kræver indstilling af Secure Boot-tilstand til \"Setup\" i dine UEFI firmware-indstillinger.",
+  "archsb_desc": "Opsæt hurtigt Secure Boot på Arch Linux. Kræver indstilling af Secure Boot-tilstand til \"Setup\" i dine UEFI firmware-indstillinger.\nWARNING: THIS IS NOT COMPATIBLE WITH EASY ANTICHEAT v2.",
   "kernel_update_available_title": "Kernel-opdatering tilgængelig",
   "kernel_update_available_message": "En ny version af kernen er tilgængelig.",
   "kernel_update_current_version": "Nuværende version:",

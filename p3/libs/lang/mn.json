@@ -231,7 +231,7 @@
   "term_view_running": "Ажиллаж байна {current}/{total}",
   "term_view_done_text": "Дууссан",
   "archsb": "Arch-д зориулсан Secure Boot",
-  "archsb_desc": "Arch Linux дээр Secure Boot-г хурдан тохируулна уу. UEFI firmware тохиргоондоо Secure Boot горимыг \"Setup\" болгож тохируулах шаардлагатай.",
+  "archsb_desc": "Arch Linux дээр Secure Boot-г хурдан тохируулна уу. UEFI firmware тохиргоондоо Secure Boot горимыг \"Setup\" болгож тохируулах шаардлагатай.\nWARNING: THIS IS NOT COMPATIBLE WITH EASY ANTICHEAT v2.",
   "kernel_update_available_title": "Цөмийн шинэчлэл боломжтой",
   "kernel_update_available_message": "Цөмийн шинэ хувилбар боломжтой.",
   "kernel_update_current_version": "Одоогийн хувилбар:",

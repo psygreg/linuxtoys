@@ -231,7 +231,7 @@
   "term_view_running": "Izvajanje {current}/{total}",
   "term_view_done_text": "Končano",
   "archsb": "Secure Boot za Arch",
-  "archsb_desc": "Hitro nastavite Secure Boot na Arch Linux. Zahteva nastavitev načina Secure Boot na \"Setup\" v nastavitvah vdelane programske opreme UEFI.",
+  "archsb_desc": "Hitro nastavite Secure Boot na Arch Linux. Zahteva nastavitev načina Secure Boot na \"Setup\" v nastavitvah vdelane programske opreme UEFI.\nWARNING: THIS IS NOT COMPATIBLE WITH EASY ANTICHEAT v2.",
   "kernel_update_available_title": "Na voljo je posodobitev jedra",
   "kernel_update_available_message": "Na voljo je nova različica jedra.",
   "kernel_update_current_version": "Trenutna različica:",

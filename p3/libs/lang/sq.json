@@ -231,7 +231,7 @@
   "term_view_running": "Duke ekzekutuar {current}/{total}",
   "term_view_done_text": "Përfunduar",
   "archsb": "Secure Boot për Arch",
-  "archsb_desc": "Vendosni shpejt Secure Boot në Arch Linux. Kërkon vendosjen e modalitetit Secure Boot në \"Setup\" në cilësimet e firmware-it UEFI.",
+  "archsb_desc": "Vendosni shpejt Secure Boot në Arch Linux. Kërkon vendosjen e modalitetit Secure Boot në \"Setup\" në cilësimet e firmware-it UEFI.\nWARNING: THIS IS NOT COMPATIBLE WITH EASY ANTICHEAT v2.",
   "kernel_update_available_title": "Përditësim i kerneli në dispozicion",
   "kernel_update_available_message": "Është në dispozicion një version i ri i kernelit.",
   "kernel_update_current_version": "Versioni aktual:",

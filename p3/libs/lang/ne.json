@@ -231,7 +231,7 @@
   "term_view_running": "चलिरहेको {current}/{total}",
   "term_view_done_text": "पूरा भयो",
   "archsb": "Arch को लागि सिक्योर बुट",
-  "archsb_desc": "Arch Linux मा सिक्योर बुटलाई छिटो सेटअप गर्नुहोस्। तपाईंको UEFI फर्मवेयर सेटिङहरूमा सिक्योर बुट मोडलाई \"Setup\" मा सेट गर्न आवश्यक छ।",
+  "archsb_desc": "Arch Linux मा सिक्योर बुटलाई छिटो सेटअप गर्नुहोस्। तपाईंको UEFI फर्मवेयर सेटिङहरूमा सिक्योर बुट मोडलाई \"Setup\" मा सेट गर्न आवश्यक छ।\nWARNING: THIS IS NOT COMPATIBLE WITH EASY ANTICHEAT v2.",
   "kernel_update_available_title": "कर्नेल अपडेट उपलब्ध छ",
   "kernel_update_available_message": "कर्नेलको नयाँ संस्करण उपलब्ध छ।",
   "kernel_update_current_version": "हालको संस्करण:",
