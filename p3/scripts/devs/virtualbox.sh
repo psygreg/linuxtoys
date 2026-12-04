@@ -66,8 +66,13 @@ EOF
         die "VirtualBox ${vbox_series} is not available for ${mydist}."
     fi
 
-    secureboot_check --ubuntumok
-    pkg_install "$vbox_pkg"
+    if is_ubuntu; then
+        pkg_install "$vbox_pkg"
+        secureboot_check
+    else
+        secureboot_check --ubuntumok
+        pkg_install "$vbox_pkg"
+    fi
 
 elif is_fedora || is_rhel || is_ostree; then
     rpmfusion_chk

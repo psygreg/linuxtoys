@@ -28,15 +28,24 @@ cd "$driver_dir" \
     || die "Failed to enter the AIC8800 driver directory."
 
 askpass
-# handle secureboot check on our side
-secureboot_check
+# Fedora/RHEL need the akmods signing key before the module is built.
+if is_fedora || is_rhel; then
+    secureboot_check
+fi
 sed -i '/^[[:space:]]*check_secure_boot[[:space:]]*$/d' install.sh
 sed -i 's/((fw_count++))/fw_count=$((fw_count + 1))/g' install.sh
 
 sudo ./install.sh
 status=$?
 case "$status" in
-    0) info "$rebootmsg" ;;
+    0)
+        # Ubuntu/Debian DKMS creates its signing key during the install above;
+        # enroll it only after the module exists.
+        if is_ubuntu || is_debian; then
+            secureboot_check
+        fi
+        info "$rebootmsg"
+        ;;
     100) exit 100 ;;
     *) die "Failed to install the AIC8800 driver." ;;
 esac

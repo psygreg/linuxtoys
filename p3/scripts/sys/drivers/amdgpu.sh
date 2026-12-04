@@ -12,7 +12,6 @@ _lang_
 
 askpass
 has_rebar || die "$requirerebar"
-secureboot_check
 
 BASE="https://repo.radeon.com/amdgpu-install"
 prep_tmp_noram
@@ -73,6 +72,7 @@ if is_rhel; then
     fi
     download_file "$DIR_URL/$RPM"
     askpass
+    secureboot_check
     pkg_fromfile "./$OUTDIR/$RPM"
 fi
 
@@ -116,6 +116,11 @@ if declare -F pkg_vendor_transaction >/dev/null 2>&1; then
     pkg_vendor_transaction sudo_ amdgpu-install -y || die "Failed to install the AMD GPU driver"
 else
     sudo amdgpu-install -y || die "Failed to install the AMD GPU driver"
+fi
+# The Ubuntu DKMS key is created by the package transaction above. Enroll the
+# distro-generated key only after it exists.
+if is_ubuntu; then
+    secureboot_check
 fi
 _append_transmap "exec amdgpu-install"
 info "$rebootmsg"

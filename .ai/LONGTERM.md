@@ -137,3 +137,10 @@
 - Ensure memory safety and performance, and that any new code added or dependency introduced is done so in accordance to Rust 1.75, which is the oldest version we support.
 - Now, we need a package overlay-type fix (like
 - - Uses `$HOME` instead of the old hardcoded `/home/$USER` path.
+
+## 2026-12-04 05:36 — session ses_dc08
+- - All changes must remain **uncommitted** in the working directory.
+- - **Rust:** Follow Rust best practices (e.g., idiomatic usage, error handling via `Result`).
+- Querying https://repo.radeon.com/amdgpu-install/ for available release versions...
+- Processing triggers for man-db (2.12.0-4build2) ...
+- Considering AMD's installer is not open source, I've decided to just make the script no longer available for Zorin.

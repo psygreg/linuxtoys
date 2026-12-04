@@ -163,6 +163,46 @@ secureboot_signing_applicable() {
         [[ "$state" == *"Platform is in Setup Mode"* ]]
 }
 
+# Generate the Ubuntu-compatible key pair used by the explicit Debian
+# --ubuntumok route. Prefer the distro's own policy tool so the result follows
+# Ubuntu's default subject and permissions; Debian's tool has no --new-key, so
+# that path falls back to a local pair.
+secureboot_mok_generate() {
+    local mokdir=/var/lib/shim-signed/mok
+    local mokkey="$mokdir/MOK.priv"
+    local mokcert="$mokdir/MOK.der"
+    prep_dir "$mokdir/"
+    if command -v update-secureboot-policy >/dev/null 2>&1; then
+        sudo_ env SHIM_NOTRIGGER=y update-secureboot-policy --new-key || true
+    fi
+    if [ -f "$mokcert" ] && [ -f "$mokkey" ]; then
+        return 0
+    fi
+    sudo_ openssl req -nodes -new -x509 -newkey rsa:2048 \
+        -keyout "$mokkey" -outform DER -out "$mokcert" \
+        -days 36500 -subj "/CN=LinuxToys/" || return 1
+    sudo_ chmod 600 "$mokkey"
+    sudo_ chmod 644 "$mokcert"
+    sudo_ openssl x509 -inform der -in "$mokcert" -out "$mokdir/MOK.pem" || return 1
+    sudo_ chmod 644 "$mokdir/MOK.pem"
+}
+
+# Enroll an Ubuntu-style MOK unless it is already enrolled or already waiting
+# for the next boot's enrollment prompt.
+secureboot_mok_enroll() {
+    local mokcert="$1"
+    local state
+    state=$(LC_ALL=C sudo_ mokutil --test-key "$mokcert" 2>/dev/null || true)
+    case "$state" in
+        *"is already enrolled"*|*"is already in the enrollment request"*) return 0 ;;
+    esac
+    if command -v update-secureboot-policy >/dev/null 2>&1; then
+        sudo_ update-secureboot-policy --enroll-key || die "Failed to update secure boot policy"
+    else
+        sudo_ mokutil --import "$mokcert" || die "Failed to import secure boot key"
+    fi
+}
+
 secureboot_check() {
     local _ubuntumok=0
     for arg in "$@"; do
@@ -174,19 +214,22 @@ secureboot_check() {
     if is_fedora || is_rhel || is_ostree; then
         call_script modsign
     elif is_ubuntu; then
+        local mokcert=/var/lib/shim-signed/mok/MOK.der
         if [ "$ID" = "pop" ]; then
             pkg_install shim-signed
         fi
-        { sudo_ mokutil --test-key /var/lib/shim-signed/mok/MOK.der | grep -q "not enrolled" && \
-            { sudo_ update-secureboot-policy --enroll-key || die "Failed to update secure boot policy"; }; } || true
+        # Ubuntu's DKMS/shim machinery generates this key when a third-party
+        # module needs it. Minting a LinuxToys key here would add a MOK that
+        # does not match the distro signing chain and that EAC2 rejects, so
+        # only enroll the key the distribution actually produced.
+        [ -f "$mokcert" ] || return 0
+        secureboot_mok_enroll "$mokcert"
     elif is_debian; then
         if [ "$_ubuntumok" -eq 1 ] && [ ! -f /var/lib/shim-signed/mok/MOK.der ]; then
-            prep_dir /var/lib/shim-signed/mok/
-            openssl req -nodes -new -x509 -newkey rsa:2048 -keyout MOK.priv -outform DER -out MOK.der -days 36500 -subj "/CN=LinuxToys/"
-            openssl x509 -inform der -in MOK.der -out MOK.pem
+            secureboot_mok_generate || die "Failed to create ubuntu-like key"
             sudo_ mokutil --import /var/lib/shim-signed/mok/MOK.der || die "Failed to create ubuntu-like key"
-        else
-            { sudo_ mokutil --test-key /var/lib/dkms/mok.pub | grep -q "not enrolled" && \
+        elif [ -f /var/lib/dkms/mok.pub ]; then
+            { sudo_ mokutil --test-key /var/lib/dkms/mok.pub 2>/dev/null | grep -q "not enrolled" && \
                 { sudo_ mokutil --import /var/lib/dkms/mok.pub || die "Failed to update secure boot policy"; }; } || true
         fi
     fi
