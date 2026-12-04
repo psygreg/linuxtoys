@@ -67,6 +67,149 @@ _lt_host_exec () {
 }
 
 # ---------------------------------------------------------------------------
+# Polkit-first privilege escalation.
+#
+# The app core authenticates through polkit first: pkexec starts a short-lived
+# root broker (app/privilege_session.py) that retains the authorization for a
+# sliding timeout, and sudo is only the compatibility fallback. This installer
+# also runs before that core exists — a fresh install, the TUI update pipe, or
+# an update from a release predating the broker — so it carries the same
+# dispatcher and stages the release's privilege client when no inherited
+# polkit-first sudo function is available. When the client reports that no
+# polkit session can be opened (exit 3), the real sudo command keeps its
+# normal prompt as the fallback; a cancelled polkit prompt (exit 4) is final.
+# ---------------------------------------------------------------------------
+
+# pkexec locations the app client accepts, including NixOS' wrapper dir.
+_lti_polkit_available () {
+	local _pkexec="${LINUXTOYS_PKEXEC:-}" _candidate
+
+	if [ -n "$_pkexec" ]; then
+		[ -x "$_pkexec" ]
+		return
+	fi
+	for _candidate in /usr/bin/pkexec /run/wrappers/bin/pkexec; do
+		if [ -x "$_candidate" ]; then
+			return 0
+		fi
+	done
+	command -v pkexec >/dev/null 2>&1
+}
+
+# The host's sudo-compatible binary, including run0 wrappers that install no
+# `sudo` symlink. type -P ignores the sudo function defined below.
+_lti_real_sudo_path () {
+	local _path
+
+	_path=$(type -P sudo 2>/dev/null) || _path=""
+	if [ -z "$_path" ]; then
+		_path=$(type -P run0-sudo 2>/dev/null) \
+			|| _path=$(type -P run0-sudo-shim 2>/dev/null) \
+			|| _path=""
+	fi
+	printf '%s\n' "$_path"
+}
+
+# Escalate one command: a cached sudo ticket first (it is already an
+# authorization), then the polkit broker, then the real sudo fallback.
+_lti_priv_sudo () {
+	local _real_sudo _status
+
+	if [ "$(id -u)" -eq 0 ]; then
+		"$@"
+		return $?
+	fi
+
+	_real_sudo=$(_lti_real_sudo_path)
+	if [ -n "$_real_sudo" ] && "$_real_sudo" -n true 2>/dev/null; then
+		"$_real_sudo" "$@"
+		return $?
+	fi
+
+	if [ -n "${_lti_priv_client_path:-}" ] &&
+		command -v python3 >/dev/null 2>&1; then
+		python3 "$_lti_priv_client_path" sudo -- "$@"
+		_status=$?
+		case "$_status" in
+			0) return 0 ;;
+			3) ;; # no polkit session: fall through to the sudo fallback
+			4)
+				printf 'sudo: authentication cancelled\n' >&2
+				return 126
+				;;
+			*) return "$_status" ;;
+		esac
+	fi
+
+	if [ -n "$_real_sudo" ]; then
+		"$_real_sudo" "$@"
+		return $?
+	fi
+	printf 'sudo: no administrative authentication method is available\n' >&2
+	return 1
+}
+
+# Adopt the app core's exported sudo function when present: every current
+# GUI/background updater path already sources linuxtoys.bash, whose sudo is
+# polkit-first. Only a standalone/TUI/legacy-update run gets this installer's
+# dispatcher.
+if ! declare -F sudo >/dev/null 2>&1; then
+	sudo () { _lti_priv_sudo "$@"; }
+	_lti_priv_own_sudo=1
+fi
+
+# Resolve (or fetch) the app's privilege client used by the dispatcher. A
+# failed fetch is never fatal: the dispatcher simply keeps the sudo fallback.
+_lti_priv_prepare () {
+	local _candidate _dir _file
+
+	_lti_priv_client_path=""
+	# An inherited sudo function is already the app's polkit implementation.
+	if [ "${_lti_priv_own_sudo:-0}" != "1" ]; then
+		return 0
+	fi
+	if [ "${LINUXTOYS_PRIV_DISABLE:-0}" = "1" ]; then
+		return 0
+	fi
+
+	_candidate="${LINUXTOYS_PRIV_CLIENT:-}"
+	if [ -n "$_candidate" ] && [ -f "$_candidate" ] &&
+		[ -f "${_candidate%/*}/privilege_session.py" ]; then
+		_lti_priv_client_path=$_candidate
+		return 0
+	fi
+	# Prefer the release-pinned pair so the installer runs the same broker
+	# code as the release it is about to install, not an older installed
+	# tree. A local checkout has no revision and resolves its own pair below.
+	if [ -n "${_release_revision:-}" ] && _lti_polkit_available; then
+		mkdir -p "$_architecture_work/app" || return 0
+		for _file in privilege_client.py privilege_session.py; do
+			_candidate="$_architecture_work/app/$_file"
+			[ -f "$_candidate" ] && continue
+			if ! curl -fsSL \
+				"https://raw.githubusercontent.com/psygreg/linuxtoys/${_release_revision}/p3/app/${_file}" \
+				-o "$_candidate"; then
+				rm -f "$_candidate"
+				return 0
+			fi
+		done
+		_lti_priv_client_path="$_architecture_work/app/privilege_client.py"
+		return 0
+	fi
+	# The staged app dir (trusted checkout) and the installed app are the
+	# fallbacks when no release revision is available.
+	for _dir in "${_architecture_cli%/*}" "${SCRIPT_DIR:-}/app"; do
+		[ -n "$_dir" ] || continue
+		if [ -f "$_dir/privilege_client.py" ] &&
+			[ -f "$_dir/privilege_session.py" ]; then
+			_lti_priv_client_path="$_dir/privilege_client.py"
+			return 0
+		fi
+	done
+	return 0
+}
+
+# ---------------------------------------------------------------------------
 # Native package-manager guard.
 #
 # install.sh drives the distribution's package manager directly, both as the
@@ -688,6 +831,7 @@ architecture_prepare() {
     command -v python3 >/dev/null 2>&1 || error "Python 3 is required for safe architecture validation."
     _architecture_work=$(mktemp -d "${TMPDIR:-/tmp}/linuxtoys-preflight.XXXXXX") || error "Cannot stage preflight."
     trap 'rm -rf -- "${_architecture_work}"' EXIT
+    _release_revision=""
     local source_dir revision file
     source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)
     # Only a user-owned checkout may supply local executable validation code.
@@ -709,6 +853,7 @@ PYLOCAL
     else
         revision=$(python3 -c 'import json,sys; from urllib.parse import quote; print(quote(json.load(sys.stdin)["tag_name"], safe=""))' <<< "$_api") || error "Release has no source tag."
         revision=$(curl -fsSL "https://api.github.com/repos/psygreg/linuxtoys/commits/$revision" | python3 -c 'import json,re,sys; s=json.load(sys.stdin)["sha"]; assert re.fullmatch("[0-9a-f]{40}",s); print(s)') || error "Cannot resolve immutable release source."
+        _release_revision=$revision
         mkdir -p "$_architecture_work/app" || error "Cannot stage architecture helper."
         : > "$_architecture_work/app/__init__.py"
         for file in architecture.py architecture_files.py architecture_flatpak.py architecture_cli.py; do
@@ -1215,6 +1360,10 @@ installer() {
 	# select exactly one verified native release asset with its checksum
 	# manifest (no positional/foreign fallback).
 	architecture_prepare
+	# Put the app's polkit-first privilege dispatcher in place before any
+	# handler runs. The release-pinned client is only fetched when this shell
+	# did not inherit the app core's own sudo function.
+	_lti_priv_prepare
 	_checksum_url=$(python3 -c 'import json,sys; a=[x["browser_download_url"] for x in json.load(sys.stdin).get("assets",[]) if x.get("name")=="sha256sums.txt"]; assert len(a)==1 and a[0].startswith("https://"); print(a[0])' <<< "$_api") || error "Release has no unique checksum manifest."
 	curl -fsSL "$_checksum_url" -o "$_architecture_work/sha256sums.txt" || error "Cannot download release checksums."
 

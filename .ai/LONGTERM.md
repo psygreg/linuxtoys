@@ -74,3 +74,33 @@
 - move_ /opt/resolve/libs/libgmodule* /opt/resolve/libs/disabled/
 - The old 'cd $HOME; rm -rf davincibox' never
 - Scripts executed: 1/1 | OS: linuxmint 22.3 (Zena) | linuxtoys 7.12.11 | Interface: GUI | Init: systemd | CPU: 12th Gen Intel(R) Core(TM) i5-12450H | RAM: 7.5 GiB | GPU 1: NVIDIA Corporation GA107 [GeForce RTX 2050] (rev a1) | GPU 2: Intel Corporation Alder Lake-P GT1 [UHD Graphics] (rev 0c) | Desktop: X-Cinnamon | Compositor: Muffin
+
+## 2026-12-03 23:40 — session ses_dc1b
+- I'll make it return so the assertions can inspect the recorded command line.
+- `.ai/ARCHITECTURE.md` was updated to document the non-interactive pamac build.
+- [e/s/N]"*, chose the default **N**, and cancelled the transaction.
+- There seems to be a potential issue installing/updating the package from the AUR:
+- - transaction failure still produces the AUR error
+- Both files are staged, not committed, per the repo policy.
+- Reflecting the internal changes of the app to operate with polkit first, and only do the custom password prompts with sudo as a fallback, I'd like to revise the install/update script to follow that preference.
+- We need to bypass this user input request making it immediately install/update.
+
+## 2026-12-03 23:42 — session ses_dc1c
+- - All changes must remain **uncommitted** in the working directory.
+- Do not submit code without demonstrable proof of correctness via tests.
+- - **Rust:** Follow Rust best practices (e.g., idiomatic usage, error handling via `Result`).
+- `textual` and `pyte` are vendored in, so any features for the TUI should be compatible with the version shipped with the app.
+- Use type hinting extensively.
+- Agents must adhere to standard best practices for the languages used:
+- - **Valid installation** (`oh-my-zsh.sh` present): updates it in place with the upstream `tools/upgrade.sh` when Git metadata is available, repairs `~/.zshrc`, changes the login shell, and reports success instead of dying.
+
+## 2026-12-04 00:05 — session ses_dc1c
+- - **Dependencies**: `git` is installed alongside `zsh` since the upstream installer and updater require it.
+- - A behavioral harness covering valid/empty, custom, already-configured, broken, fresh, custom fresh, installer-failure, `ZDOTDIR`, unrelated-directory, and ancestor-path cases is at `/tmp/opencode/test_ohmyz_repair.sh`.
+- Already-configured files are left untouched; an existing `.zshrc.bak` is preserved with a timestamp instead of being clobbered.
+- ### Other remaining issues
+- | 8 | **Resolved.** `pkg_install zsh git` at 44 and post-install `-s`/`-d` check at 175.
+- - **Path safety**: `ZSH`/`ZDOTDIR` are absolutized, and paths equal to `/`, `$HOME`, ancestors of `$HOME`, containing relative components, or placing `.zshrc` inside `$ZSH` are rejected.
+- Do not claim success solely from a textual match.
+- - It also matches a loader inside an uncalled function or a false conditional, and misses a multi-line `source \` continuation (the old simple grep would have matched the second line), so the new detection is more accurate overall but not complete.
+- - A regular file at `$OMZ_DIR` bypasses `omz_dir_is_repairable` entirely because line 149 checks only `-d`; it is moved at 159.
