@@ -22,6 +22,7 @@ from . import (
     get_icon_path,
     header,
     gui_rs,
+    search_filters,
 )
 
 logger = logging.getLogger(__name__)
@@ -1047,7 +1048,12 @@ class NavCtl:
             # refreshing, so preserve their existing dedicated refresh path. Keep
             # the terminal child attached until that transition has completed too.
             if returning_to_search and search_query:
-                self.search_results = self.search_engine.search(search_query)
+                self.search_results = self.search_engine.search(
+                    search_query,
+                    filters=search_filters.filters_for_scope(
+                        self.search_filters, self._search_filter_scope()
+                    ),
+                )
                 self._display_search_results()
                 GLib.timeout_add(transition_delay, cleanup_terminal_view)
                 self._term_prev = None

@@ -770,7 +770,7 @@ class ScriptRunnerMixin:
         if self._nix_search_timer:
             self._nix_search_timer.stop()
         self._nix_search_timer = self.set_timer(
-            0.2, partial(self._run_nix_search, query)
+            0.3, partial(self._run_nix_search, query)
         )
 
     def _run_nix_search(self, query: str) -> None:
@@ -784,10 +784,11 @@ class ScriptRunnerMixin:
 
     async def _nix_search_async(self, query: str) -> None:
         kind = getattr(self, "_nix_top_kind", "package")
+        filters = self._active_search_filters()
         await self._catalog_search_async(
             query=query,
             view_active=self._nix_view_active,
-            search=partial(search_nix_items, kind=kind),
+            search=partial(search_nix_items, kind=kind, filters=filters),
             load=self._load_nix_items_async,
             unavailable_text=translations.get(
                 "nix_catalog_unavailable",
@@ -1589,11 +1590,11 @@ class ScriptRunnerMixin:
         )
 
     def _schedule_homebrew_search(self, query: str) -> None:
-        """Run a Homebrew search after 0.2 s without new input."""
+        """Run a Homebrew search after 0.3 s without new input."""
         if self._homebrew_search_timer:
             self._homebrew_search_timer.stop()
         self._homebrew_search_timer = self.set_timer(
-            0.2, partial(self._run_homebrew_search, query)
+            0.3, partial(self._run_homebrew_search, query)
         )
 
     def _run_homebrew_search(self, query: str) -> None:
@@ -1606,10 +1607,11 @@ class ScriptRunnerMixin:
         )
 
     async def _homebrew_search_async(self, query: str) -> None:
+        filters = self._active_search_filters()
         await self._catalog_search_async(
             query=query,
             view_active=self._homebrew_view_active,
-            search=search_homebrew_items,
+            search=partial(search_homebrew_items, filters=filters),
             load=self._load_homebrew_items_async,
             unavailable_text=translations.get(
                 "homebrew_catalog_unavailable",
@@ -1659,7 +1661,7 @@ class ScriptRunnerMixin:
         if self._appimage_search_timer:
             self._appimage_search_timer.stop()
         self._appimage_search_timer = self.set_timer(
-            0.2, partial(self._run_appimage_search, query)
+            0.3, partial(self._run_appimage_search, query)
         )
 
     def _run_appimage_search(self, query: str) -> None:
@@ -1672,10 +1674,11 @@ class ScriptRunnerMixin:
         )
 
     async def _appimage_search_async(self, query: str) -> None:
+        filters = self._active_search_filters()
         await self._catalog_search_async(
             query=query,
             view_active=self._appimage_view_active,
-            search=search_appimage_items,
+            search=partial(search_appimage_items, filters=filters),
             load=self._load_appimage_items_async,
             unavailable_text=translations.get(
                 "appimage_unavailable",

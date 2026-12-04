@@ -2102,6 +2102,8 @@ struct RuntimeAppStreamEntry {
     category_review_score: Option<i64>,
     #[serde(default)]
     homebrew_install_count: u64,
+    #[serde(default)]
+    source_descriptors: Vec<Value>,
     #[serde(with = "serde_bytes")]
     payload: Vec<u8>,
 }
@@ -2137,11 +2139,13 @@ impl RuntimeAppStreamEntry {
         let review_subscore = value.get("review_subscore").and_then(Value::as_i64);
         let category_review_score = value.get("_category_review_score").and_then(Value::as_i64);
         let homebrew_install_count = value.get("homebrew_install_count").and_then(Value::as_u64).unwrap_or(0);
+        let source_descriptors = source_descriptors_from_value(&value);
         let payload = rmp_serde::to_vec_named(&value).ok()?;
         Some(Self {
             category, appstream_id, name, canonical_name, source, package_names,
             search_packages, nix_packages, description_lower, developer_lower, is_new,
-            review_rating, review_subscore, category_review_score, homebrew_install_count, payload,
+            review_rating, review_subscore, category_review_score, homebrew_install_count,
+            source_descriptors, payload,
         })
     }
 
@@ -2687,6 +2691,38 @@ impl AppStreamCatalog {
         Ok(out)
     }
 
+    /// Distinct install sources currently offered by this catalog.
+    fn available_sources(&self, py: Python<'_>) -> PyResult<Vec<Py<PyAny>>> {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for entry in &self.entries {
+            let decoded;
+            let descriptors: &[Value] = if entry.source_descriptors.is_empty() {
+                // Backward compatibility for a runtime cache written before the
+                // source inventory was embedded. The next cache rebuild stores it.
+                decoded = entry
+                    .decode()
+                    .map(|value| source_descriptors_from_value(&value))
+                    .unwrap_or_default();
+                &decoded
+            } else {
+                &entry.source_descriptors
+            };
+            for descriptor in descriptors {
+                let key = descriptor
+                    .get("key")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                if key.is_empty() || !seen.insert(key) {
+                    continue;
+                }
+                out.push(json_to_py(py, descriptor)?);
+            }
+        }
+        Ok(out)
+    }
+
     fn featured_descriptors(&self, py: Python<'_>) -> PyResult<Vec<Py<PyAny>>> {
         let mut out = Vec::new();
         for (index, entry) in self.entries.iter().enumerate() {
@@ -2749,6 +2785,106 @@ impl AppStreamCatalog {
 }
 
 const RUNTIME_CACHE_SCHEMA: u32 = 21;
+
+fn source_descriptor_from_map(
+    object: &serde_json::Map<String, Value>,
+) -> Option<Value> {
+    let source = object
+        .get("appstream_source")
+        .or_else(|| object.get("source"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if source.is_empty() {
+        return None;
+    }
+    let mut descriptor = serde_json::Map::new();
+    descriptor.insert("appstream_source".into(), Value::String(source.to_string()));
+    for key in [
+        "flatpak_remote",
+        "flatpak_remote_title",
+        "flatpak_remote_url",
+        "flatpak_scope",
+        "flatpak_installation",
+        "nix_scope",
+        "nix_service_scope",
+    ] {
+        if let Some(value) = object.get(key).and_then(Value::as_str) {
+            if !value.is_empty() {
+                descriptor.insert(key.into(), Value::String(value.to_string()));
+            }
+        }
+    }
+    for key in ["nix_service", "nix_hardware"] {
+        if object.get(key).and_then(Value::as_bool).unwrap_or(false) {
+            descriptor.insert(key.into(), Value::Bool(true));
+        }
+    }
+    let source_key = if source == "flatpak" {
+        let remote = descriptor
+            .get("flatpak_remote")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_lowercase();
+        if remote.is_empty() {
+            "flatpak".to_string()
+        } else {
+            format!("flatpak:{remote}")
+        }
+    } else if source == "nix" {
+        let scope = descriptor
+            .get("nix_service_scope")
+            .or_else(|| descriptor.get("nix_scope"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if descriptor.get("nix_hardware").and_then(Value::as_bool).unwrap_or(false) {
+            "nix:hardware".to_string()
+        } else if descriptor.get("nix_service").and_then(Value::as_bool).unwrap_or(false) {
+            if scope.is_empty() {
+                "nix:service".to_string()
+            } else {
+                format!("nix:service:{scope}")
+            }
+        } else if scope.is_empty() {
+            "nix".to_string()
+        } else {
+            format!("nix:{scope}")
+        }
+    } else {
+        source.to_string()
+    };
+    descriptor.insert("key".into(), Value::String(source_key));
+    Some(Value::Object(descriptor))
+}
+
+fn source_descriptors_from_value(value: &Value) -> Vec<Value> {
+    let mut descriptors = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut add = |object: &serde_json::Map<String, Value>| {
+        let Some(descriptor) = source_descriptor_from_map(object) else {
+            return;
+        };
+        let key = descriptor
+            .get("key")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        if !key.is_empty() && seen.insert(key) {
+            descriptors.push(descriptor);
+        }
+    };
+    if let Some(object) = value.as_object() {
+        add(object);
+    }
+    if let Some(options) = value.get("source_options").and_then(Value::as_array) {
+        for option in options {
+            if let Some(object) = option.as_object() {
+                add(object);
+            }
+        }
+    }
+    descriptors
+}
 
 #[derive(Serialize, Deserialize)]
 struct CachedAppStreamCatalog {
@@ -4652,6 +4788,7 @@ mod featured_eligibility_tests {
             review_subscore: None,
             category_review_score: None,
             homebrew_install_count: 0,
+            source_descriptors: Vec::new(),
             payload: Vec::new(),
         }
     }

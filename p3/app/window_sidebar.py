@@ -638,6 +638,7 @@ class SidebarCtl:
         # frame, so a view-driven release lets the destination ignore the
         # drawer for layout from the very start of the slide.
         self._apply_sidebar_state(view_driven=True)
+        self._sync_search_filter_button()
         # current_category_info is updated by navigation before the destination
         # becomes visible. Besides expansion changes, crossing the root/category
         # boundary changes the row set itself because Main Menu is contextual.

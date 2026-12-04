@@ -42,6 +42,7 @@ from . import (
     registry_heal,
     revealer,
     revert_helper,
+    search_filters,
     search_helper,
     skills_guard,
     skills_view,
@@ -1643,6 +1644,9 @@ class AppWindow(
             and self.main_stack.get_visible_child_name() == "search"
             else ""
         )
+        language_search_filters = search_filters.filters_for_scope(
+            self.search_filters, self._search_filter_scope()
+        )
         git_sync_scheduled = False
 
         def schedule_git_sync():
@@ -1870,7 +1874,10 @@ class AppWindow(
                     # SearchEngine.search() is data/backend work (including the Rust
                     # generic/AppStream indexes) and does not create GTK widgets.
                     # Keep it off the main loop so Gtk.Spinner continues to animate.
-                    prepared_search_results = search_engine.search(language_search_query)
+                    prepared_search_results = search_engine.search(
+                        language_search_query,
+                        filters=language_search_filters,
+                    )
 
                 GLib.idle_add(
                     publish_completed_runtime,

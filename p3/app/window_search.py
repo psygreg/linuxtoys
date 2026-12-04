@@ -1,6 +1,16 @@
+import threading
+
 from .gtk_common import Gdk, Gtk, GLib, resolve_symbolic_icon
 from .window_items import ItemWidgetFactory
-from . import gui_rs
+from . import gui_rs, search_filters
+
+SEARCH_ENTRY_MIN_CHARS = 1
+SEARCH_ENTRY_MAX_CHARS = 29
+SEARCH_ENTRY_PADDING_CHARS = 2
+# Gtk.SearchEntry's icon area is not included in width-chars, so active text
+# needs this extra allowance to remain fully visible next to the icons.
+SEARCH_ENTRY_ICON_ALLOWANCE_CHARS = 4
+SEARCH_DEBOUNCE_MS = 300
 
 class SearchCtl:
     def _aur_search_mode_active(self):
@@ -58,6 +68,7 @@ class SearchCtl:
             )
         )
         self.search_entry.set_text("")
+        self._sync_search_filter_button()
 
     def _end_installed_features_search(self):
         """Restore the query that belonged to the view behind Installed Features."""
@@ -84,6 +95,7 @@ class SearchCtl:
                 "search_placeholder", "Search features"
             )
         self.search_entry.set_placeholder_text(placeholder)
+        self._sync_search_filter_button()
 
     def _create_search_ui(self):
         """Create the search UI components for the header bar."""
@@ -92,17 +104,408 @@ class SearchCtl:
         self.search_entry.set_placeholder_text(
             self.translations.get("search_placeholder", "Search features")
         )
-        self.search_entry.set_size_request(250, -1)  # Set minimum width
+        # GtkEntry's natural width follows max-width-chars when it is set, so
+        # leave that at -1 and drive the request through width-chars instead.
+        self.search_entry.set_max_width_chars(-1)
         self._search_timer_id = None
         self.search_entry.connect("search-changed", self._on_search_changed)
         self.search_entry.connect("activate", self._on_search_activate)
         self.search_entry.connect("key-press-event", self._on_search_key_press)
+        self.search_entry.connect(
+            "changed", self._update_search_entry_width
+        )
+        self.search_entry.connect(
+            "notify::text", self._update_search_entry_width
+        )
+        self.search_entry.connect(
+            "notify::placeholder-text", self._update_search_entry_width
+        )
+        self.search_filters = search_filters.empty_filters()
+        self._update_search_entry_width()
+
+        # The filter icon opens the category/source/installation tree. It is
+        # hidden until a search result view is on screen.
+        self.search_filter_button = Gtk.Button()
+        self.search_filter_button.set_relief(Gtk.ReliefStyle.NONE)
+        self.search_filter_button.set_no_show_all(True)
+        self.search_filter_button.set_image(
+            Gtk.Image.new_from_icon_name(
+                self._search_filter_icon_name(), Gtk.IconSize.BUTTON
+            )
+        )
+        self.search_filter_button.set_tooltip_text(
+            self.translations.get(
+                "search_filter_title", "Filter search results"
+            )
+        )
+        self.search_filter_button.connect(
+            "clicked", self._on_search_filter_button_clicked
+        )
+        self.search_filter_button.hide()
 
         # Pack the search entry directly to the left side of the header (after back button)
         self.header_bar.pack_start(self.search_entry)
+        self.header_bar.pack_start(self.search_filter_button)
+
+        # Building the filter inventory needs the runtime AppStream catalog.
+        # Warm it once, off GTK, so the first dropdown opened in a session is
+        # already populated.
+        self._search_filter_warmed = False
+        self._warm_search_filter_options()
+
+    def _search_filter_icon_name(self):
+        """Prefer GNOME's filter symbol, falling back to the disclosed arrow."""
+        try:
+            theme = Gtk.IconTheme.get_default()
+        except Exception:
+            return "pan-down-symbolic"
+        for name in ("filter-symbolic", "view-filter-symbolic"):
+            resolved = resolve_symbolic_icon(name)
+            try:
+                if theme.has_icon(resolved):
+                    return resolved
+            except Exception:
+                break
+        return resolve_symbolic_icon("pan-down-symbolic")
+
+    def _update_search_entry_width(self, *_args):
+        """Fit the search entry to its text or placeholder up to a fixed cap."""
+        entry = getattr(self, "search_entry", None)
+        if entry is None:
+            return
+        text = entry.get_text()
+        if text:
+            chars = (
+                len(text)
+                + SEARCH_ENTRY_PADDING_CHARS
+                + SEARCH_ENTRY_ICON_ALLOWANCE_CHARS
+            )
+        else:
+            placeholder = entry.get_placeholder_text() or ""
+            chars = len(placeholder) + SEARCH_ENTRY_PADDING_CHARS
+        width = max(
+            SEARCH_ENTRY_MIN_CHARS,
+            min(SEARCH_ENTRY_MAX_CHARS, chars),
+        )
+        entry.set_width_chars(width)
+        entry.queue_resize()
+        header_bar = getattr(self, "header_bar", None)
+        if header_bar is not None:
+            header_bar.queue_resize()
+
+    def _warm_search_filter_options(self):
+        """Prepare category/source filter data before the first menu opens."""
+        if self._search_filter_warmed:
+            return False
+        self._search_filter_warmed = True
+        category_cache = getattr(self, "category_cache", None)
+        translations = self.translations
+
+        def worker():
+            try:
+                search_filters.available_category_options(
+                    category_cache, translations
+                )
+            except Exception:
+                pass
+            try:
+                search_filters.available_source_options(translations)
+            except Exception:
+                pass
+
+        threading.Thread(
+            target=worker,
+            daemon=True,
+            name="linuxtoys-search-filter-prewarm",
+        ).start()
+        return False
+
+    def _search_filter_scope(self):
+        """Return the filter scope implied by the visible view."""
+        stack = getattr(self, "main_stack", None)
+        visible = stack.get_visible_child_name() if stack is not None else ""
+        if visible in (
+            "installed_features",
+            "skills_seeker",
+            "appstream_queue",
+            "package_view",
+            "package_loading",
+        ):
+            return search_filters.SCOPE_NONE
+        return search_filters.scope_from_category_info(
+            getattr(self, "current_category_info", None)
+        )
+
+    def _search_filter_allowed(self):
+        return search_filters.availability(self._search_filter_scope())
+
+    def _reset_search_filters(self):
+        """Forget the active filter set when leaving the search view."""
+        self.search_filters = search_filters.empty_filters()
+        self._sync_search_filter_button()
+
+    def _sync_search_filter_button(self):
+        """Show the filter button only for active search results."""
+        button = getattr(self, "search_filter_button", None)
+        if button is None:
+            return
+        allowed = self._search_filter_allowed()
+        stack = getattr(self, "main_stack", None)
+        on_search = bool(
+            stack is not None
+            and stack.get_visible_child_name() == "search"
+            and getattr(self, "search_active", False)
+        )
+        visible = on_search and any(allowed.values())
+        button.set_visible(visible)
+        button.set_sensitive(visible)
+        button.set_tooltip_text(
+            self.translations.get(
+                "search_filter_title", "Filter search results"
+            )
+            if visible
+            else self.translations.get(
+                "search_filter_unavailable", "Filters are unavailable here"
+            )
+        )
+
+    def _filter_menu_radio(
+        self,
+        menu,
+        label,
+        group,
+        value,
+        active,
+        radio_group,
+    ):
+        """Append one radio choice and return the group anchor widget."""
+        if radio_group is None:
+            item = Gtk.RadioMenuItem(label=label)
+        else:
+            item = Gtk.RadioMenuItem.new_with_label_from_widget(
+                radio_group, label
+            )
+        item.set_active(bool(active))
+
+        def on_toggled(widget):
+            if widget.get_active():
+                self._set_search_filter(group, value)
+
+        item.connect("toggled", on_toggled)
+        menu.append(item)
+        return radio_group or item
+
+    def _filter_group_menu(self, label):
+        menu = Gtk.Menu()
+        item = Gtk.MenuItem(label=label)
+        item.set_submenu(menu)
+        return item, menu
+
+    def _empty_filter_menu(self, label):
+        item = Gtk.MenuItem(label=label)
+        item.set_sensitive(False)
+        return item
+
+    def _category_filter_menu(self):
+        menu = Gtk.Menu()
+        try:
+            options = search_filters.available_category_options(
+                self.category_cache, self.translations
+            )
+        except Exception:
+            options = []
+
+        radio_group = self._filter_menu_radio(
+            menu,
+            self.translations.get(
+                "search_filter_all_categories", "All categories"
+            ),
+            "category",
+            "",
+            not self.search_filters.get("category"),
+            None,
+        )
+
+        for node in options:
+            children = node.get("children") or ()
+            label = str(node.get("label") or node.get("key") or "")
+            key = str(node.get("key") or "")
+            if not children:
+                radio_group = self._filter_menu_radio(
+                    menu,
+                    label,
+                    "category",
+                    key,
+                    self.search_filters.get("category") == key,
+                    radio_group,
+                )
+                continue
+
+            top_item, top_menu = self._filter_group_menu(label)
+            top_radio = self._filter_menu_radio(
+                top_menu,
+                self.translations.get(
+                    "search_filter_all_in", "All in {name}"
+                ).format(name=label),
+                "category",
+                key,
+                self.search_filters.get("category") == key,
+                radio_group,
+            )
+            radio_group = radio_group or top_radio
+            for child in children:
+                child_label = str(
+                    child.get("label") or child.get("key") or ""
+                )
+                child_key = str(child.get("key") or "")
+                radio_group = self._filter_menu_radio(
+                    top_menu,
+                    child_label,
+                    "category",
+                    child_key,
+                    self.search_filters.get("category") == child_key,
+                    radio_group,
+                )
+            menu.append(top_item)
+        return menu
+
+    def _source_filter_menu(self):
+        menu = Gtk.Menu()
+        try:
+            options = search_filters.available_source_options(
+                self.translations
+            )
+        except Exception:
+            options = []
+
+        radio_group = self._filter_menu_radio(
+            menu,
+            self.translations.get("search_filter_all_sources", "All sources"),
+            "source",
+            "",
+            not self.search_filters.get("source"),
+            None,
+        )
+        for option in options:
+            key = str(option.get("key") or "")
+            radio_group = self._filter_menu_radio(
+                menu,
+                str(option.get("label") or key),
+                "source",
+                key,
+                self.search_filters.get("source") == key,
+                radio_group,
+            )
+        return menu
+
+    def _installation_filter_menu(self):
+        menu = Gtk.Menu()
+        radio_group = self._filter_menu_radio(
+            menu,
+            self.translations.get(
+                "search_filter_all_installation", "Any installation state"
+            ),
+            "installation",
+            "",
+            not self.search_filters.get("installation"),
+            None,
+        )
+        for value, key, fallback in (
+            (
+                search_filters.INSTALLATION_INSTALLED,
+                "search_filter_installed",
+                "Installed",
+            ),
+            (
+                search_filters.INSTALLATION_AVAILABLE,
+                "search_filter_available",
+                "Available",
+            ),
+        ):
+            self._filter_menu_radio(
+                menu,
+                self.translations.get(key, fallback),
+                "installation",
+                value,
+                self.search_filters.get("installation") == value,
+                radio_group,
+            )
+        return menu
+
+    def _build_search_filter_menu(self):
+        allowed = self._search_filter_allowed()
+        menu = Gtk.Menu()
+        groups = (
+            (
+                "category",
+                "search_filter_category",
+                "Category",
+                self._category_filter_menu,
+            ),
+            (
+                "source",
+                "search_filter_source",
+                "Source",
+                self._source_filter_menu,
+            ),
+            (
+                "installation",
+                "search_filter_installation",
+                "Installation",
+                self._installation_filter_menu,
+            ),
+        )
+        for group, key, fallback, builder in groups:
+            if not allowed.get(group, False):
+                menu.append(
+                    self._empty_filter_menu(
+                        self.translations.get(
+                            "search_filter_locked_group",
+                            "{name} (locked)",
+                        ).format(
+                            name=self.translations.get(key, fallback)
+                        )
+                    )
+                )
+                continue
+            item = Gtk.MenuItem(
+                label=self.translations.get(key, fallback)
+            )
+            item.set_submenu(builder())
+            menu.append(item)
+        return menu
+
+    def _on_search_filter_button_clicked(self, button):
+        if not button.get_sensitive():
+            return
+        menu = self._build_search_filter_menu()
+        menu.attach_to_widget(button, None)
+        menu.show_all()
+        menu.popup_at_widget(
+            button,
+            Gdk.Gravity.SOUTH_WEST,
+            Gdk.Gravity.NORTH_WEST,
+            None,
+        )
+
+    def _set_search_filter(self, group, value):
+        if self.search_filters.get(group, "") == value:
+            return
+        self.search_filters[group] = value
+        self._sync_search_filter_button()
+        if not self.search_active:
+            return
+        query = self.search_entry.get_text().strip()
+        if len(query) < 2:
+            return
+        if self._search_timer_id:
+            GLib.source_remove(self._search_timer_id)
+            self._search_timer_id = None
+        self._perform_search(query)
 
     def _on_search_changed(self, search_entry):
         """Handle search text changes."""
+        self._update_search_entry_width()
         query = search_entry.get_text().strip()
 
         if self._installed_features_search_mode_active():
@@ -126,7 +529,9 @@ class SearchCtl:
                         self._clear_search_results()
                     return
                 self._search_timer_id = GLib.timeout_add(
-                    300, self._do_delayed_skills_search, search_entry
+                    SEARCH_DEBOUNCE_MS,
+                    self._do_delayed_skills_search,
+                    search_entry,
                 )
                 return
             
@@ -140,7 +545,9 @@ class SearchCtl:
 
         if len(query) >= 2:
             self._search_timer_id = GLib.timeout_add(
-                140, self._do_delayed_search, search_entry
+                SEARCH_DEBOUNCE_MS,
+                self._do_delayed_search,
+                search_entry,
             )
         elif len(query) == 0 and self.search_active:
             # If search is completely emptied, return to normal mode and remove focus
@@ -315,23 +722,35 @@ class SearchCtl:
         if self._installed_features_search_mode_active():
             self._filter_installed_features(query)
             return
+        filters = search_filters.filters_for_scope(
+            self.search_filters, self._search_filter_scope()
+        )
         if self._aur_search_mode_active():
             # AUR browsing has its own search scope. Do not allow smart-navigation
             # aliases/categories or results from scripts/AppStream to leak into it.
-            self.search_results = self.search_engine.search_aur_only(query)
+            self.search_results = self.search_engine.search_aur_only(
+                query, filters=filters
+            )
         elif self._homebrew_search_mode_active():
-            self.search_results = self.search_engine.search_homebrew_only(query)
+            self.search_results = self.search_engine.search_homebrew_only(
+                query, filters=filters
+            )
         elif self._nix_search_mode_active():
             self.search_results = self.search_engine.search_nix_only(
-                query, kind=self._nix_search_kind()
+                query, kind=self._nix_search_kind(), filters=filters
             )
         elif self._appimage_search_mode_active():
-            self.search_results = self.search_engine.search_appimage_only(query)
+            self.search_results = self.search_engine.search_appimage_only(
+                query, filters=filters
+            )
         else:
             if self._try_smart_search_navigation(query):
                 return
-            self.search_results = self.search_engine.search(query)
+            self.search_results = self.search_engine.search(
+                query, filters=filters
+            )
         self._display_search_results()
+        self._sync_search_filter_button()
 
     def _get_selected_search_result_children(self):
         """Return selected children from the nested search-result FlowBoxes."""
@@ -583,6 +1002,7 @@ class SearchCtl:
         )
         self.search_active = False
         self.search_results = []
+        self._reset_search_filters()
 
         # Return to appropriate view
         if self.current_category_info:

@@ -13,7 +13,15 @@ import os
 import re
 import threading
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from . import parser, appstream_parser, fuzzy_search, popularity, installed_packages, _catalog_rs
+from . import (
+    appstream_parser,
+    fuzzy_search,
+    installed_packages,
+    parser,
+    popularity,
+    search_filters,
+    _catalog_rs,
+)
 from .compat import (
     get_system_compat_keys,
     script_is_compatible,
@@ -802,7 +810,7 @@ class SearchEngine:
         self._rust_search_items = indexed_items
         self._rust_search_index_token = token
 
-    def search(self, query, max_results=50):
+    def search(self, query, max_results=50, filters=None):
         """
         Search for scripts matching the query using the cache.
         Returns results grouped by category for improved UX.
@@ -810,6 +818,7 @@ class SearchEngine:
         Args:
             query: Search string
             max_results: Maximum number of results to return (per category)
+            filters: Category/source/installation state from ``search_filters``
 
         Returns:
             List of category groups: [
@@ -841,11 +850,14 @@ class SearchEngine:
                 # fall back to typo-tolerant matching across every source.
                 self._search_cached_scripts_fuzzy(query, results)
 
+        results = self._filter_results(
+            results, filters, search_filters.SCOPE_STANDARD
+        )
         grouped = self._group_results_by_category(results, max_results)
 
         return grouped
 
-    def search_aur_only(self, query, max_results=50):
+    def search_aur_only(self, query, max_results=50, filters=None):
         """Search only the enabled AUR catalog.
 
         This is used while the user is browsing the AUR pseudo-category. It
@@ -868,9 +880,10 @@ class SearchEngine:
                     query, fuzzy=True
                 )
             ]
+        results = self._filter_results(results, filters, search_filters.SCOPE_AUR)
         return self._group_results_by_category(results, max_results)
 
-    def search_appimage_only(self, query, max_results=50):
+    def search_appimage_only(self, query, max_results=50, filters=None):
         """Search the AppImage catalog without global category navigation."""
         if not query or len(query.strip()) < 2:
             return []
@@ -882,9 +895,12 @@ class SearchEngine:
                        for info, score in appstream_parser.search_appimage_entries(
                            normalized, fuzzy=True
                        )]
+        results = self._filter_results(
+            results, filters, search_filters.SCOPE_APPIMAGE
+        )
         return self._group_results_by_category(results, max_results)
 
-    def search_homebrew_only(self, query, max_results=50):
+    def search_homebrew_only(self, query, max_results=50, filters=None):
         """Filter the current Homebrew category without global discovery/navigation."""
         if not query or len(query.strip()) < 2:
             return []
@@ -896,9 +912,12 @@ class SearchEngine:
                        for info, score in appstream_parser.search_homebrew_entries(
                            normalized, fuzzy=True
                        )]
+        results = self._filter_results(
+            results, filters, search_filters.SCOPE_HOMEBREW
+        )
         return self._group_results_by_category(results, max_results)
 
-    def search_nix_only(self, query, max_results=50, kind=None):
+    def search_nix_only(self, query, max_results=50, kind=None, filters=None):
         """Filter the current Nix category without global discovery/navigation."""
         if not query or len(query.strip()) < 2:
             return []
@@ -916,6 +935,7 @@ class SearchEngine:
                     normalized, kind=kind, fuzzy=True
                 )
             ]
+        results = self._filter_results(results, filters, search_filters.SCOPE_NIX)
         # Services are the largest homogeneous Nix slice (over a thousand on
         # NixOS). The lower package-search cap would silently cut that list at
         # 50 even though the result cards are populated lazily.
@@ -931,6 +951,20 @@ class SearchEngine:
         # results in that catalog even when the API also gives each package an
         # application category.
         return self._group_results_by_category(results, limit, force_nix_group=True)
+
+    def _filter_results(self, results, filters, scope):
+        """Apply the shared category/source/installation filters."""
+        active = search_filters.filters_for_scope(filters, scope)
+        if not search_filters.has_active_filters(active):
+            return results
+        registry_data = search_filters.registry_snapshot()
+        return [
+            result
+            for result in results
+            if search_filters.entry_matches_filters(
+                result.item_info, active, registry_data
+            )
+        ]
 
     def _group_results_by_category(
         self, results, max_results_per_category, force_nix_group=False

@@ -144,3 +144,41 @@
 - Querying https://repo.radeon.com/amdgpu-install/ for available release versions...
 - Processing triggers for man-db (2.12.0-4build2) ...
 - Considering AMD's installer is not open source, I've decided to just make the script no longer available for Zorin.
+
+## 2026-12-04 09:43 — session ses_dbfa
+- - Any sufficiently relevant changes must be reflected in the file.
+- - **Rust:** Follow Rust best practices (e.g., idiomatic usage, error handling via `Result`).
+- It should switch to from the existing direct search to fuzzy search if there are no partial or exact matches to the search key.
+
+## 2026-12-04 11:53 — session ses_dbfa
+- - `cargo check --manifest-path src/catalog-rs/Cargo.toml --tests`
+- - AUR, Homebrew, Nix search: Installation only.
+- Investigated the cause: the first filter menu build was loading the runtime AppStream catalog and scanning every entry payload to discover source metadata.
+- - Standard search: all three filter groups.
+- Implemented the remaining fixes.
+- Also added a Rust `available_sources()` catalog method so source options reflect the actual currently available catalog sources.
+- Searching within special categories should only allow filters if it makes sense, like category filtering under the special appimages category search, while installed features view search shouldn't have any filtering options.
+- - The TUI keeps its terminal-friendly `▾` control because it cannot load GTK icon themes.
+
+## 2026-12-04 12:14 — session ses_dbfa
+- - Any sufficiently relevant changes must be reflected in the file.
+- - **Rust:** Follow Rust best practices (e.g., idiomatic usage, error handling via `Result`).
+- Now the only thing left to do of this task is still the dynamic search bar size, which still doesn't work.
+
+## 2026-12-04 12:16 — session ses_dbfa
+- Verified with the reset harness, search-width regression test, and `compileall`.
+- - GUI: `_clear_search_results()` resets Category, Source, and Installation back to their “All” states before returning to the previous view.
+- Root cause: GTK computes `GtkEntry`’s natural width from `max-width-chars` when that property is set, and the header layout also needed an explicit resize request after each text change.
+- It should resize regardless if the search was triggered so it takes the first characters into consideration, too.
+- Almost there: now it is the expected size with the placeholder, however it doesn't follow the size of what is being typed on it.
+- Root cause: GTK3’s `GtkEntry` natural width follows `max-width-chars` whenever that property is set.
+
+## 2026-12-04 12:32 — session ses_dbfa
+- Root cause of the warnings: `GtkEditable`’s `insert-text`/`delete-text` signals trigger a known PyGObject marshalling bug (`g_value_get_int` assertion) when connected from Python.
+- **Updates happened too late during real typing.** The resize handler is now also connected after `insert-text`/`delete-text`, so it recalculates immediately after each typed character instead of waiting for a later search signal.
+- return Gio.Application.run(self, *args, **kwargs)
+- The bar was still effectively waiting because the minimum width was 6 characters, so the first several keystrokes all mapped to the same width.
+- /usr/lib64/python3.15/site-packages/gi/overrides/Gio.py:139: Warning: g_value_get_int: assertion 'G_VALUE_HOLDS_INT (value)' failed
+- /var/home/psygreg/Projetos/linuxtoys/p3/app/window_nav.py:1118: Warning: g_value_get_int: assertion 'G_VALUE_HOLDS_INT (value)' failed
+- We should add a 300ms debounce to search to prevent this.
+- Fixed both the warning spam and the remaining sizing behavior.

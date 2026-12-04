@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from enum import Enum, auto
 from typing import Any
 
-from app import appstream_cache, installed_packages
+from app import appstream_cache, installed_packages, search_filters
 from app.lang_utils import load_translations
 from app.search_helper import (
     CategoryCache,
@@ -81,6 +81,11 @@ def make_widget_id(identifier: str) -> str:
 
 def is_search_ready() -> bool:
     return _search_engine is not None and _category_cache is not None
+
+
+def get_category_cache() -> CategoryCache | None:
+    """Return the warmed category cache, if any."""
+    return _category_cache
 
 
 def is_registered_entry(info: Mapping[str, Any], registry_data) -> bool:
@@ -201,12 +206,14 @@ def get_scripts_for_category_cached(category_path: str) -> list[dict]:
     return get_scripts_for_category(category_path, translations=translations)
 
 
-def search_scripts_fast(query: str) -> list[dict]:
+def search_scripts_fast(
+    query: str, filters: dict[str, str] | None = None
+) -> list[dict]:
     """Fast search leveraging the pre-warmed Rust index."""
     if not query.strip() or _search_engine is None:
         return []
 
-    groups = _search_engine.search(query.strip())
+    groups = _search_engine.search(query.strip(), filters=filters)
     return [
         result.item_info for group in groups for result in group["scripts"]
     ]
@@ -336,13 +343,16 @@ def get_homebrew_items() -> list[dict]:
     return appstream_parser.get_homebrew_entries()
 
 
-def search_homebrew_items(query: str) -> list[dict]:
+def search_homebrew_items(
+    query: str, filters: dict[str, str] | None = None
+) -> list[dict]:
     """Search the Homebrew catalog only (Rust index).
 
     BLOCKING: call from a worker thread.
 
     Args:
         query: Search text.
+        filters: Category/source/installation filter state.
 
     Returns:
         Matching entry dicts without scores. Empty if Homebrew is
@@ -358,6 +368,9 @@ def search_homebrew_items(query: str) -> list[dict]:
     results = appstream_parser.search_homebrew_entries(query)
     if not results:
         results = appstream_parser.search_homebrew_entries(query, fuzzy=True)
+    results = search_filters.filter_scored_entries(
+        results, filters, scope=search_filters.SCOPE_HOMEBREW
+    )
     return _unwrap_entries(results)
 
 
@@ -451,7 +464,11 @@ def get_nix_items(kind: str = "package"):
     return appstream_parser.get_nix_entries(kind=kind)
 
 
-def search_nix_items(query: str, kind: str | None = None) -> list[dict]:
+def search_nix_items(
+    query: str,
+    kind: str | None = None,
+    filters: dict[str, str] | None = None,
+) -> list[dict]:
     from app import appstream_parser
 
     results = appstream_parser.search_nix_entries(query, kind=kind)
@@ -459,6 +476,9 @@ def search_nix_items(query: str, kind: str | None = None) -> list[dict]:
         results = appstream_parser.search_nix_entries(
             query, kind=kind, fuzzy=True
         )
+    results = search_filters.filter_scored_entries(
+        results, filters, scope=search_filters.SCOPE_NIX
+    )
     return _unwrap_entries(results)
 
 
@@ -568,13 +588,16 @@ def get_appimage_items(path: str) -> list[dict]:
     return [appimage_category_info(c) for c in sorted(children)] + entries
 
 
-def search_appimage_items(query: str) -> list[dict]:
+def search_appimage_items(
+    query: str, filters: dict[str, str] | None = None
+) -> list[dict]:
     """Search AppImage entries only.
 
     BLOCKING: call from a worker thread.
 
     Args:
         query: Search text.
+        filters: Category/source/installation filter state.
 
     Returns:
         Matching entry dicts without scores.
@@ -585,4 +608,7 @@ def search_appimage_items(query: str) -> list[dict]:
     results = appstream_parser.search_appimage_entries(query)
     if not results:
         results = appstream_parser.search_appimage_entries(query, fuzzy=True)
+    results = search_filters.filter_scored_entries(
+        results, filters, scope=search_filters.SCOPE_APPIMAGE
+    )
     return _unwrap_entries(results)

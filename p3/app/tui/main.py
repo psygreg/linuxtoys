@@ -46,7 +46,13 @@ from textual.widgets import (
     Tabs,
 )
 
-from app import appstream_parser, homebrew_catalog, nix_catalog, nix_hardware
+from app import (
+    appstream_parser,
+    homebrew_catalog,
+    nix_catalog,
+    nix_hardware,
+    search_filters,
+)
 from app.lang_utils import detect_system_language
 from app.registry_utils import parse_registry_file
 from app.updater import version_gate
@@ -61,6 +67,7 @@ from .dialog_screen import ReportBugDialog
 from .helper import (
     appimage_category_info,
     get_categories,
+    get_category_cache,
     get_specials_root_item,
     homebrew_category_info,
     invalidate_search_caches,
@@ -80,6 +87,7 @@ from .my_widgets import (
     InfoButton,
     Terminal,
 )
+from .search_filter_screen import FilterChoice, SearchFilterScreen
 from .runner_helper import (
     AppstreamRunnerMixin,
     ManifestRunnerMixin,
@@ -209,6 +217,7 @@ class HomeScreen(
         self._skills_prev_display: dict[str, bool] = {}
         self._skills_prev_placeholder = ""
         self._skills_prev_panel_title = ""
+        self._search_filters = search_filters.empty_filters()
 
     CSS_PATH = "style.tcss"
     _search_timer: asyncio.TimerHandle | None = None
@@ -232,12 +241,20 @@ class HomeScreen(
 
         with Horizontal(id="body-home"):
             with Vertical(id="left-column-home"):
-                yield Input(
-                    placeholder=translations.get(
-                        "search_placeholder", "Search features"
-                    ),
-                    id="search-input",
-                )
+                with Horizontal(id="search-row"):
+                    yield Input(
+                        placeholder=translations.get(
+                            "search_placeholder", "Search features"
+                        ),
+                        id="search-input",
+                    )
+                    yield Button(
+                        "▾",
+                        id="search-filter-button",
+                        tooltip=translations.get(
+                            "search_filter_title", "Filter search results"
+                        ),
+                    )
                 yield Tabs(
                     Tab(translations.get("nix_tab_packages", "Packages"), id="packages"),
                     Tab(translations.get("nix_tab_services", "Services"), id="services"),
@@ -268,6 +285,8 @@ class HomeScreen(
         self.query_one("#nix-top-tabs").display = False
         self.query_one("#left-panel-home").border_title = "LinuxToys"
         self.query_one("#menu-panel").border_title = "Menu"
+        self._sync_search_filter_button()
+        self._warm_search_filter_options()
         self._homebrew_source_fingerprint = (
             homebrew_catalog.availability_fingerprint()
         )
@@ -367,6 +386,7 @@ class HomeScreen(
             search.value = ""
 
         await self.query_one("#menu-panel").mount(SkillsSeekerView())
+        self._sync_search_filter_button()
 
     async def _close_skills_seeker(self) -> None:
         if self._skills_search_timer:
@@ -384,6 +404,7 @@ class HomeScreen(
         search.placeholder = self._skills_prev_placeholder
         with search.prevent(Input.Changed):
             search.value = ""
+        self._sync_search_filter_button()
 
     def _make_info_button(self, item: dict, registry_data) -> InfoButton:
         return InfoButton(
@@ -416,6 +437,7 @@ class HomeScreen(
         self._render_generation += 1
         generation = self._render_generation
         self._sync_nix_top_tabs()
+        self._sync_search_filter_button()
 
         async with self._render_lock:
             if generation != self._render_generation:
@@ -627,11 +649,141 @@ class HomeScreen(
         """Start the removal requested by the app page."""
         self.run_appstream_uninstall(message.script_info)
 
+    def _search_filter_scope(self) -> str:
+        if self.is_skills_seeker_showing or self._is_app_page_showing:
+            return search_filters.SCOPE_NONE
+        if self._homebrew_view_active():
+            return search_filters.SCOPE_HOMEBREW
+        if self._nix_view_active():
+            return search_filters.SCOPE_NIX
+        if self._appimage_view_active():
+            return search_filters.SCOPE_APPIMAGE
+        if self._aur_view_active():
+            return search_filters.SCOPE_AUR
+        return search_filters.SCOPE_STANDARD
+
+    def _active_search_filters(self) -> dict[str, str]:
+        return search_filters.filters_for_scope(
+            self._search_filters, self._search_filter_scope()
+        )
+
+    def _reset_search_filters(self) -> None:
+        """Forget the active filter set when leaving the search view."""
+        self._search_filters = search_filters.empty_filters()
+        self._sync_search_filter_button()
+
+    def _sync_search_filter_button(self) -> None:
+        try:
+            button = self.query_one("#search-filter-button", Button)
+            query = self.query_one("#search-input", Input).value.strip()
+        except Exception:
+            return
+        allowed = search_filters.availability(self._search_filter_scope())
+        visible = bool(query) and any(allowed.values())
+        button.display = visible
+        button.disabled = not visible
+        button.tooltip = (
+            translations.get("search_filter_title", "Filter search results")
+            if visible
+            else translations.get(
+                "search_filter_unavailable", "Filters are unavailable here"
+            )
+        )
+
+    def _warm_search_filter_options(self) -> None:
+        """Prepare the filter inventory ahead of the first dropdown open."""
+        category_cache = get_category_cache()
+        translations_snapshot = translations
+
+        def worker() -> None:
+            try:
+                search_filters.available_category_options(
+                    category_cache, translations_snapshot
+                )
+            except Exception:
+                pass
+            try:
+                search_filters.available_source_options(translations_snapshot)
+            except Exception:
+                pass
+
+        self.run_worker(
+            worker,
+            thread=True,
+            exclusive=False,
+            group="search-filter-warmup",
+        )
+
+    def _open_search_filter_screen(self) -> None:
+        scope = self._search_filter_scope()
+        allowed = search_filters.availability(scope)
+        if not any(allowed.values()):
+            return
+        category_options = []
+        source_options = []
+        if allowed.get("category"):
+            try:
+                category_options = search_filters.available_category_options(
+                    get_category_cache(), translations
+                )
+            except Exception:
+                category_options = []
+        if allowed.get("source"):
+            try:
+                source_options = search_filters.available_source_options(
+                    translations
+                )
+            except Exception:
+                source_options = []
+        self.app.push_screen(
+            SearchFilterScreen(
+                translations,
+                self._search_filters,
+                allowed,
+                category_options,
+                source_options,
+            ),
+            callback=self._on_search_filter_choice,
+        )
+
+    def _on_search_filter_choice(self, choice: FilterChoice | None) -> None:
+        if choice is None:
+            return
+        self._search_filters[choice.group] = choice.value
+        self._sync_search_filter_button()
+        self._rerun_active_search()
+
+    def _rerun_active_search(self) -> None:
+        query = self.query_one("#search-input", Input).value.strip()
+        if not query:
+            return
+        if self._homebrew_view_active():
+            self._schedule_homebrew_search(query)
+        elif self._nix_view_active():
+            self._schedule_nix_search(query)
+        elif self._appimage_view_active():
+            self._schedule_appimage_search(query)
+        else:
+            if self._search_timer:
+                self._search_timer.cancel()
+            filters = self._active_search_filters()
+            self.run_worker(
+                lambda: self._execute_search_worker(query, filters),
+                thread=True,
+                exclusive=True,
+                name="search_filter",
+            )
+
+    @on(Button.Pressed, "#search-filter-button")
+    def _on_search_filter_button(self, _event: Button.Pressed) -> None:
+        self._open_search_filter_screen()
+
     async def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id != "search-input":
             return
 
         query = event.value.strip()
+        self._sync_search_filter_button()
 
         if self.is_skills_seeker_showing:
             self._schedule_skills_search(query)
@@ -657,11 +809,12 @@ class HomeScreen(
             await self.action_reset_to_home()
             return
 
+        filters = self._active_search_filters()
         loop = asyncio.get_running_loop()
         self._search_timer = loop.call_later(
-            0.2,
+            0.3,
             lambda: self.run_worker(
-                lambda: self._execute_search_worker(query),
+                lambda: self._execute_search_worker(query, filters),
                 thread=True,
                 exclusive=True,
                 name="search_filter",
@@ -726,12 +879,14 @@ class HomeScreen(
         """Save the Hardware tab options and run the declarative apply."""
         self.save_nix_hardware_options(message.info, message.values)
 
-    def _execute_search_worker(self, query: str) -> None:
+    def _execute_search_worker(
+        self, query: str, filters: dict[str, str] | None = None
+    ) -> None:
         # If cache is still warming on first keystroke, this ensures it finishes
         if not is_search_ready():
             warm_search_and_category_index(translations)
 
-        items = search_scripts_fast(query)
+        items = search_scripts_fast(query, filters=filters)
         self.app.call_from_thread(self._render_search_results, items, query)
 
     async def _render_search_results(
@@ -797,6 +952,7 @@ class HomeScreen(
         if self.is_skills_seeker_showing:
             await self.action_go_back()
         self.query_one("#search-input", Input).value = ""
+        self._reset_search_filters()
         self._nav_stack.clear()
         await self._render_items(self._home_items())
         self._update_breadcrumb()
@@ -812,6 +968,7 @@ class HomeScreen(
         self.query_one("#search-input", Input).placeholder = translations.get(
             "search_placeholder", "Search features"
         )
+        self._sync_search_filter_button()
         menu = self.query_one("#home-menu", ListView)
         await menu.remove_children()
         await menu.mount(*_menu_items(translations))

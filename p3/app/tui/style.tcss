@@ -12,8 +12,54 @@ Screen {
   height: 1fr;
 }
 
-#search-input {
+#search-row {
+  height: 3;
   margin-bottom: 1;
+}
+
+#search-row #search-input {
+  width: 1fr;
+  height: 3;
+  margin-bottom: 0;
+}
+
+#search-filter-button {
+  width: 5;
+  min-width: 5;
+  height: 3;
+  margin-left: 1;
+  padding: 0 1;
+}
+
+#search-filter-button:disabled {
+  opacity: 0.45;
+}
+
+SearchFilterScreen {
+  align: left top;
+}
+
+#search-filter-panel {
+  width: 52;
+  max-height: 28;
+  margin-top: 3;
+  margin-left: 0;
+  background: $surface;
+  border: round $primary;
+  padding: 1 1;
+}
+
+#search-filter-title {
+  width: 100%;
+  height: 1;
+  text-style: bold;
+  color: $text-muted;
+  margin-bottom: 1;
+}
+
+#search-filter-tree {
+  height: 24;
+  background: transparent;
 }
 
 #left-panel-home {
