@@ -3923,6 +3923,53 @@ _brew_formula_valid () {
     [[ "$1" =~ ^[[:alnum:]][[:alnum:]+_.@-]*$ ]]
 }
 
+# Some Homebrew formulae are keg-only or publish executable proxies outside
+# <prefix>/bin (rustup keeps cargo/rustc wrappers in its own prefix). Expose the
+# formula's bin directory for this run and persist it once in existing shells.
+_brew_ensure_formula_path () {
+    local formula="${1:-}" brew_bin="${2:-}" prefix bin_dir target
+    local marker bin_q fish_q
+    _brew_formula_valid "$formula" || return 1
+    if [[ -z "$brew_bin" ]]; then
+        brew_bin=$(_brew_executable) || return 1
+    fi
+    prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix "$formula" 2>/dev/null) || return 1
+    prefix="${prefix%/}"
+    [[ "$prefix" = /* ]] || return 1
+    bin_dir="$prefix/bin"
+    case ":${PATH:-}:" in
+        *":$bin_dir:"*) ;;
+        *) PATH="$bin_dir${PATH:+:$PATH}" ;;
+    esac
+    export PATH
+    marker="# LinuxToys: expose Homebrew $formula binaries to PATH"
+    bin_q=$(printf '%q' "$bin_dir") || return 1
+    for target in "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.profile"; do
+        if [[ -f "$target" ]] && ! grep -Fq "$marker" "$target" 2>/dev/null; then
+            prep_edit "$target"
+            {
+                printf '%s\n' "$marker"
+                printf '_lt_brew_formula_bin=%s\n' "$bin_q"
+                printf '%s\n' 'case ":$PATH:" in *":$_lt_brew_formula_bin:"*) ;; *) PATH="$_lt_brew_formula_bin:$PATH" ;; esac'
+                printf '%s\n' 'unset _lt_brew_formula_bin'
+                printf '%s\n' 'export PATH'
+            } >> "$target" || die "Failed to add Homebrew $formula to PATH in $target"
+        fi
+    done
+    target="$HOME/.config/fish/config.fish"
+    if [[ -f "$target" ]] && ! grep -Fq "$marker" "$target" 2>/dev/null; then
+        fish_q="$bin_dir"
+        fish_q=${fish_q//\\/\\\\}
+        fish_q=${fish_q//\'/\\\'}
+        prep_edit "$target"
+        {
+            printf '%s\n' "$marker"
+            printf "contains -- '%s' \$PATH; or set -gx PATH '%s' \$PATH\n" "$fish_q" "$fish_q"
+        } >> "$target" || die "Failed to add Homebrew $formula to PATH in $target"
+    fi
+    return 0
+}
+
 # Record only newly requested formulae; Brew owns their dependency resolution.
 pkg_brew () {
     (( $# > 0 )) || return 0

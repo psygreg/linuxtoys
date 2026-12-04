@@ -130,3 +130,10 @@
 - - Warns with BIOS-specific actions when TPM, IOMMU, Secure Boot, or measured boot still need attention.
 - - Hidden on **gregOS** (`!gregos`), plus `!steamos` and `!cachy` because those platforms require their own signed-kernel flows.
 - We need to make a new script for the
+
+## 2026-12-04 04:05 — session ses_dc0e
+- - **Rust:** Follow Rust best practices (e.g., idiomatic usage, error handling via `Result`).
+- export PKG_CONFIG_PATH
+- Ensure memory safety and performance, and that any new code added or dependency introduced is done so in accordance to Rust 1.75, which is the oldest version we support.
+- Now, we need a package overlay-type fix (like
+- - Uses `$HOME` instead of the old hardcoded `/home/$USER` path.

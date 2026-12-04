@@ -1,0 +1,11 @@
+[
+  {
+      "appstream-name": "homebrew:rustup",
+      "architectures": ["x86_64", "aarch64"],
+      "overrides": {
+          "post": {
+              "script": "./rustup-post.sh"
+          }
+      }
+  }
+]
