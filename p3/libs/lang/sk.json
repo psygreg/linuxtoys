@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Inštalácie alebo odstránenia balíkov Nix vo fronte ešte neboli použité. Zostanú vo fronte, kým nespustíte @{nix_apply_operations}, aj po zatvorení LinuxToys.",
   "installation_queue": "Front inštalácií",
   "installed_features": "Nainštalované funkcie",
+  "installed_features_search_placeholder": "Hľadať v nainštalovaných funkciách",
+  "installed_features_no_search_results": "Žiadne nainštalované funkcie nezodpovedajú vášmu hľadaniu.",
   "network": "Sieť a internet",
   "network_desc": "Aplikácie od prehliadania webu a okamžitých správ až po správu siete.",
   "browsers": "Webové prehliadače",

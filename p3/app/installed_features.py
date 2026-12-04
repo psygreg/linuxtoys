@@ -7,10 +7,49 @@ from .gtk_common import Gtk, resolve_symbolic_icon
 from .revert_helper import _get_executed_script_names
 
 
+def _searchable_text(info):
+    """Return the case-folded text used by the view-local search filter."""
+    values = [
+        info.get("name"),
+        info.get("description"),
+        info.get("repo"),
+        info.get("developer"),
+        info.get("registry_name"),
+        info.get("nix_name"),
+        info.get("nix_flake_reference"),
+        info.get("appstream_id"),
+        info.get("appstream_source"),
+        info.get("appstream_canonical_name"),
+        info.get("appstream_launchable"),
+    ]
+    for key in (
+        "package-name",
+        "nix_scopes",
+        "nix_categories",
+        "keywords",
+        "appstream_categories",
+    ):
+        value = info.get(key)
+        if isinstance(value, (list, tuple, set)):
+            values.extend(value)
+        else:
+            values.append(value)
+    return " ".join(str(value) for value in values if value).casefold()
+
+
+def _matches_search_query(info, tokens):
+    """Match every whitespace-separated token against an installed entry."""
+    haystack = _searchable_text(info)
+    return all(token in haystack for token in tokens)
+
+
 class InstalledFeaturesView(Gtk.ScrolledWindow):
     def __init__(self, parent):
         super().__init__()
         self.parent_window = parent
+        self._filter_query = ""
+        self._keyed_entries = []
+        self._loaded = False
         self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.content.set_margin_start(32)
@@ -20,9 +59,20 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
         self.add(self.content)
         self.refresh()
 
+    def set_search_query(self, query):
+        """Filter the rendered installed entries without leaving this view."""
+        query = str(query or "").strip()
+        if query == self._filter_query:
+            return
+        self._filter_query = query
+        if self._loaded:
+            self._render_entries()
+
     def refresh(self):
         cache = self.parent_window.script_cache
         if not cache.is_populated:
+            self._loaded = False
+            self._keyed_entries = []
             gui_rs.reconcile_list_rows(self.content, state="loading")
             self.show_all()
             return
@@ -91,16 +141,44 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
                 installed.append(info)
 
         installed.sort(key=lambda info: str(info.get("name", "")).casefold())
-        keyed = [(self._stable_key(info), info) for info in installed]
+        self._keyed_entries = [
+            (self._stable_key(info), info) for info in installed
+        ]
+        self._loaded = True
+        self._render_entries()
+
+    def _render_entries(self):
+        """Render the complete list or the rows matching the active filter."""
+        tokens = tuple(
+            token for token in self._filter_query.casefold().split() if token
+        )
+        if tokens:
+            keyed = [
+                item
+                for item in self._keyed_entries
+                if _matches_search_query(item[1], tokens)
+            ]
+        else:
+            keyed = self._keyed_entries
+
+        if not self._keyed_entries:
+            empty_text = self.parent_window.translations.get(
+                "installed_features_empty",
+                "No removable features are currently installed.",
+            )
+            gui_rs.reconcile_list_rows(
+                self.content, state="empty", empty_text=empty_text
+            )
+            self.show_all()
+            return
 
         if not keyed:
+            empty_text = self.parent_window.translations.get(
+                "installed_features_no_search_results",
+                "No installed features match your search.",
+            )
             gui_rs.reconcile_list_rows(
-                self.content,
-                state="empty",
-                empty_text=self.parent_window.translations.get(
-                    "installed_features_empty",
-                    "No removable features are currently installed.",
-                ),
+                self.content, state="empty", empty_text=empty_text
             )
             self.show_all()
             return

@@ -466,6 +466,8 @@
   "nix_queue_close_message": "In de wachtrij geplaatste Nix-pakketinstallaties of -verwijderingen zijn nog niet toegepast. Ze blijven in de wachtrij tot je @{nix_apply_operations} uitvoert, zelfs nadat LinuxToys is gesloten.",
   "installation_queue": "Installatiewachtrij",
   "installed_features": "Geïnstalleerde functies",
+  "installed_features_search_placeholder": "Geïnstalleerde functies doorzoeken",
+  "installed_features_no_search_results": "Geen geïnstalleerde functies komen overeen met uw zoekopdracht.",
   "network": "Netwerk en internet",
   "network_desc": "Apps van webbrowsen en instant messaging tot netwerkbeheer.",
   "browsers": "Webbrowsers",

@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Instalimet ose heqjet e paketave Nix në radhë nuk janë aplikuar ende. Ato do të mbeten në radhë derisa të ekzekutoni @{nix_apply_operations}, edhe pas mbylljes së LinuxToys.",
   "installation_queue": "Radha e instalimit",
   "installed_features": "Veçoritë e instaluara",
+  "installed_features_search_placeholder": "Kërko në veçoritë e instaluara",
+  "installed_features_no_search_results": "Asnjë veçori e instaluar nuk përputhet me kërkimin tuaj.",
   "network": "Rrjeti dhe interneti",
   "network_desc": "Aplikacione nga shfletimi i uebit dhe mesazhet e çastit deri te menaxhimi i rrjetit.",
   "browsers": "Shfletues uebi",

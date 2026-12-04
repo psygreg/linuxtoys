@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Установки или удаления пакетов Nix в очереди ещё не применены. Они останутся в очереди, пока вы не запустите @{nix_apply_operations}, даже после закрытия LinuxToys.",
   "installation_queue": "Очередь установки",
   "installed_features": "Установленные функции",
+  "installed_features_search_placeholder": "Поиск по установленным функциям",
+  "installed_features_no_search_results": "Нет установленных функций, соответствующих вашему поиску.",
   "network": "Сеть и Интернет",
   "network_desc": "Приложения от веб-браузинга и обмена мгновенными сообщениями до управления сетью.",
   "browsers": "Веб-браузеры",

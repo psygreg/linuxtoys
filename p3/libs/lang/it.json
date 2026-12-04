@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Le installazioni o rimozioni di pacchetti Nix in coda non sono ancora state applicate. Resteranno in coda finché non esegui @{nix_apply_operations}, anche dopo aver chiuso LinuxToys.",
   "installation_queue": "Coda di installazione",
   "installed_features": "Funzionalità installate",
+  "installed_features_search_placeholder": "Cerca nelle funzionalità installate",
+  "installed_features_no_search_results": "Nessuna funzionalità installata corrisponde alla tua ricerca.",
   "network": "Rete e Internet",
   "network_desc": "App dalla navigazione web e messaggistica istantanea alla gestione della rete.",
   "browsers": "Browser web",

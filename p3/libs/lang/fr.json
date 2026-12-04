@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Les installations ou suppressions de paquets Nix en file d'attente n'ont pas encore été appliquées. Elles resteront en file d'attente jusqu'à ce que vous exécutiez @{nix_apply_operations}, même après la fermeture de LinuxToys.",
   "installation_queue": "File d'installation",
   "installed_features": "Fonctionnalités installées",
+  "installed_features_search_placeholder": "Rechercher dans les fonctionnalités installées",
+  "installed_features_no_search_results": "Aucune fonctionnalité installée ne correspond à votre recherche.",
   "network": "Réseau et Internet",
   "network_desc": "Applications allant de la navigation web et de la messagerie instantanée à la gestion de réseau.",
   "browsers": "Navigateurs web",

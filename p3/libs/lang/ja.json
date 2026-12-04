@@ -466,6 +466,8 @@
   "nix_queue_close_message": "キューに入れた Nix パッケージのインストールまたは削除はまだ適用されていません。LinuxToys を閉じた後も、@{nix_apply_operations} を実行するまでキューに残ります。",
   "installation_queue": "インストールキュー",
   "installed_features": "インストール済みの機能",
+  "installed_features_search_placeholder": "インストール済みの機能を検索",
+  "installed_features_no_search_results": "検索に一致するインストール済みの機能はありません。",
   "network": "ネットワークとインターネット",
   "network_desc": "ウェブブラウジングやインスタントメッセージからネットワーク管理までのアプリ。",
   "browsers": "ウェブブラウザー",

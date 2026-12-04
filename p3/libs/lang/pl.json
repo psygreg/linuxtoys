@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Instalacje lub usunięcia pakietów Nix w kolejce nie zostały jeszcze zastosowane. Pozostaną w kolejce, dopóki nie uruchomisz @{nix_apply_operations}, nawet po zamknięciu LinuxToys.",
   "installation_queue": "Kolejka instalacji",
   "installed_features": "Zainstalowane funkcje",
+  "installed_features_search_placeholder": "Szukaj w zainstalowanych funkcjach",
+  "installed_features_no_search_results": "Żadne zainstalowane funkcje nie pasują do wyszukiwania.",
   "network": "Sieć i Internet",
   "network_desc": "Aplikacje od przeglądania internetu i komunikatorów po zarządzanie siecią.",
   "browsers": "Przeglądarki internetowe",

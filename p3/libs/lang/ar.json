@@ -466,6 +466,8 @@
   "nix_queue_close_message": "لم يتم تطبيق عمليات تثبيت أو إزالة حزم Nix الموجودة في قائمة الانتظار بعد. ستبقى في قائمة الانتظار حتى تشغّل @{nix_apply_operations}، حتى بعد إغلاق LinuxToys.",
   "installation_queue": "قائمة انتظار التثبيت",
   "installed_features": "الميزات المثبتة",
+  "installed_features_search_placeholder": "ابحث في الميزات المثبتة",
+  "installed_features_no_search_results": "لا توجد ميزات مثبتة تطابق بحثك.",
   "network": "الشبكة والإنترنت",
   "network_desc": "تطبيقات من تصفح الويب والمراسلة الفورية إلى إدارة الشبكات.",
   "browsers": "متصفحات الويب",

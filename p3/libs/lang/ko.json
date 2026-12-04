@@ -466,6 +466,8 @@
   "nix_queue_close_message": "대기열에 추가된 Nix 패키지 설치 또는 제거가 아직 적용되지 않았습니다. LinuxToys를 닫은 후에도 @{nix_apply_operations}을(를) 실행할 때까지 대기열에 남아 있습니다.",
   "installation_queue": "설치 대기열",
   "installed_features": "설치된 기능",
+  "installed_features_search_placeholder": "설치된 기능 검색",
+  "installed_features_no_search_results": "검색과 일치하는 설치된 기능이 없습니다.",
   "network": "네트워크 및 인터넷",
   "network_desc": "웹 브라우징과 인스턴트 메시징부터 네트워크 관리까지 다양한 앱.",
   "browsers": "웹 브라우저",

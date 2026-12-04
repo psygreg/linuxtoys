@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Rindā ievietotās Nix pakotņu instalēšanas vai noņemšanas vēl nav piemērotas. Tās paliks rindā, līdz palaidīsiet @{nix_apply_operations}, pat pēc LinuxToys aizvēršanas.",
   "installation_queue": "Instalēšanas rinda",
   "installed_features": "Instalētās funkcijas",
+  "installed_features_search_placeholder": "Meklēt instalētajās funkcijās",
+  "installed_features_no_search_results": "Nav instalētu funkciju, kas atbilstu jūsu meklējumam.",
   "network": "Tīkls un internets",
   "network_desc": "Lietotnes no tīmekļa pārlūkošanas un tūlītējās ziņojumapmaiņas līdz tīkla pārvaldībai.",
   "browsers": "Tīmekļa pārlūkprogrammas",

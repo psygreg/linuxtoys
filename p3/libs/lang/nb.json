@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Nix-pakkeinstallasjoner eller -fjerninger i køen er ikke anvendt ennå. De blir liggende i køen til du kjører @{nix_apply_operations}, selv etter at LinuxToys lukkes.",
   "installation_queue": "Installasjonskø",
   "installed_features": "Installerte funksjoner",
+  "installed_features_search_placeholder": "Søk i installerte funksjoner",
+  "installed_features_no_search_results": "Ingen installerte funksjoner samsvarer med søket ditt.",
   "network": "Nettverk og internett",
   "network_desc": "Apper for alt fra nettsurfing og direktemeldinger til nettverksadministrasjon.",
   "browsers": "Nettlesere",

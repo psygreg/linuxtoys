@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Насб ё нест кардани бастаҳои Nix дар навбат ҳанӯз татбиқ нашудаанд. Онҳо дар навбат мемонанд, то даме ки @{nix_apply_operations}-ро иҷро накунед, ҳатто пас аз пӯшидани LinuxToys.",
   "installation_queue": "Навбати насб",
   "installed_features": "Имкониятҳои насбшуда",
+  "installed_features_search_placeholder": "Ҷустуҷӯ дар имкониятҳои насбшуда",
+  "installed_features_no_search_results": "Ягон имконияти насбшуда ба ҷустуҷӯи шумо мувофиқ нест.",
   "network": "Шабака ва интернет",
   "network_desc": "Барномаҳо аз вебгардӣ ва паёмнависии фаврӣ то идоракунии шабака.",
   "browsers": "Веб-браузерҳо",

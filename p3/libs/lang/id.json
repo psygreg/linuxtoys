@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Pemasangan atau penghapusan paket Nix yang antre belum diterapkan. Paket tersebut akan tetap dalam antrean hingga Anda menjalankan @{nix_apply_operations}, bahkan setelah LinuxToys ditutup.",
   "installation_queue": "Antrean instalasi",
   "installed_features": "Fitur terinstal",
+  "installed_features_search_placeholder": "Cari fitur terinstal",
+  "installed_features_no_search_results": "Tidak ada fitur terinstal yang cocok dengan pencarian Anda.",
   "network": "Jaringan & Internet",
   "network_desc": "Aplikasi mulai dari penjelajahan web dan pesan instan hingga pengelolaan jaringan.",
   "browsers": "Peramban Web",

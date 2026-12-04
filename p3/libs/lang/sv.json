@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Köade Nix-paketinstallationer eller -borttagningar har inte tillämpats ännu. De stannar i kön tills du kör @{nix_apply_operations}, även efter att LinuxToys stängs.",
   "installation_queue": "Installationskö",
   "installed_features": "Installerade funktioner",
+  "installed_features_search_placeholder": "Sök i installerade funktioner",
+  "installed_features_no_search_results": "Inga installerade funktioner matchar din sökning.",
   "network": "Nätverk och internet",
   "network_desc": "Appar för allt från webbsurfning och snabbmeddelanden till nätverkshantering.",
   "browsers": "Webbläsare",

@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Järjekorda pandud Nixi pakettide paigaldusi või eemaldusi ei ole veel rakendatud. Need jäävad järjekorda, kuni käivitad @{nix_apply_operations}, isegi pärast LinuxToysi sulgemist.",
   "installation_queue": "Installimisjärjekord",
   "installed_features": "Installitud funktsioonid",
+  "installed_features_search_placeholder": "Otsi installitud funktsioonidest",
+  "installed_features_no_search_results": "Ükski installitud funktsioon ei vasta sinu otsingule.",
   "network": "Võrk ja internet",
   "network_desc": "Rakendused veebisirvimisest ja kiirsuhtlusest kuni võrguhalduseni.",
   "browsers": "Veebibrauserid",

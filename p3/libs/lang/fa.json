@@ -466,6 +466,8 @@
   "nix_queue_close_message": "نصب یا حذف بسته‌های Nix در صف هنوز اعمال نشده است. آن‌ها تا زمانی که @{nix_apply_operations} را اجرا نکنید، حتی پس از بستن LinuxToys، در صف باقی می‌مانند.",
   "installation_queue": "صف نصب",
   "installed_features": "ویژگی‌های نصب‌شده",
+  "installed_features_search_placeholder": "جستجو در ویژگی‌های نصب‌شده",
+  "installed_features_no_search_results": "هیچ ویژگی نصب‌شده‌ای با جستجوی شما مطابقت ندارد.",
   "network": "شبکه و اینترنت",
   "network_desc": "برنامه‌هایی از مرور وب و پیام‌رسانی فوری تا مدیریت شبکه.",
   "browsers": "مرورگرهای وب",

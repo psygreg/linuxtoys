@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Hindi pa naiaaplay ang mga naka-queue na pag-install o pag-alis ng Nix package. Mananatili sila sa pila hanggang patakbuhin mo ang @{nix_apply_operations}, kahit pagkatapos isara ang LinuxToys.",
   "installation_queue": "Pila ng pag-install",
   "installed_features": "Mga naka-install na feature",
+  "installed_features_search_placeholder": "Maghanap ng mga naka-install na feature",
+  "installed_features_no_search_results": "Walang naka-install na feature na tumutugma sa iyong paghahanap.",
   "network": "Network at Internet",
   "network_desc": "Mga app mula sa web browsing at instant messaging hanggang sa pamamahala ng network.",
   "browsers": "Mga Web Browser",

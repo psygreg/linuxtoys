@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Usakinishaji au uondoaji wa vifurushi vya Nix vilivyo kwenye foleni bado havijatekelezwa. Vitabaki kwenye foleni hadi utakapoendesha @{nix_apply_operations}, hata baada ya LinuxToys kufungwa.",
   "installation_queue": "Foleni ya usakinishaji",
   "installed_features": "Vipengele vilivyosakinishwa",
+  "installed_features_search_placeholder": "Tafuta vipengele vilivyosakinishwa",
+  "installed_features_no_search_results": "Hakuna vipengele vilivyosakinishwa vinavyolingana na utafutaji wako.",
   "network": "Mtandao na Intaneti",
   "network_desc": "Programu kuanzia kuvinjari wavuti na ujumbe wa papo hapo hadi usimamizi wa mtandao.",
   "browsers": "Vivinjari vya Wavuti",

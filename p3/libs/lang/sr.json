@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Инсталације или уклањања Nix пакета у реду чекања још нису примењене. Остаће у реду чекања док не покренете @{nix_apply_operations}, чак и након затварања LinuxToys-а.",
   "installation_queue": "Ред за инсталацију",
   "installed_features": "Инсталиране функције",
+  "installed_features_search_placeholder": "Претражи инсталиране функције",
+  "installed_features_no_search_results": "Нема инсталираних функција које одговарају вашој претрази.",
   "network": "Мрежа и интернет",
   "network_desc": "Апликације од прегледања веба и размене тренутних порука до управљања мрежом.",
   "browsers": "Веб прегледачи",

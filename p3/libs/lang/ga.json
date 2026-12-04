@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Níor cuireadh suiteálacha nó baint pacáistí Nix atá sa scuaine i bhfeidhm fós. Fanfaidh siad sa scuaine go dtí go rithfidh tú @{nix_apply_operations}, fiú tar éis LinuxToys a dhúnadh.",
   "installation_queue": "Scuaine suiteála",
   "installed_features": "Gnéithe suiteáilte",
+  "installed_features_search_placeholder": "Cuardaigh gnéithe suiteáilte",
+  "installed_features_no_search_results": "Ní thagann aon ghné suiteáilte leis an gcuardach agat.",
   "network": "Líonra & Idirlíon",
   "network_desc": "Aipeanna ó bhrabhsáil gréasáin agus teachtaireachtaí meandracha go bainistiú líonra.",
   "browsers": "Brabhsálaithe gréasáin",

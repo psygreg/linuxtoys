@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Các thao tác cài đặt hoặc gỡ bỏ gói Nix trong hàng đợi chưa được áp dụng. Chúng sẽ vẫn nằm trong hàng đợi cho đến khi bạn chạy @{nix_apply_operations}, ngay cả sau khi đóng LinuxToys.",
   "installation_queue": "Hàng đợi cài đặt",
   "installed_features": "Tính năng đã cài đặt",
+  "installed_features_search_placeholder": "Tìm kiếm tính năng đã cài đặt",
+  "installed_features_no_search_results": "Không có tính năng đã cài đặt nào khớp với tìm kiếm của bạn.",
   "network": "Mạng & Internet",
   "network_desc": "Ứng dụng từ duyệt web và nhắn tin tức thời đến quản lý mạng.",
   "browsers": "Trình duyệt web",

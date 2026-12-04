@@ -2752,6 +2752,7 @@ class AppWindow(
         title = self.translations.get("installed_features", "Installed Features")
         self.header_bar.props.title = f"LinuxToys: {title}"
         self.main_stack.set_visible_child_name("installed_features")
+        self._begin_installed_features_search()
 
     def _open_appstream_queue(self, _button=None):
         """Open the session history/queue attached to the persistent AppStream PTY.
@@ -2762,6 +2763,15 @@ class AppWindow(
         if self.main_stack.get_visible_child_name() == "appstream_queue":
             self.on_back_button_clicked(None)
             return
+
+        if self.main_stack.get_visible_child_name() == "installed_features":
+            # Queue and Installed Features are siblings. Leaving the installed
+            # view ends its local filter and restores the origin's search text
+            # before the shared header shows the queue.
+            self._end_installed_features_search()
+            self.search_entry.set_placeholder_text(
+                self.translations.get("search_placeholder", "Search features")
+            )
 
         old = self.main_stack.get_child_by_name("appstream_queue")
         if old is not None:
@@ -6167,6 +6177,13 @@ class AppWindow(
             self.main_stack.add_named(installed_view, "installed_features")
             installed_view.show_all()
             self.main_stack.set_visible_child(installed_view)
+            self.search_entry.set_placeholder_text(
+                self.translations.get(
+                    "installed_features_search_placeholder",
+                    "Search installed features",
+                )
+            )
+            installed_view.set_search_query(self.search_entry.get_text().strip())
             self._arm_language_visible_allocation_barrier(installed_view)
             self.header_widget.hide()
             self.reveal.set_reveal_child(False)

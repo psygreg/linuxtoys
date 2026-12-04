@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Instalările sau eliminările de pachete Nix din coadă nu au fost încă aplicate. Vor rămâne în coadă până când veți rula @{nix_apply_operations}, chiar și după închiderea LinuxToys.",
   "installation_queue": "Coadă de instalare",
   "installed_features": "Funcționalități instalate",
+  "installed_features_search_placeholder": "Caută în funcționalitățile instalate",
+  "installed_features_no_search_results": "Nicio funcționalitate instalată nu corespunde căutării dvs.",
   "network": "Rețea și internet",
   "network_desc": "Aplicații de la navigare web și mesagerie instantanee până la gestionarea rețelelor.",
   "browsers": "Browsere web",

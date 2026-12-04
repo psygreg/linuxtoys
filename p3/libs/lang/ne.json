@@ -466,6 +466,8 @@
   "nix_queue_close_message": "कतारमा राखिएका Nix प्याकेज स्थापना वा हटाउने कार्यहरू अझै लागू भएका छैनन्। LinuxToys बन्द गरेपछि पनि, तपाईंले @{nix_apply_operations} नचलाएसम्म ती कतारमा रहनेछन्।",
   "installation_queue": "स्थापना लाम",
   "installed_features": "स्थापित सुविधाहरू",
+  "installed_features_search_placeholder": "स्थापित सुविधाहरूमा खोज्नुहोस्",
+  "installed_features_no_search_results": "तपाईंको खोजसँग मिल्ने कुनै पनि स्थापित सुविधा छैन।",
   "network": "नेटवर्क र इन्टरनेट",
   "network_desc": "वेब ब्राउजिङ र तत्काल सन्देशदेखि नेटवर्क व्यवस्थापनसम्मका एपहरू।",
   "browsers": "वेब ब्राउजरहरू",

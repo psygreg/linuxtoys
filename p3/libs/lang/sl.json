@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Namestitve ali odstranitve paketov Nix v čakalni vrsti še niso bile uporabljene. Ostale bodo v čakalni vrsti, dokler ne zaženete @{nix_apply_operations}, tudi po zaprtju LinuxToys.",
   "installation_queue": "Čakalna vrsta za namestitev",
   "installed_features": "Nameščene funkcije",
+  "installed_features_search_placeholder": "Iskanje med nameščenimi funkcijami",
+  "installed_features_no_search_results": "Nobena nameščena funkcija ne ustreza vašemu iskanju.",
   "network": "Omrežje in internet",
   "network_desc": "Aplikacije od brskanja po spletu in neposrednega sporočanja do upravljanja omrežja.",
   "browsers": "Spletni brskalniki",

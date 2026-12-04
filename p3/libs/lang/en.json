@@ -473,6 +473,8 @@
   "nix_queue_close_message": "Queued Nix package installations or removals have not been applied yet. They will stay queued until you run @{nix_apply_operations}, even after LinuxToys closes.",
   "installation_queue": "Installation Queue",
   "installed_features": "Installed Features",
+  "installed_features_search_placeholder": "Search installed features",
+  "installed_features_no_search_results": "No installed features match your search.",
   "network": "Network & Internet",
   "network_desc": "Apps from web browsing and instant messaging to network management.",
   "browsers": "Web Browsers",

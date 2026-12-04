@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Las instalaciones o desinstalaciones de paquetes Nix en cola aún no se han aplicado. Permanecerán en cola hasta que ejecutes @{nix_apply_operations}, incluso después de cerrar LinuxToys.",
   "installation_queue": "Cola de instalación",
   "installed_features": "Funciones instaladas",
+  "installed_features_search_placeholder": "Buscar funciones instaladas",
+  "installed_features_no_search_results": "Ninguna función instalada coincide con tu búsqueda.",
   "network": "Red e Internet",
   "network_desc": "Aplicaciones desde navegación web y mensajería instantánea hasta gestión de redes.",
   "browsers": "Navegadores web",

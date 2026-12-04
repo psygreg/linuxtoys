@@ -466,6 +466,8 @@
   "nix_queue_close_message": "排队的 Nix 软件包安装或移除尚未应用。即使关闭 LinuxToys，它们也会保留在队列中，直到你运行 @{nix_apply_operations}。",
   "installation_queue": "安装队列",
   "installed_features": "已安装的功能",
+  "installed_features_search_placeholder": "搜索已安装的功能",
+  "installed_features_no_search_results": "没有与您的搜索匹配的已安装功能。",
   "network": "网络与互联网",
   "network_desc": "涵盖网页浏览、即时通讯以及网络管理的应用。",
   "browsers": "网页浏览器",

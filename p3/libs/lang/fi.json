@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Jonossa olevia Nix-pakettien asennuksia tai poistoja ei ole vielä otettu käyttöön. Ne pysyvät jonossa, kunnes suoritat @{nix_apply_operations}, vaikka LinuxToys suljettaisiin.",
   "installation_queue": "Asennusjono",
   "installed_features": "Asennetut ominaisuudet",
+  "installed_features_search_placeholder": "Hae asennetuista ominaisuuksista",
+  "installed_features_no_search_results": "Yksikään asennettu ominaisuus ei vastaa hakuasi.",
   "network": "Verkko ja internet",
   "network_desc": "Sovelluksia verkkoselailusta ja pikaviestinnästä verkonhallintaan.",
   "browsers": "Verkkoselaimet",

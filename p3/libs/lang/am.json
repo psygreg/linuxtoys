@@ -466,6 +466,8 @@
   "nix_queue_close_message": "በወረፋ ላይ ያሉ የNix ጥቅል ጭነቶች ወይም ማስወገዶች እስካሁን አልተተገበሩም። LinuxToys ከተዘጋ በኋላም እንኳ @{nix_apply_operations} እስኪያሄዱ ድረስ በወረፋ ይቆያሉ።",
   "installation_queue": "የመጫኛ ወረፋ",
   "installed_features": "የተጫኑ ባህሪያት",
+  "installed_features_search_placeholder": "የተጫኑ ባህሪያትን ይፈልጉ",
+  "installed_features_no_search_results": "ከፍለጋዎ ጋር የሚዛመዱ የተጫኑ ባህሪያት የሉም።",
   "network": "አውታረ መረብ እና በይነመረብ",
   "network_desc": "ከድር አሰሳ እና ፈጣን መልዕክት እስከ አውታረ መረብ አስተዳደር ያሉ መተግበሪያዎች።",
   "browsers": "የድር አሳሾች",

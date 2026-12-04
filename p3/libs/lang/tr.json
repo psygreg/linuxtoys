@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Sıraya alınan Nix paket kurulumları veya kaldırmaları henüz uygulanmadı. LinuxToys kapandıktan sonra bile @{nix_apply_operations} komutunu çalıştırana kadar sırada kalacaklar.",
   "installation_queue": "Kurulum Sırası",
   "installed_features": "Yüklü Özellikler",
+  "installed_features_search_placeholder": "Yüklü özelliklerde ara",
+  "installed_features_no_search_results": "Aramanızla eşleşen yüklü özellik yok.",
   "network": "Ağ ve İnternet",
   "network_desc": "Web'de gezinme ve anlık mesajlaşmadan ağ yönetimine kadar uygulamalar.",
   "browsers": "Web Tarayıcıları",

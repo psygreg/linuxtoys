@@ -466,6 +466,8 @@
   "nix_queue_close_message": "সারিতে থাকা Nix প্যাকেজ ইনস্টল বা অপসারণ এখনও প্রয়োগ করা হয়নি। LinuxToys বন্ধ করার পরেও, আপনি @{nix_apply_operations} চালানোর আগ পর্যন্ত সেগুলো সারিতে থাকবে।",
   "installation_queue": "ইনস্টলেশন সারি",
   "installed_features": "ইনস্টল করা বৈশিষ্ট্য",
+  "installed_features_search_placeholder": "ইনস্টল করা বৈশিষ্ট্য খুঁজুন",
+  "installed_features_no_search_results": "আপনার অনুসন্ধানের সাথে মিলে যায় এমন কোনো ইনস্টল করা বৈশিষ্ট্য নেই।",
   "network": "নেটওয়ার্ক ও ইন্টারনেট",
   "network_desc": "ওয়েব ব্রাউজিং ও তাৎক্ষণিক বার্তা আদান-প্রদান থেকে নেটওয়ার্ক ব্যবস্থাপনা পর্যন্ত অ্যাপ।",
   "browsers": "ওয়েব ব্রাউজার",

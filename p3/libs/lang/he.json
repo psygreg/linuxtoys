@@ -466,6 +466,8 @@
   "nix_queue_close_message": "התקנות או הסרות של חבילות Nix בתור טרם הוחלו. הן יישארו בתור עד שתפעיל את @{nix_apply_operations}, גם לאחר סגירת LinuxToys.",
   "installation_queue": "תור התקנות",
   "installed_features": "תכונות מותקנות",
+  "installed_features_search_placeholder": "חיפוש בתכונות המותקנות",
+  "installed_features_no_search_results": "אין תכונות מותקנות שתואמות את החיפוש שלך.",
   "network": "רשת ואינטרנט",
   "network_desc": "יישומים מגלישה באינטרנט והודעות מיידיות ועד לניהול רשתות.",
   "browsers": "דפדפני אינטרנט",

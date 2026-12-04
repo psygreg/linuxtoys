@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Navbatdagi Nix paketlarini o‘rnatish yoki olib tashlash hali qo‘llanmagan. LinuxToys yopilgandan keyin ham, @{nix_apply_operations} ni ishga tushirmaguningizcha ular navbatda qoladi.",
   "installation_queue": "O‘rnatish navbati",
   "installed_features": "O‘rnatilgan funksiyalar",
+  "installed_features_search_placeholder": "O‘rnatilgan funksiyalardan qidirish",
+  "installed_features_no_search_results": "Qidiruvingizga mos keladigan o‘rnatilgan funksiya yo‘q.",
   "network": "Tarmoq va internet",
   "network_desc": "Veb-brauzing va tezkor xabar almashishdan tarmoq boshqaruvigacha bo‘lgan ilovalar.",
   "browsers": "Veb-brauzerlar",

@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Pemasangan atau pembuangan pakej Nix yang beratur belum digunakan. Ia akan kekal dalam baris gilir sehingga anda menjalankan @{nix_apply_operations}, walaupun selepas LinuxToys ditutup.",
   "installation_queue": "Baris gilir pemasangan",
   "installed_features": "Ciri yang dipasang",
+  "installed_features_search_placeholder": "Cari ciri yang dipasang",
+  "installed_features_no_search_results": "Tiada ciri yang dipasang sepadan dengan carian anda.",
   "network": "Rangkaian & Internet",
   "network_desc": "Aplikasi daripada pelayaran web dan pemesejan segera hingga pengurusan rangkaian.",
   "browsers": "Pelayar Web",

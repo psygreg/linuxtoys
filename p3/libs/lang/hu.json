@@ -466,6 +466,8 @@
   "nix_queue_close_message": "A sorban lévő Nix-csomagtelepítések vagy -eltávolítások még nem kerültek alkalmazásra. A sorban maradnak, amíg nem futtatja a(z) @{nix_apply_operations} műveletet, még a LinuxToys bezárása után is.",
   "installation_queue": "Telepítési sor",
   "installed_features": "Telepített funkciók",
+  "installed_features_search_placeholder": "Telepített funkciók keresése",
+  "installed_features_no_search_results": "Nincs a keresésnek megfelelő telepített funkció.",
   "network": "Hálózat és internet",
   "network_desc": "Alkalmazások a webböngészéstől és az azonnali üzenetküldéstől a hálózatkezelésig.",
   "browsers": "Webböngészők",

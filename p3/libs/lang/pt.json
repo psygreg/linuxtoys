@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Instalações ou remoções de pacotes Nix na fila ainda não foram aplicadas. Elas permanecerão na fila até você executar @{nix_apply_operations}, mesmo depois de fechar o LinuxToys.",
   "installation_queue": "Fila de Instalação",
   "installed_features": "Recursos Instalados",
+  "installed_features_search_placeholder": "Pesquisar recursos instalados",
+  "installed_features_no_search_results": "Nenhum recurso instalado corresponde à sua pesquisa.",
   "network": "Rede e Internet",
   "network_desc": "Aplicativos desde navegação na web e mensagens instantâneas até gerenciamento de redes.",
   "browsers": "Navegadores Web",

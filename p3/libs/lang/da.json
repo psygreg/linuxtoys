@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Nix-pakkeinstallationer eller -fjernelser i køen er endnu ikke anvendt. De forbliver i køen, indtil du kører @{nix_apply_operations}, selv efter LinuxToys lukkes.",
   "installation_queue": "Installationskø",
   "installed_features": "Installerede funktioner",
+  "installed_features_search_placeholder": "Søg i installerede funktioner",
+  "installed_features_no_search_results": "Ingen installerede funktioner matcher din søgning.",
   "network": "Netværk og internet",
   "network_desc": "Apps til alt fra webbrowsing og instant messaging til netværksadministration.",
   "browsers": "Webbrowsere",

@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Instalacije ili uklanjanja Nix paketa u redu čekanja još nisu primijenjene. Ostat će u redu čekanja dok ne pokrenete @{nix_apply_operations}, čak i nakon zatvaranja LinuxToysa.",
   "installation_queue": "Red za instalaciju",
   "installed_features": "Instalirane značajke",
+  "installed_features_search_placeholder": "Pretraži instalirane značajke",
+  "installed_features_no_search_results": "Nema instaliranih značajki koje odgovaraju vašem pretraživanju.",
   "network": "Mreža i internet",
   "network_desc": "Aplikacije od pregledavanja weba i razmjene trenutnih poruka do upravljanja mrežom.",
   "browsers": "Web preglednici",

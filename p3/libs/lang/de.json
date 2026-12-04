@@ -466,6 +466,8 @@
   "nix_queue_close_message": "In der Warteschlange befindliche Nix-Paketinstallationen oder -entfernungen wurden noch nicht angewendet. Sie bleiben in der Warteschlange, bis du @{nix_apply_operations} ausführst – auch nach dem Schließen von LinuxToys.",
   "installation_queue": "Installationswarteschlange",
   "installed_features": "Installierte Funktionen",
+  "installed_features_search_placeholder": "Installierte Funktionen durchsuchen",
+  "installed_features_no_search_results": "Keine installierten Funktionen entsprechen Ihrer Suche.",
   "network": "Netzwerk & Internet",
   "network_desc": "Apps vom Webbrowsing und Instant Messaging bis zur Netzwerkverwaltung.",
   "browsers": "Webbrowser",

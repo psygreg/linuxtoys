@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Növbədə olan Nix paket quraşdırmaları və ya silinmələri hələ tətbiq olunmayıb. LinuxToys bağlandıqdan sonra belə, @{nix_apply_operations} işə salınana qədər növbədə qalacaqlar.",
   "installation_queue": "Quraşdırma növbəsi",
   "installed_features": "Quraşdırılmış funksiyalar",
+  "installed_features_search_placeholder": "Quraşdırılmış funksiyalarda axtar",
+  "installed_features_no_search_results": "Axtarışınıza uyğun quraşdırılmış funksiya yoxdur.",
   "network": "Şəbəkə və İnternet",
   "network_desc": "Veb-brauzinq və ani mesajlaşmadan şəbəkə idarəetməsinə qədər tətbiqlər.",
   "browsers": "Veb-brauzerlər",

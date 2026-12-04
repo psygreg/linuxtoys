@@ -851,6 +851,8 @@ class NavCtl:
             )
             prev = getattr(self, attr, None)
             child = self.main_stack.get_child_by_name(utility_name)
+            if utility_name == "installed_features":
+                self._end_installed_features_search()
             if prev and prev.get("child") is not None:
                 self.main_stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
                 self.main_stack.set_visible_child(prev["child"])
@@ -867,6 +869,8 @@ class NavCtl:
             else:
                 self.show_categories_view()
 
+            if utility_name == "installed_features":
+                self._sync_search_placeholder()
             setattr(self, attr, None)
             if child is not None:
                 gui_rs.stack_remove_child_after_transition(

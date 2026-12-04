@@ -466,6 +466,8 @@
   "nix_queue_close_message": "Nix-pakkauppsetningar eða -fjarlægingar í biðröð hafa ekki verið virkjaðar enn. Þær verða áfram í biðröðinni þar til þú keyrir @{nix_apply_operations}, jafnvel eftir að LinuxToys er lokað.",
   "installation_queue": "Uppsetningarröð",
   "installed_features": "Uppsettir eiginleikar",
+  "installed_features_search_placeholder": "Leita í uppsettum eiginleikum",
+  "installed_features_no_search_results": "Engir uppsettir eiginleikar passa við leitina þína.",
   "network": "Netkerfi og internet",
   "network_desc": "Forrit fyrir allt frá vafri og spjallskilaboðum til netkerfisstjórnunar.",
   "browsers": "Vafrar",

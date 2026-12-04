@@ -33,6 +33,56 @@ class SearchCtl:
         category = getattr(self, "current_category_info", None)
         return bool(category and category.get("is_appimage_category"))
 
+    def _installed_features_search_mode_active(self):
+        """Return whether the search field is scoped to Installed Features."""
+        return self.main_stack.get_visible_child_name() == "installed_features"
+
+    def _filter_installed_features(self, query):
+        """Apply the search text to the visible Installed Features list."""
+        view = self.main_stack.get_child_by_name("installed_features")
+        if view is not None and hasattr(view, "set_search_query"):
+            view.set_search_query(query)
+
+    def _begin_installed_features_search(self):
+        """Scope the header search to Installed Features and start unfiltered."""
+        self._installed_features_search_prev_text = self.search_entry.get_text()
+        if self._search_timer_id:
+            GLib.source_remove(self._search_timer_id)
+            self._search_timer_id = None
+        self.search_entry.set_placeholder_text(
+            self.translations.get(
+                "installed_features_search_placeholder",
+                "Search installed features",
+            )
+        )
+        self.search_entry.set_text("")
+
+    def _end_installed_features_search(self):
+        """Restore the query that belonged to the view behind Installed Features."""
+        previous_text = getattr(
+            self, "_installed_features_search_prev_text", None
+        )
+        if previous_text is None:
+            return
+        self._installed_features_search_prev_text = None
+        if self.search_entry.get_text() != previous_text:
+            # The Installed Features view is still visible here, so this text
+            # change is consumed by its in-place filter and cannot start a
+            # second global search behind the utility view.
+            self.search_entry.set_text(previous_text)
+
+    def _sync_search_placeholder(self):
+        """Match the placeholder to the currently visible search scope."""
+        if self.main_stack.get_visible_child_name() == "skills_seeker":
+            placeholder = self.translations.get(
+                "skills_search_placeholder", "Search skills..."
+            )
+        else:
+            placeholder = self.translations.get(
+                "search_placeholder", "Search features"
+            )
+        self.search_entry.set_placeholder_text(placeholder)
+
     def _create_search_ui(self):
         """Create the search UI components for the header bar."""
         # Create search entry
@@ -52,6 +102,16 @@ class SearchCtl:
     def _on_search_changed(self, search_entry):
         """Handle search text changes."""
         query = search_entry.get_text().strip()
+
+        if self._installed_features_search_mode_active():
+            # Installed Features filters its own rows in place; it must never
+            # replace the view or disturb the generated search-results state
+            # that may be waiting behind it.
+            if self._search_timer_id:
+                GLib.source_remove(self._search_timer_id)
+                self._search_timer_id = None
+            self._filter_installed_features(query)
+            return
 
         if self.main_stack.get_visible_child_name() == "skills_seeker":
             if hasattr(self, "scripts_view") and hasattr(self.scripts_view, "do_search"):
@@ -121,6 +181,10 @@ class SearchCtl:
         return False
 
     def _on_search_activate(self, search_entry):
+        if self._installed_features_search_mode_active():
+            # Enter only confirms the in-place filter; it must not trigger
+            # smart navigation or activate the first installed row.
+            return
         query = search_entry.get_text().strip()
         if not (self._aur_search_mode_active() or self._homebrew_search_mode_active() or self._nix_search_mode_active() or self._appimage_search_mode_active()):
             if self._try_smart_search_navigation(query):
@@ -144,6 +208,10 @@ class SearchCtl:
     def _on_search_key_press(self, widget, event):
         """Handle key presses in search entry."""
         if event.keyval == Gdk.KEY_Escape:
+            if self._installed_features_search_mode_active():
+                # Clear the in-place filter but stay on Installed Features.
+                widget.set_text("")
+                return True
             # Clear search on Escape
             widget.set_text("")
             # Deselect the search entry (remove focus) using GLib.idle_add for deferred execution
@@ -242,6 +310,9 @@ class SearchCtl:
 
     def _perform_search(self, query):
         """Search in the scope implied by the current browser context."""
+        if self._installed_features_search_mode_active():
+            self._filter_installed_features(query)
+            return
         if self._aur_search_mode_active():
             # AUR browsing has its own search scope. Do not allow smart-navigation
             # aliases/categories or results from scripts/AppStream to leak into it.
