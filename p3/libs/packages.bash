@@ -927,6 +927,7 @@ pkg_install () {
     local _allowerasing=0
     local _bypass=0
     local _no_recommends=0
+    local _bun_pkg
     local -a _filtered_args=()
 
     for arg in "$@"; do
@@ -942,6 +943,15 @@ pkg_install () {
             _no_recommends=1
         else
             _filtered_args+=("$arg")
+        fi
+    done
+
+    # A native/AUR Bun package puts its global binaries in $HOME/.bun/bin too;
+    # configure that PATH before the installed-state early return.
+    for _bun_pkg in "${_filtered_args[@]}"; do
+        if _bun_package_name "$_bun_pkg"; then
+            _bun_ensure_path
+            break
         fi
     done
 
@@ -3720,34 +3730,68 @@ pkg_npm () {
     done
 }
 
-pkg_bun () {
-    if ! command -v bun &>/dev/null; then
-        { curl -fsSL https://bun.sh/install | bash; } || fatal "Failed to install bun"
-    else
-        bun upgrade
-    fi
-    for rc in "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.profile"; do
-        if [ -f "$rc" ]; then
-            # Check if PATH modification for .bun/bin already exists in the file
-            if ! grep -E "PATH=.*\/home\/$USER/.bun/bin|/home/$USER/.bun/bin" "$rc" > /dev/null 2>&1; then
-                prep_edit "$rc"
-                echo "export PATH=\"/home/$USER/.bun/bin:\$PATH\"" >> "$rc"
-                export PATH="/home/$USER/.bun/bin:$PATH" # handle current term viewer only in case it's not already in PATH
-            fi
+# Bun installs global package binaries in $HOME/.bun/bin no matter where the
+# bun executable itself came from. Keep that directory on PATH for this run and
+# persist it once in the user's existing shell startup files.
+_bun_ensure_path () {
+    local bun_bin_dir="$HOME/.bun/bin" target
+    local marker='# LinuxToys: expose Bun global binaries to PATH'
+    local posix_line='case ":$PATH:" in *":$HOME/.bun/bin:"*) ;; *) export PATH="$HOME/.bun/bin:$PATH" ;; esac'
+    local fish_line='contains -- "$HOME/.bun/bin" $PATH; or set -gx PATH "$HOME/.bun/bin" $PATH'
+    case ":${PATH:-}:" in
+        *":$bun_bin_dir:"*) ;;
+        *) PATH="$bun_bin_dir${PATH:+:$PATH}" ;;
+    esac
+    export PATH
+    for target in "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.profile"; do
+        if [[ -f "$target" ]] && ! grep -Fq '.bun/bin' "$target" 2>/dev/null; then
+            prep_edit "$target"
+            printf '%s\n%s\n' "$marker" "$posix_line" >> "$target" \
+                || die "Failed to add Bun to PATH in $target"
         fi
     done
-    # for fish shells
-    fish_config="$HOME/.config/fish/config.fish"
-    if [ -f "$fish_config" ]; then
-        if ! grep -E "set.*PATH.*/home/$USER/.bun/bin|/home/$USER/.bun/bin" "$fish_config" > /dev/null 2>&1; then
-            prep_edit "$fish_config"
-            echo "set -gx PATH /home/$USER/.bun/bin \$PATH" >> "$fish_config"
-            export PATH="/home/$USER/.bun/bin:$PATH"
-        fi
+    target="$HOME/.config/fish/config.fish"
+    if [[ -f "$target" ]] && ! grep -Fq '.bun/bin' "$target" 2>/dev/null; then
+        prep_edit "$target"
+        printf '%s\n%s\n' "$marker" "$fish_line" >> "$target" \
+            || die "Failed to add Bun to PATH in $target"
     fi
+    return 0
+}
+
+_bun_executable () {
+    local candidate from_path
+    from_path=$(type -P bun) || from_path=""
+    for candidate in "$from_path" "${BUN_INSTALL:+$BUN_INSTALL/bin/bun}" \
+        "$HOME/.bun/bin/bun" "${HOMEBREW_PREFIX:+$HOMEBREW_PREFIX/bin/bun}" \
+        /home/linuxbrew/.linuxbrew/bin/bun "$HOME/.linuxbrew/bin/bun"; do
+        if [[ -n "$candidate" && -f "$candidate" && -x "$candidate" ]]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+_bun_package_name () {
+    case "$1" in
+        bun|bun-*|bun@*) return 0 ;;
+    esac
+    return 1
+}
+
+pkg_bun () {
+    local bun_bin pkg
+    if ! bun_bin=$(_bun_executable); then
+        { curl -fsSL https://bun.sh/install | bash; } || fatal "Failed to install bun"
+        bun_bin=$(_bun_executable) || fatal "Bun is unavailable after installation"
+    else
+        "$bun_bin" upgrade
+    fi
+    _bun_ensure_path
     for pkg in "$@"; do
-        if ! bun list -g "$pkg" &>/dev/null; then
-            bun install -g "$pkg" || fatal "Failed to install bun package $pkg"
+        if ! "$bun_bin" list -g "$pkg" &>/dev/null; then
+            "$bun_bin" install -g "$pkg" || fatal "Failed to install bun package $pkg"
             _append_transmap "bun $pkg"
         fi
     done
@@ -3891,6 +3935,9 @@ pkg_brew () {
         || die "Failed to configure pkg-config for Homebrew"
     for pak in "$@"; do
         _brew_formula_valid "$pak" || die "Invalid Homebrew formula name: $pak"
+        if _bun_package_name "$pak"; then
+            _bun_ensure_path
+        fi
         if HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" list --formula --versions "$pak" 2>/dev/null | grep -q .; then
             echo "Homebrew formula $pak already installed, skipping."
             continue
