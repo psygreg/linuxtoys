@@ -633,7 +633,7 @@ fn validate_static_entry(
                 let Some(dt) = d.get("type").and_then(Value::as_str) else {
                     return None;
                 };
-                if dt != "native" && dt != "flathub" && dt != "snap" {
+                if dt != "native" && dt != "flathub" && dt != "homebrew" && dt != "snap" {
                     return None;
                 }
                 if dt == "native" {

@@ -1396,12 +1396,12 @@ def _validate_dependencies(entry):
 
         dependency_type = dependency.get("type")
 
-        if dependency_type not in {"native", "flathub", "snap"}:
+        if dependency_type not in {"native", "flathub", "homebrew", "snap"}:
             return False
 
         package = dependency.get("package-name")
 
-        if dependency_type == "flathub":
+        if dependency_type in {"flathub", "homebrew"}:
             if not _normalize_package_names(package):
                 return False
 
@@ -1478,6 +1478,15 @@ def _create_dependency_commands(entry, compat_keys):
                     f"pkg_flat{skip_user_flag} {shlex.quote(package)}"
                     for package in packages
                 )
+
+        elif dependency_type == "homebrew":
+            packages = _normalize_package_names(dependency["package-name"])
+            if not packages:
+                raise ValueError("Homebrew dependency has no package-name")
+            commands.extend(
+                f"pkg_brew {shlex.quote(package)}"
+                for package in packages
+            )
 
         elif dependency_type == "snap":
             packages = _normalize_package_names(dependency["package-name"])

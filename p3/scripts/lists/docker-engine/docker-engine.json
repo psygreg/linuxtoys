@@ -1,0 +1,25 @@
+[
+  {
+      "appstream-name": "homebrew:docker-engine",
+      "architectures": ["x86_64", "aarch64"],
+      "dependencies": [
+        {
+          "type": "homebrew",
+          "package-name": "docker"
+        },
+        {
+          "type": "homebrew",
+          "package-name": "rootlesskit"
+        },
+        {
+          "type": "homebrew",
+          "package-name": "slirp4netns"
+        }
+      ],
+      "overrides": {
+          "post": {
+              "script": "./docker-engine-post.sh"
+          }
+      }
+  }
+]

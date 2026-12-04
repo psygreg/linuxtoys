@@ -443,6 +443,10 @@ def _appstream_phase_lines(entry):
                     dependencies.append(f"pkg_install {shlex.quote(package)}")
                 elif dependency_type == "flathub":
                     dependencies.append(f"pkg_flat {shlex.quote(package)}")
+                elif dependency_type == "homebrew":
+                    dependencies.append(f"pkg_brew {shlex.quote(package)}")
+                elif dependency_type == "snap":
+                    dependencies.append(f"pkg_snap {shlex.quote(package)}")
 
     if entry.get("appstream_source") == "flatpak":
         values = overrides.get("flatpak")
