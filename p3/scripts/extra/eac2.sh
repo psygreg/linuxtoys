@@ -3,9 +3,10 @@
 # version: 1.0
 # description: eac2_desc
 # icon: gaming.svg
-# gregOS already ships the EAC2 kernel configuration, so keep it hidden there.
-# CachyOS and SteamOS have their own signed-kernel/secure-boot procedures.
-# compat: fedora, ostree, rhel, ubuntu, debian, arch, suse, !cachy, !steamos, !gregos
+# gregOS already ships the EAC2 kernel configuration, so only the Flatpak
+# helper service is installed there. CachyOS and SteamOS have their own
+# signed-kernel/secure-boot procedures.
+# compat: fedora, ostree, rhel, ubuntu, debian, arch, suse, gregos, !cachy, !steamos
 # reboot: yes
 # nocontainer
 
@@ -418,6 +419,11 @@ eac2_apply_grub_dropin() {
 }
 
 eac2_apply() {
+    # gregOS ships the EAC2 kernel arguments with the image. Do not stage a
+    # redundant rpm-ostree deployment there; setup is limited to the Flatpak
+    # helper service and the readiness checks.
+    is_gregos && return 0
+
     eac2_build_required_args
     eac2_collect_next_args
     eac2_is_handheld && return 0
