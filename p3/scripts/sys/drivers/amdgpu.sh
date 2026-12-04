@@ -5,7 +5,7 @@
 # icon: amd.png
 # reboot: yes
 # gpu: rocm
-# compat: ubuntu, rhel
+# compat: ubuntu, rhel, !zorin
 
 source "$SCRIPT_DIR/libs/helpers.lib"
 _lang_
