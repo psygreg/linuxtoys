@@ -531,6 +531,7 @@
   "tools": "Araçlar",
   "tools_desc": "Hata ayıklama, profilleme, sürüm kontrolü ve işe yarayabilecek diğer araçlar.",
   "app_page_rate": "Bu uygulamayı değerlendir",
+  "app_page_review": "İnceleme",
   "app_page_rate_stars": "{stars} yıldız ver",
   "app_page_rate_done": "Bu uygulamayı zaten değerlendirdiniz.",
   "app_page_rate_5": "Mükemmel, bu uygulama kesinlikle olmazsa olmaz!!",

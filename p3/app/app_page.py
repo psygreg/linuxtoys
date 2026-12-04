@@ -26,7 +26,7 @@ from . import (
 from .gtk_dialogs import run_message_dialog
 from .lang_utils import detect_system_language
 from . import translate_helper
-from .appstream_parser import flatpak_remote_label
+from .appstream_parser import flatpak_remote_label, odrs_rating_app_id
 from .source_badges import badge_tooltip_text
 
 
@@ -115,10 +115,16 @@ class AppPageView(Gtk.Box):
         self._rating_buttons = []
         self._rating_box = None
         self._rating_select = None
+        self._rating_summary = None
         self._rating_syncing = False
         self._rating_submitting = False
         self._rating_submission_backend = "odrs"
         self._snap_vote_synced = set()
+        self._name_fit_source = None
+        self._name_fit_in_progress = False
+        self._name_markup = ""
+        self._license_text = ""
+        self._name_line_markup = ""
         self.screenshot_index = 0
         self.screenshot_stack = None
         self.screenshot_counter = None
@@ -1122,15 +1128,122 @@ class AppPageView(Gtk.Box):
 
         name = GLib.markup_escape_text(str(self.script_info.get("name", "") or ""))
         license_markup = GLib.markup_escape_text(license_name)
-        self.header.label_name.set_markup(
-            f'<big><big><b>{name}</b></big></big>  <span size="small">{license_markup}</span>'
+        self._license_text = license_name
+        self._name_markup = f"<big><big><b>{name}</b></big></big>"
+        self._name_line_markup = (
+            f'{self._name_markup}  <span size="small">{license_markup}</span>'
         )
+        self.header.label_name.set_markup(self._name_line_markup)
 
         # License expressions can be arbitrarily long (for example compound SPDX
         # expressions or LicenseRef values). Do not let their natural width resize
         # the app page/window; keep the existing single-line presentation and
-        # ellipsize only when the available allocation is too narrow.
+        # clip the license before it gets within 60 px of the top-right rating
+        # summary. The fit is recomputed on every allocation (window resize).
         self.header.label_name.set_ellipsize(Pango.EllipsizeMode.END)
+        self.header.label_name.connect(
+            "size-allocate", self._on_name_label_allocate
+        )
+
+    def _on_name_label_allocate(self, _label, _allocation):
+        self._schedule_name_line_fit()
+
+    def _schedule_name_line_fit(self):
+        if self._name_fit_source is not None or self._destroyed:
+            return
+        self._name_fit_source = GLib.idle_add(
+            self._fit_name_line,
+            priority=GLib.PRIORITY_DEFAULT_IDLE,
+        )
+
+    def _set_name_line_markup(self, license_display):
+        prefix = self._name_markup
+        if license_display:
+            prefix += (
+                '  <span size="small">'
+                + GLib.markup_escape_text(license_display)
+                + "</span>"
+            )
+        if prefix == self._name_line_markup:
+            return
+        self._name_fit_in_progress = True
+        try:
+            self._name_line_markup = prefix
+            self.header.label_name.set_markup(prefix)
+        finally:
+            self._name_fit_in_progress = False
+
+    def _license_markup_width(self, layout, text):
+        layout.set_markup(
+            '<span size="small">'
+            + GLib.markup_escape_text(text)
+            + "</span>"
+        )
+        return layout.get_pixel_size()[0]
+
+    def _fit_name_line(self):
+        self._name_fit_source = None
+        if (
+            self._destroyed
+            or self._name_fit_in_progress
+            or not self._license_text
+            or not self._name_markup
+        ):
+            return False
+        label = self.header.label_name
+        if not label.get_visible() or label.get_allocated_width() <= 1:
+            return False
+
+        available = None
+        summary = self._rating_summary
+        if (
+            summary is not None
+            and summary.get_visible()
+            and summary.get_allocated_width() > 1
+        ):
+            label_x, _ = label.translate_coordinates(
+                self._header_overlay, 0, 0
+            )
+            summary_x, _ = summary.translate_coordinates(
+                self._header_overlay, 0, 0
+            )
+            available = int(summary_x - 60 - label_x)
+        if available is None:
+            available = label.get_allocated_width()
+        if available <= 0:
+            self._set_name_line_markup("")
+            return False
+
+        layout = label.create_pango_layout()
+        layout.set_markup(self._name_markup + "  ")
+        prefix_width = layout.get_pixel_size()[0]
+        full_license_width = self._license_markup_width(
+            layout, self._license_text
+        )
+        if prefix_width + full_license_width <= available:
+            self._set_name_line_markup(self._license_text)
+            return False
+
+        max_license_width = available - prefix_width
+        ellipsis = "…"
+        if max_license_width <= self._license_markup_width(layout, ellipsis):
+            self._set_name_line_markup("")
+            return False
+
+        low = 0
+        high = len(self._license_text)
+        best = ""
+        while low <= high:
+            middle = (low + high) // 2
+            candidate = self._license_text[:middle].rstrip()
+            display = (candidate + ellipsis) if candidate else ellipsis
+            if self._license_markup_width(layout, display) <= max_license_width:
+                best = candidate
+                low = middle + 1
+            else:
+                high = middle - 1
+        self._set_name_line_markup((best + ellipsis) if best else "")
+        return False
 
 
     def _build_native_header_actions(self):
@@ -1174,6 +1287,7 @@ class AppPageView(Gtk.Box):
         self._open_button = widgets["open_button"]
         self._rating_box = widgets["rating_box"]
         self._rating_select = widgets["rating_select"]
+        self._rating_summary = widgets["rating_summary"]
         self._rating_buttons = widgets["rating_buttons"]
         controls = widgets["controls"]
 
@@ -1283,10 +1397,11 @@ class AppPageView(Gtk.Box):
         controls.show_all()
         self._open_button.hide()
         self.refresh_install_state()
+        self._schedule_name_line_fit()
 
 
     def _rating_app_id(self):
-        return str(self.script_info.get("appstream_id") or self.script_info.get("id") or "").strip()
+        return odrs_rating_app_id(self.script_info)
 
     def _setup_rating_select(self):
         """Populate the ODRS review dropdown with star-number choices."""
@@ -1352,10 +1467,11 @@ class AppPageView(Gtk.Box):
             return
         installed = self._install_state == "installed"
         snap = self._selected_is_snap()
-        unsupported = self._selected_install_info.get("appstream_source") in (
-            "homebrew",
-            "nix",
-        )
+        source = str(
+            self._selected_install_info.get("appstream_source", "") or ""
+        ).strip()
+        app_id = self._rating_app_id()
+        unsupported = source == "homebrew" or (source == "nix" and not app_id)
         rate_tooltip = self.translations.get("app_page_rate", "Rate this app")
         done_tooltip = self.translations.get(
             "app_page_rate_done", "You have already rated this app."
@@ -1394,7 +1510,6 @@ class AppPageView(Gtk.Box):
             for button in self._rating_buttons:
                 button.set_no_show_all(True)
                 button.hide()
-            app_id = self._rating_app_id()
             rated = appstream_cache.has_submitted_odrs_rating(app_id)
             submitted_stars = appstream_cache.get_submitted_odrs_rating(app_id) if rated else None
             enabled = installed and not rated and not self._rating_submitting
@@ -1428,6 +1543,7 @@ class AppPageView(Gtk.Box):
         else:
             self._rating_box.hide()
         self._rating_box.set_tooltip_text(done_tooltip if rated else None)
+        self._schedule_name_line_fit()
 
     def _on_rating_clicked(self, _button, stars):
         if self._install_state != "installed" or self._rating_submitting:

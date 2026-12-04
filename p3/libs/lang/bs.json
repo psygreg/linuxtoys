@@ -531,6 +531,7 @@
   "tools": "Alati",
   "tools_desc": "Otklanjanje grešaka, profiliranje, kontrola verzija i drugi alati koji mogu biti korisni.",
   "app_page_rate": "Ocijenite ovu aplikaciju",
+  "app_page_review": "Recenzija",
   "app_page_rate_stars": "Ocijenite sa {stars} zvjezdica",
   "app_page_rate_done": "Već ste ocijenili ovu aplikaciju.",
   "app_page_rate_5": "Odlično, ovu aplikaciju morate imati!!",

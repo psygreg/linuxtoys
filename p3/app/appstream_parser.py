@@ -702,6 +702,40 @@ def repository_label(entry: dict) -> str:
     return str(entry.get("repo", "") or "").strip() if isinstance(entry, dict) else ""
 
 
+def odrs_rating_app_id(entry: dict) -> str:
+    """Return the AppStream id used for an ODRS review.
+
+    Nix rows identify themselves as ``nix:<attribute>``. When such a row is
+    merged with another catalog source, its ODRS ratings came from that
+    source's AppStream data, so reviews must target the donor's real
+    AppStream id instead of the Nix attribute.
+    """
+    if not isinstance(entry, dict):
+        return ""
+    source = str(
+        entry.get("appstream_source") or entry.get("source") or ""
+    ).strip()
+    app_id = str(entry.get("appstream_id") or "").strip()
+    if source != "nix":
+        return app_id or str(entry.get("id") or "").strip()
+    for option in entry.get("source_options") or ():
+        if not isinstance(option, dict):
+            continue
+        option_source = str(
+            option.get("appstream_source") or option.get("source") or ""
+        ).strip()
+        if option_source in ("nix", "snap", "homebrew"):
+            continue
+        candidate = str(
+            option.get("appstream_id") or option.get("id") or ""
+        ).strip()
+        if candidate and not candidate.startswith("nix:"):
+            return candidate
+    if app_id and not app_id.startswith("nix:"):
+        return app_id
+    return ""
+
+
 def _normalized_source_id(value) -> str:
     value = str(value or "").strip()
     if value.lower().endswith(".desktop"):

@@ -531,6 +531,7 @@
   "tools": "Strumenti",
   "tools_desc": "Debugging, profilazione, controllo di versione e altri strumenti che possono tornare utili.",
   "app_page_rate": "Valuta questa app",
+  "app_page_review": "Recensione",
   "app_page_rate_stars": "Valuta con {stars} stelle",
   "app_page_rate_done": "Hai già valutato questa app.",
   "app_page_rate_5": "Eccellente, questa app è indispensabile!!",

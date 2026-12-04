@@ -531,6 +531,7 @@
   "tools": "도구",
   "tools_desc": "디버깅, 프로파일링, 버전 관리 등 유용하게 쓰일 수 있는 도구.",
   "app_page_rate": "이 앱 평가하기",
+  "app_page_review": "리뷰",
   "app_page_rate_stars": "별 {stars}개로 평가",
   "app_page_rate_done": "이미 이 앱을 평가했습니다.",
   "app_page_rate_5": "훌륭합니다. 꼭 있어야 할 앱이에요!!",

@@ -531,6 +531,7 @@
   "tools": "工具",
   "tools_desc": "调试、性能分析、版本控制以及其他可能派上用场的工具。",
   "app_page_rate": "为此应用评分",
+  "app_page_review": "评价",
   "app_page_rate_stars": "评为 {stars} 星",
   "app_page_rate_done": "你已经为此应用评分。",
   "app_page_rate_5": "非常出色，这款应用绝对值得拥有！！",

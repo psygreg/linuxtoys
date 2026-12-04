@@ -531,6 +531,7 @@
   "tools": "Mga Tool",
   "tools_desc": "Debugging, profiling, revision control, at iba pang mga tool na maaaring magamit.",
   "app_page_rate": "I-rate ang app na ito",
+  "app_page_review": "Pagsusuri",
   "app_page_rate_stars": "Bigyan ng {stars} bituin",
   "app_page_rate_done": "Na-rate mo na ang app na ito.",
   "app_page_rate_5": "Napakahusay, dapat mayroon ka ng app na ito!!",

@@ -531,6 +531,7 @@
   "tools": "Outils",
   "tools_desc": "Débogage, profilage, gestion des versions et autres outils qui peuvent s'avérer utiles.",
   "app_page_rate": "Évaluer cette application",
+  "app_page_review": "Avis",
   "app_page_rate_stars": "Noter {stars} étoiles",
   "app_page_rate_done": "Vous avez déjà évalué cette application.",
   "app_page_rate_5": "Excellente, cette application est indispensable !!",

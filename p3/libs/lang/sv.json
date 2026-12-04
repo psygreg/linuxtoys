@@ -531,6 +531,7 @@
   "tools": "Verktyg",
   "tools_desc": "Felsökning, profilering, versionshantering och andra verktyg som kan komma till nytta.",
   "app_page_rate": "Betygsätt den här appen",
+  "app_page_review": "Recension",
   "app_page_rate_stars": "Ge {stars} stjärnor",
   "app_page_rate_done": "Du har redan betygsatt den här appen.",
   "app_page_rate_5": "Utmärkt, den här appen är ett måste!!",

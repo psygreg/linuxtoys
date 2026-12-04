@@ -531,6 +531,7 @@
   "tools": "Mjete",
   "tools_desc": "Debugim, profilizim, kontroll versionesh dhe mjete të tjera që mund të jenë të dobishme.",
   "app_page_rate": "Vlerëso këtë aplikacion",
+  "app_page_review": "Vlerësim",
   "app_page_rate_stars": "Vlerëso me {stars} yje",
   "app_page_rate_done": "E ke vlerësuar tashmë këtë aplikacion.",
   "app_page_rate_5": "Shkëlqyeshëm, ky aplikacion është i domosdoshëm!!",

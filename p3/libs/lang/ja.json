@@ -531,6 +531,7 @@
   "tools": "ツール",
   "tools_desc": "デバッグ、プロファイリング、バージョン管理など、役立つさまざまなツール。",
   "app_page_rate": "このアプリを評価",
+  "app_page_review": "レビュー",
   "app_page_rate_stars": "{stars}つ星で評価",
   "app_page_rate_done": "このアプリはすでに評価済みです。",
   "app_page_rate_5": "最高。このアプリは必携です！！",

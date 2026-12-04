@@ -531,6 +531,7 @@
   "tools": "Herramientas",
   "tools_desc": "Depuración, perfilado, control de versiones y otras herramientas que pueden resultar útiles.",
   "app_page_rate": "Califica esta aplicación",
+  "app_page_review": "Reseña",
   "app_page_rate_stars": "Calificar con {stars} estrellas",
   "app_page_rate_done": "Ya has calificado esta aplicación.",
   "app_page_rate_5": "Excelente, ¡esta aplicación es imprescindible!",

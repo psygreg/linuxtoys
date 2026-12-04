@@ -531,6 +531,7 @@
   "tools": "Verkfæri",
   "tools_desc": "Villuleit, afkastagreining, útgáfustýring og önnur verkfæri sem geta komið að góðum notum.",
   "app_page_rate": "Gefðu þessu forriti einkunn",
+  "app_page_review": "Umsögn",
   "app_page_rate_stars": "Gefðu {stars} stjörnur",
   "app_page_rate_done": "Þú hefur þegar gefið þessu forriti einkunn.",
   "app_page_rate_5": "Frábært, þetta forrit er algjört skyldueign!!",

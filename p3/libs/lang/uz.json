@@ -531,6 +531,7 @@
   "tools": "Vositalar",
   "tools_desc": "Nosozliklarni tuzatish, profillash, versiyalarni boshqarish va asqatishi mumkin bo‘lgan boshqa vositalar.",
   "app_page_rate": "Bu ilovani baholang",
+  "app_page_review": "Sharh",
   "app_page_rate_stars": "{stars} yulduz bering",
   "app_page_rate_done": "Siz bu ilovani allaqachon baholagansiz.",
   "app_page_rate_5": "Ajoyib, bu ilova albatta bo‘lishi kerak!!",

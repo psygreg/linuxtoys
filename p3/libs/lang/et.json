@@ -531,6 +531,7 @@
   "tools": "Tööriistad",
   "tools_desc": "Silumine, profileerimine, versioonihaldus ja muud tööriistad, mis võivad kasuks tulla.",
   "app_page_rate": "Hinda seda rakendust",
+  "app_page_review": "Arvustus",
   "app_page_rate_stars": "Hinda {stars} tärniga",
   "app_page_rate_done": "Olete seda rakendust juba hinnanud.",
   "app_page_rate_5": "Suurepärane, see rakendus on lausa hädavajalik!!",

@@ -531,6 +531,7 @@
   "tools": "Instrumente",
   "tools_desc": "Depanare, profilare, controlul versiunilor și alte instrumente care pot fi utile.",
   "app_page_rate": "Evaluează această aplicație",
+  "app_page_review": "Recenzie",
   "app_page_rate_stars": "Evaluează cu {stars} stele",
   "app_page_rate_done": "Ai evaluat deja această aplicație.",
   "app_page_rate_5": "Excelentă, această aplicație este indispensabilă!!",

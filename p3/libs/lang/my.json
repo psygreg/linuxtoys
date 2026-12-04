@@ -531,6 +531,7 @@
   "tools": "ကိရိယာများ",
   "tools_desc": "Debugging၊ profiling၊ version control နှင့် အသုံးဝင်နိုင်သည့် အခြားကိရိယာများ။",
   "app_page_rate": "ဤအက်ပ်ကို အဆင့်သတ်မှတ်ပါ",
+  "app_page_review": "သုံးသပ်ချက်",
   "app_page_rate_stars": "{stars} ကြယ်ပေးပါ",
   "app_page_rate_done": "ဤအက်ပ်ကို အဆင့်သတ်မှတ်ပြီးပါပြီ။",
   "app_page_rate_5": "အလွန်ကောင်းပါတယ်၊ ဒီအက်ပ်က မရှိမဖြစ်ပါ!!",

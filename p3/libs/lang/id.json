@@ -531,6 +531,7 @@
   "tools": "Alat",
   "tools_desc": "Debugging, profiling, kontrol versi, dan alat lain yang mungkin berguna.",
   "app_page_rate": "Beri nilai aplikasi ini",
+  "app_page_review": "Ulasan",
   "app_page_rate_stars": "Beri {stars} bintang",
   "app_page_rate_done": "Anda sudah memberi nilai aplikasi ini.",
   "app_page_rate_5": "Luar biasa, aplikasi ini wajib dimiliki!!",

@@ -531,6 +531,7 @@
   "tools": "Työkalut",
   "tools_desc": "Virheenkorjaus, profilointi, versionhallinta ja muut hyödylliset työkalut.",
   "app_page_rate": "Arvostele tämä sovellus",
+  "app_page_review": "Arvostelu",
   "app_page_rate_stars": "Anna {stars} tähteä",
   "app_page_rate_done": "Olet jo arvostellut tämän sovelluksen.",
   "app_page_rate_5": "Erinomainen, tämä sovellus on ehdoton hankinta!!",

@@ -531,6 +531,7 @@
   "tools": "Værktøjer",
   "tools_desc": "Fejlfinding, profilering, versionsstyring og andre værktøjer, der kan være nyttige.",
   "app_page_rate": "Bedøm denne app",
+  "app_page_review": "Anmeldelse",
   "app_page_rate_stars": "Giv {stars} stjerner",
   "app_page_rate_done": "Du har allerede bedømt denne app.",
   "app_page_rate_5": "Fremragende, denne app er et must-have!!",

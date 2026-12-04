@@ -29,6 +29,7 @@ from textual.widgets import (
 from app import appstream_cache, installed_packages, nix_extensions, nix_queue, nix_services
 from app.appstream_parser import (
     flatpak_remote_label,
+    odrs_rating_app_id,
     repository_label,
     repository_link,
 )
@@ -575,20 +576,23 @@ class AppPageWidget(Vertical):
 
     def _aggregate_text(self) -> Text | None:
         """Return the ODRS aggregate rating, or None when unavailable."""
-        info = self._selected
-        if not info.get("is_appstream_entry"):
-            return None
-        try:
-            rating = float(info.get("review_rating"))
-            count = int(info.get("review_count"))
-        except (TypeError, ValueError):
-            return None
-        if count <= 0 or not (0.0 <= rating <= 100.0):
-            return None
-        text = Text()
-        text.append(f"★ {rating / 20.0:.1f}", style="bold yellow")
-        text.append(f" ({count})")
-        return text
+        for info in (self.script_info, self._selected):
+            if not isinstance(info, Mapping) or not info.get(
+                "is_appstream_entry"
+            ):
+                continue
+            try:
+                rating = float(info.get("review_rating"))
+                count = int(info.get("review_count"))
+            except (TypeError, ValueError):
+                continue
+            if count <= 0 or not (0.0 <= rating <= 100.0):
+                continue
+            text = Text()
+            text.append(f"★ {rating / 20.0:.1f}", style="bold yellow")
+            text.append(f" ({count})")
+            return text
+        return None
 
     def _meta_text(self) -> Text | None:
         """Build the repository line, or None if empty.
@@ -1580,13 +1584,18 @@ class AppPageWidget(Vertical):
     def _rating_supported(self) -> bool:
         """Return True if the app can be rated.
 
-        Same rule as the GUI: only AppStream entries, and never the
-        Homebrew source.
+        Same rule as the GUI: only AppStream entries, never Homebrew, and
+        Nix entries only when a merged AppStream source provides the ODRS
+        application id.
         """
-        return bool(
-            self.script_info.get("is_appstream_entry")
-            and self._selected.get("appstream_source") not in ("homebrew", "nix")
-        )
+        if not self.script_info.get("is_appstream_entry"):
+            return False
+        source = str(self._selected.get("appstream_source", "") or "").strip()
+        if source == "homebrew":
+            return False
+        if source == "nix":
+            return bool(odrs_rating_app_id(self.script_info))
+        return True
 
     def _set_rating_select(self, stars: int | None) -> None:
         """Select a dropdown value without reopening the confirmation."""
@@ -1665,8 +1674,7 @@ class AppPageWidget(Vertical):
             btn.disabled = blocked
 
     def _rating_app_id(self) -> str:
-        info = self.script_info
-        return str(info.get("appstream_id") or info.get("id") or "").strip()
+        return odrs_rating_app_id(self.script_info)
 
     def _snap_identity(self) -> tuple[str, str]:
         info = self._selected
