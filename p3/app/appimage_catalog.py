@@ -14,7 +14,7 @@ import re
 import tempfile
 import shutil
 import urllib.error
-from urllib.parse import urlparse, quote, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urljoin, urlparse, urlsplit, urlunsplit
 import logging
 import os
 import time
@@ -833,6 +833,76 @@ def _get_json(url):
         raise ValueError(f"Release metadata is not valid JSON ({url})") from exc
 
 
+def _get_web_text(url):
+    """Fetch one GitHub HTML page without touching the rate-limited API."""
+    req = Request(
+        url,
+        headers={
+            "User-Agent": "LinuxToys AppImage Installer",
+            "Accept": "text/html",
+        },
+    )
+    try:
+        with urlopen(req, timeout=20) as response:
+            data = response.read(8 * 1024 * 1024 + 1)
+            final_url = response.geturl()
+    except Exception as exc:
+        raise ValueError(_http_failure_text(url, exc)) from exc
+    if len(data) > 8 * 1024 * 1024:
+        raise ValueError("Release page exceeds size limit")
+    return data.decode("utf-8", "replace"), final_url
+
+
+def _github_release_from_web(owner, repo):
+    """Resolve a GitHub release from its public pages, not the REST API.
+
+    Unauthenticated api.github.com requests are limited to 60 per hour per IP
+    and return 403 once exhausted; some networks also block the API host while
+    leaving github.com reachable. The release pages carry everything the
+    installer needs: /releases/latest redirects to the stable tag and
+    /releases/expanded_assets/<tag> lists that release's assets. This fallback
+    therefore keeps installs working during API rate limits and API-only
+    routing failures, without weakening the asset/architecture checks.
+    """
+    latest_url = f"https://github.com/{owner}/{repo}/releases/latest"
+    _page, final_url = _get_web_text(latest_url)
+    parts = urlsplit(final_url)
+    marker = "/releases/tag/"
+    if marker not in parts.path:
+        raise ValueError(f"GitHub did not redirect to a release tag ({final_url})")
+    tag = unquote(parts.path.split(marker, 1)[1]).strip("/")
+    if not tag:
+        raise ValueError("GitHub release page has no tag name")
+    assets_path = (
+        parts.path.split(marker, 1)[0]
+        + "/releases/expanded_assets/"
+        + parts.path.split(marker, 1)[1]
+    )
+    assets_url = urlunsplit((parts.scheme, parts.netloc, assets_path, "", ""))
+    page, _assets_final = _get_web_text(assets_url)
+
+    assets = []
+    seen = set()
+    for match in re.finditer(r'href="([^"]+)"', page):
+        href = html.unescape(match.group(1))
+        if "/releases/download/" not in href:
+            continue
+        url = urljoin("https://github.com/", href)
+        parsed = urlparse(url)
+        if parsed.scheme != "https":
+            continue
+        if f"/{owner}/{repo}/releases/download/" not in parsed.path:
+            continue
+        name = unquote(parsed.path.rsplit("/", 1)[-1]).strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        assets.append({"name": name, "browser_download_url": url})
+    if not assets:
+        raise ValueError(f"GitHub release page for {tag} lists no downloadable assets")
+    return {"tag_name": tag, "body": "", "assets": assets}
+
+
 def _http_failure_text(url, exc):
     """One actionable sentence for a failed release/download request.
 
@@ -962,7 +1032,14 @@ def resolve_download(info):
                 owner, repo = parts[:2]
                 if not all(re.fullmatch(r"[A-Za-z0-9_.-]+", x) for x in (owner, repo)):
                     continue
-                release = _get_json(f"https://api.github.com/repos/{owner}/{repo}/releases/latest")
+                api = f"https://api.github.com/repos/{owner}/{repo}/releases/latest"
+                try:
+                    release = _get_json(api)
+                except ValueError as api_exc:
+                    try:
+                        release = _github_release_from_web(owner, repo)
+                    except ValueError as web_exc:
+                        raise ValueError(f"{api_exc} | {web_exc}") from web_exc
                 return _release_asset(release.get("assets", [])), f"https://github.com/{owner}/{repo}", str(release.get("tag_name") or "")
             if parsed.hostname == "codeberg.org" and len(parts) >= 2:
                 owner, repo = parts[:2]

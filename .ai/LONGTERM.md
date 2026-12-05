@@ -253,3 +253,19 @@
 ## 2026-12-05 02:47 — session ses_dbbe
 - Errors were encountered while processing:
 - Insecure directory in $ENV{PATH} while running with -T switch at /usr/share/perl5/Debian/AdduserLogging.pm line 161.
+
+## 2026-12-05 03:04 — session ses_dbbd
+- - All changes must remain **uncommitted** in the working directory.
+- A few issues can be found on a single report:
+- /home/elizeusantos/.local/share/applications/linuxtoys-appimage.community.monot.desktop: error: value "https://appimage.github.io/database/Monot/icons/128x128/monot.png" for key "Icon" in group "Desktop Entry" looks like a relative path, instead of being an absolute path to an icon or an icon name
+
+## 2026-12-05 03:14 — session ses_dbbd
+- - Healing test: overwrite that desktop file's Icon= line with the original https URL while keeping Name/Exec equal, call desktop_shortcut again, assert the URL is replaced with an absolute local path.
+- ### Observation (not caused by this verification)
+- - python3 -m py_compile p3/app/appimage_catalog.py p3/app/updater/update_helper.py p3/app/updater/version_gate.py
+- Verify uncommitted changes in /var/home/psygreg/Projetos/linuxtoys without modifying repository files.
+- Extract the `_lt_fetch_latest_release_web` function from /var/home/psygreg/Projetos/linuxtoys/install.sh into /tmp/opencode/lt-release-web.sh (use awk/sed between its definition and the closing brace), source it in bash, then call `_lt_fetch_latest_release_web` and pipe its output into python3 to assert:
+- Do not commit, stage, or edit any tracked file.
+- Initial `git status` listed 6 modified files; later scans showed `.ai/ARCHITECTURE.md` also modified (12 lines changed).
+- Also verify the commit-page fallback regex used by architecture_prepare against https://github.com/psygreg/linuxtoys/releases/tag/<tag>: fetch the page and assert it finds a 40-hex commit SHA.
+- - tag_name is nonempty (expected 7.13.x or newer)

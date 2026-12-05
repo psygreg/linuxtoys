@@ -852,7 +852,18 @@ PYLOCAL
         _architecture_cli="$source_dir/p3/app/architecture_cli.py"
     else
         revision=$(python3 -c 'import json,sys; from urllib.parse import quote; print(quote(json.load(sys.stdin)["tag_name"], safe=""))' <<< "$_api") || error "Release has no source tag."
-        revision=$(curl -fsSL "https://api.github.com/repos/psygreg/linuxtoys/commits/$revision" | python3 -c 'import json,re,sys; s=json.load(sys.stdin)["sha"]; assert re.fullmatch("[0-9a-f]{40}",s); print(s)') || error "Cannot resolve immutable release source."
+        revision=$(curl -fsSL "https://api.github.com/repos/psygreg/linuxtoys/commits/$revision" 2>/dev/null | python3 -c 'import json,re,sys; s=json.load(sys.stdin)["sha"]; assert re.fullmatch("[0-9a-f]{40}",s); print(s)' 2>/dev/null) || revision=""
+        if [ -z "$revision" ]; then
+            # The release page still exposes the tag's commit when the API is
+            # rate-limited or blocked, so keep the same immutable-pin flow.
+            _lt_warn "GitHub API unavailable; resolving the release commit from its tag page..."
+            _tag_path=$(python3 -c 'import sys; from urllib.parse import quote; print(quote(sys.argv[1], safe=""))' "$_tag_name") || _tag_path=""
+            revision=$(
+                curl -fsSL "https://github.com/psygreg/linuxtoys/releases/tag/$_tag_path" 2>/dev/null |
+                    python3 -c 'import re,sys; m=re.search(r"/psygreg/linuxtoys/commit/([0-9a-f]{40})", sys.stdin.read()); print(m.group(1) if m else "")'
+            ) || revision=""
+        fi
+        [ -n "$revision" ] || error "Cannot resolve immutable release source."
         _release_revision=$revision
         mkdir -p "$_architecture_work/app" || error "Cannot stage architecture helper."
         : > "$_architecture_work/app/__init__.py"
@@ -1317,6 +1328,71 @@ _resolve_route() {
     esac
 }
 
+# Resolve the latest stable release from GitHub's public pages when the REST
+# API is unavailable (rate limit, blocked API host, ...). Prints the same
+# release shape the installer consumes: tag_name plus assets[] name and URL.
+_lt_fetch_latest_release_web() {
+	python3 - <<'PYREL'
+import html
+import json
+import re
+from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
+from urllib.request import Request, urlopen
+
+HEADERS = {"User-Agent": "LinuxToys Installer", "Accept": "text/html"}
+BASE = "https://github.com/psygreg/linuxtoys"
+
+
+def fetch(url):
+    with urlopen(Request(url, headers=HEADERS), timeout=20) as response:
+        return response.read(8 * 1024 * 1024 + 1), response.geturl()
+
+
+try:
+    data, final_url = fetch(BASE + "/releases/latest")
+    parts = urlsplit(final_url)
+    marker = "/releases/tag/"
+    if marker not in parts.path:
+        raise SystemExit("no release tag in " + final_url)
+    tag_path = parts.path.split(marker, 1)[1]
+    tag = unquote(tag_path).strip("/")
+    assets_path = (
+        parts.path.split(marker, 1)[0]
+        + "/releases/expanded_assets/"
+        + tag_path
+    )
+    assets_url = urlunsplit((parts.scheme, parts.netloc, assets_path, "", ""))
+    data, _ = fetch(assets_url)
+    if len(data) > 8 * 1024 * 1024:
+        raise SystemExit("release assets page exceeds size limit")
+    page = data.decode("utf-8", "replace")
+    assets = []
+    seen = set()
+    for raw in re.findall(r'href="([^"]+)"', page):
+        href = html.unescape(raw)
+        if "/releases/download/" not in href:
+            continue
+        url = urljoin("https://github.com/", href)
+        parsed = urlsplit(url)
+        if parsed.scheme != "https":
+            continue
+        if "/psygreg/linuxtoys/releases/download/" not in parsed.path:
+            continue
+        name = unquote(parsed.path.rsplit("/", 1)[-1]).strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        assets.append({"name": name, "browser_download_url": url})
+    if not assets:
+        raise SystemExit("release page lists no assets")
+    print(json.dumps({"tag_name": tag, "body": "", "assets": assets}))
+except SystemExit:
+    raise
+except Exception as exc:
+    raise SystemExit(str(exc))
+PYREL
+}
+
 installer() {
 	if [ -r /etc/os-release ]; then
 		. /etc/os-release
@@ -1340,15 +1416,27 @@ installer() {
 	_api=$(curl -fsSL "https://api.github.com/repos/psygreg/linuxtoys/releases/latest" 2>/dev/null)
 
 	if [ -z "${_api}" ]; then
-		printf "\e[0;33m[WARN]\e[m GitHub unavailable, trying Gitea server at git.linux.toys...\n"
-		_api=$(curl -fsSL "https://git.linux.toys/api/v1/repos/psygreg/linuxtoys/releases/latest" 2>/dev/null)
+		printf "\e[0;33m[WARN]\e[m GitHub API unavailable, trying the GitHub release page...\n"
+		_api=$(_lt_fetch_latest_release_web 2>/dev/null) || _api=""
 	fi
 
 	if [ -z "${_api}" ]; then
-		error "Failed to fetch release information from GitHub and git.linux.toys"
+		error "Failed to fetch release information from GitHub"
 	fi
 
 	_tag_name=$(echo "${_api}" | grep -Pio '"tag_name":\s*"\K[^"]+')
+
+	if [ -z "${_tag_name}" ]; then
+		# A proxy or captive portal can answer the API with a 200 page that
+		# carries no release JSON; fall back to the public release page too.
+		printf "\e[0;33m[WARN]\e[m GitHub API response was unusable, trying the GitHub release page...\n"
+		_api=$(_lt_fetch_latest_release_web 2>/dev/null) || _api=""
+		_tag_name=$(echo "${_api}" | grep -Pio '"tag_name":\s*"\K[^"]+')
+	fi
+
+	if [ -z "${_tag_name}" ]; then
+		error "Failed to fetch release information from GitHub"
+	fi
 
 	# An installation already at this release's version is verified and
 	# repaired instead of blind-reinstalled (a same-version reinstall would
