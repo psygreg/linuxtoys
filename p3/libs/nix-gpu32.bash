@@ -26,6 +26,14 @@
 # it, 32-bit Nix Chromium/Electron applications log MESA-LOADER failures and
 # fall back to software rendering.
 #
+# The host VA-API/VDPAU *loaders* are deliberately not bundled. nixpkgs patches
+# the Nix libva/libvdpau to search the NixOS driver paths in this tree; a host
+# loader with the same SONAME would shadow that copy through addDriverRunpath
+# and look in the distribution's driver directories, where host-only driver
+# dependencies (for example iHD's libigdgmm) are invisible to the Nix loader.
+# That silently disables hardware encoding in OBS, GStreamer and FFmpeg. Only
+# the drivers under lib/dri and lib/vdpau are copied.
+#
 # This is a standalone helper, not a sourceable library. It lives under libs/
 # (like gregos.bash) because it is an internal part of the Nix subsystem, not a
 # catalog entry.
@@ -61,7 +69,7 @@ env_dir="${LINUXTOYS_NIX_GPU32_ENV_DIR:-/etc/environment.d}"
 profile_file="${LINUXTOYS_NIX_GPU32_PROFILE:-/etc/profile.d/90-linuxtoys-nix-graphics.sh}"
 vulkan_icd_dir="${LINUXTOYS_NIX_GPU32_VULKAN_ICD_DIR:-/usr/share/vulkan/icd.d}"
 # Bump when the bundle layout changes so existing installations rebuild.
-bundle_format=4
+bundle_format=5
 
 case "${runtime}" in
     /run/?*|/tmp/?*) ;;
@@ -131,6 +139,16 @@ gbm_dirs32() {
     done
 }
 
+vdpau_dirs32() {
+    local dir
+    for dir in \
+        /usr/lib/i386-linux-gnu/vdpau /lib/i386-linux-gnu/vdpau \
+        /usr/lib32/vdpau /lib32/vdpau \
+        /usr/lib/vdpau /lib/vdpau; do
+        [ -d "${dir}" ] && printf '%s\n' "${dir}"
+    done
+}
+
 elf_bits() {
     local path="$1" class
     class="$(LC_ALL=C readelf -h "${path}" 2>/dev/null \
@@ -177,8 +195,7 @@ host_fingerprint() {
             find "${dir}" -maxdepth 1 \( -type f -o -type l \) \
                 \( -name 'libGLX_*' -o -name 'libEGL_*' -o -name 'libGLESv1_CM_*' \
                    -o -name 'libGLESv2_*' -o -name 'libglapi.so*' -o -name 'libgallium*' \
-                   -o -name 'libvulkan_*' -o -name 'libva*' -o -name 'libvdpau*' \
-                   -o -name 'libVkLayer_*' \
+                   -o -name 'libvulkan_*' -o -name 'libVkLayer_*' -o -name 'libvdpau_*.so*' \
                    -o -name 'libnvidia-*' -o -name 'libcuda*' -o -name 'libnvcuvid*' \
                    -o -name 'libnvoptix*' -o -name 'libcudadebugger*' -o -name 'libnvEncode*' \
                    -o -name 'libhsa-runtime64*' -o -name 'libamdhip64*' -o -name 'libroc*' \
@@ -205,6 +222,14 @@ host_fingerprint() {
                     stat -Lc '%n %s %Y' "${file}" 2>/dev/null || true
                 done
         done < <(gbm_dirs32)
+        while IFS= read -r dir; do
+            [ -d "${dir}" ] || continue
+            find "${dir}" -maxdepth 1 \( -type f -o -type l \) -name '*.so*' 2>/dev/null | sort \
+                | while IFS= read -r file; do
+                    [ -e "${file}" ] || continue
+                    stat -Lc '%n %s %Y' "${file}" 2>/dev/null || true
+                done
+        done < <(vdpau_dirs32)
         for dir in \
             /usr/share/vulkan/icd.d \
             /usr/share/glvnd/egl_vendor.d \
@@ -224,20 +249,22 @@ build_bundle() {
     local -a lib_dirs=()
     local -a dri_dirs=()
     local -a gbm_dirs=()
-    local lib_dir dri_dir gbm_dir src base lib resolved real first rel
+    local -a vdpau_dirs=()
+    local lib_dir dri_dir gbm_dir vdpau_dir src base lib resolved real first rel
     local -A added=()
     local -A canonical=()
     local -a libs=()
     local -a missing=()
     local -a queue=()
     local rpath="${runtime}/lib:${runtime}/lib/dri:\$ORIGIN"
-    local core_lib_re loader_lib_re image_glibc host_glibc newest
+    local core_lib_re loader_lib_re nix_loader_lib_re image_glibc host_glibc newest
     local vulkan_icds opencl_vendors icd_name
     local required arch
 
     mapfile -t lib_dirs < <(lib_dirs32)
     mapfile -t dri_dirs < <(dri_dirs32)
     mapfile -t gbm_dirs < <(gbm_dirs32)
+    mapfile -t vdpau_dirs < <(vdpau_dirs32)
     ((${#lib_dirs[@]})) || {
         warn "No 32-bit library directory found."
         return 1
@@ -245,6 +272,10 @@ build_bundle() {
 
     core_lib_re='^(libc|libm|libpthread|libdl|librt|libutil|libresolv|libanl|libnsl|libmvec|libnss_|ld-linux).*\.so'
     loader_lib_re='^(libGL|libEGL|libGLESv1_CM|libGLESv2|libGLX|libGLdispatch|libOpenCL|libvulkan)\.so'
+    # The VA-API/VDPAU loaders come from the Nix application's closure. Pulling
+    # a host loader in as a driver dependency would shadow that copy and
+    # reintroduce the host driver-path problem add_lib filters out.
+    nix_loader_lib_re='^lib(va|vdpau)[._-]'
     image_glibc="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}' || true)"
 
     rm -rf "${bundle_root}"
@@ -291,6 +322,20 @@ build_bundle() {
         case "${base}" in
             libnvidia-container*) return 0 ;;
         esac
+        # The VA-API/VDPAU loaders are not drivers. nixpkgs builds its libva
+        # and libvdpau to search the NixOS driver paths in this bundle; a host
+        # loader with the same SONAME shadows that copy through
+        # addDriverRunpath's /run/opengl-driver-32/lib entry and then looks in
+        # the distribution's own driver directories. Those host drivers cannot
+        # resolve host-only dependencies (for example iHD's libigdgmm) through
+        # the Nix loader, so hardware encoding silently disappears. Copy the
+        # drivers only and let the Nix application's closure provide the
+        # loaders. VDPAU drivers under lib/vdpau keep their libvdpau_* names.
+        if [ "${destdir}" = "lib" ]; then
+            case "${base}" in
+                libva.so*|libva-*.so*|libvdpau.so*) return 0 ;;
+            esac
+        fi
         [ -n "${added[${rel}]:-}" ] && return 0
         added["${rel}"]=1
         libs+=("${rel}")
@@ -319,9 +364,14 @@ build_bundle() {
     }
 
     for lib_dir in "${lib_dirs[@]}"; do
+        # Mesa/OpenGL/EGL/GLES and Vulkan vendor libraries. The glvnd and
+        # Vulkan loaders themselves are intentionally not copied: Nix
+        # applications must keep their own libGL/libEGL/libvulkan from the Nix
+        # store. VA-API/VDPAU loaders are likewise left to the Nix closure;
+        # the drivers under lib/dri and lib/vdpau are copied below.
         add_glob "${lib_dir}" lib \
             'libGLX_*.so*' 'libEGL_*.so*' 'libGLESv1_CM_*.so*' 'libGLESv2_*.so*' \
-            'libglapi.so*' 'libvulkan_*.so*' 'libva*.so*' 'libvdpau*.so*'
+            'libglapi.so*' 'libvulkan_*.so*'
         add_glob "${lib_dir}" lib 'libVkLayer_*.so*'
         add_glob "${lib_dir}" lib \
             'libnvidia-*.so*' 'libcuda*.so*' 'libnvcuvid*.so*' 'libnvoptix*.so*' \
@@ -337,9 +387,9 @@ build_bundle() {
     for gbm_dir in "${gbm_dirs[@]}"; do
         add_glob "${gbm_dir}" lib/gbm '*.so*'
     done
-    add_glob /usr/lib/vdpau lib/vdpau '*.so*'
-    add_glob /usr/lib32/vdpau lib/vdpau '*.so*'
-    add_glob /usr/lib/i386-linux-gnu/vdpau lib/vdpau '*.so*'
+    for vdpau_dir in "${vdpau_dirs[@]}"; do
+        add_glob "${vdpau_dir}" lib/vdpau '*.so*'
+    done
     [ -d /opt/rocm/lib ] && add_glob /opt/rocm/lib lib 'lib*.so*'
 
     rewrite_json() {
@@ -414,7 +464,8 @@ build_bundle() {
         queue=("${queue[@]:1}")
         while IFS= read -r needed; do
             [ -n "${needed}" ] || continue
-            if [[ "${needed}" =~ ${core_lib_re} || "${needed}" =~ ${loader_lib_re} ]]; then
+            if [[ "${needed}" =~ ${core_lib_re} || "${needed}" =~ ${loader_lib_re} \
+                || "${needed}" =~ ${nix_loader_lib_re} ]]; then
                 continue
             fi
             resolved="$(resolve_host_lib "${needed}" || true)"
@@ -457,6 +508,16 @@ build_bundle() {
     fi
 
     printf '%s\n' "${libs[@]}" | sort -u > "${bundle_root}/libs.list"
+
+    # The loaders must stay out even if a future glob or DT_NEEDED chain adds
+    # one back: only the Nix-provided libva/libvdpau know to look under this
+    # tree.
+    if grep -qE '^lib/(libva|libvdpau)[.-]' "${bundle_root}/libs.list"; then
+        warn "Host VA-API/VDPAU loaders leaked into the 32-bit graphics bundle:"
+        grep -E '^lib/(libva|libvdpau)[.-]' "${bundle_root}/libs.list" >&2 || true
+        return 1
+    fi
+
     printf '%s\n' "${fingerprint}" > "${bundle_root}/.fingerprint"
     printf '%s\n' "${bundle_format}" > "${bundle_root}/.format"
 
