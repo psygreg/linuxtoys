@@ -42,7 +42,8 @@ except ImportError:  # pragma: no cover - version-dependent
 
 MAX_BYTES = 4 * 1024**3
 MAX_MEMBERS = 100_000
-MAX_NESTED_BYTES = 64 * 1024**2
+# JetBrains Toolbox nests a ~93 MiB jetbrainsd.tar.gz; keep bounded headroom.
+MAX_NESTED_BYTES = 128 * 1024**2
 _MACHO_MAGIC = (
     b"\xcf\xfa\xed\xfe",
     b"\xfe\xed\xfa\xcf",
@@ -51,6 +52,16 @@ _MACHO_MAGIC = (
     b"\xce\xfa\xed\xfe",
     b"\xfe\xed\xfa\xce",
 )
+# Java class files use CAFEBABE, the same lead bytes as a big-endian Mach-O
+# universal (fat) binary. The class-file minor/major version and first
+# constant-pool tag distinguish the formats (JVMS 4.1/4.4).
+_JAVA_CLASS_MAGIC = b"\xca\xfe\xba\xbe"
+_JAVA_CONSTANT_TAGS = frozenset(
+    {1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20}
+)
+# AppleSingle/AppleDouble resource-fork metadata (macOS archive sidecars such
+# as ._libXss.so.1) is filesystem bookkeeping, not native code.
+_APPLE_METADATA_MAGIC = (b"\x00\x05\x16\x07", b"\x00\x05\x16\x00")
 
 _TOOL_TIMEOUT = 60.0
 _TOOL_CHUNK = 1024**2
@@ -327,6 +338,27 @@ def _elf(header: bytes) -> str | None:
     raise ArchitectureError(f"Unsupported ELF machine: {machine}")
 
 
+def _java_class(header: bytes) -> bool:
+    """Recognize portable JVM bytecode despite its shared Mach-O fat magic.
+
+    A class file's major version is at least 45 (JDK 1.1) and its constant
+    pool starts with a defined tag; a big-endian fat Mach-O carries its small
+    architecture count in those bytes instead, so ordinary fat binaries stay
+    on the foreign-binary refusal path. Class files are recognized by content,
+    not suffix: build tools also ship renamed class data such as Kotlin's
+    ``DebugProbesKt.bin`` marker.
+    """
+    if len(header) < 11 or header[:4] != _JAVA_CLASS_MAGIC:
+        return False
+    major = struct.unpack(">H", header[6:8])[0]
+    pool_count = struct.unpack(">H", header[8:10])[0]
+    return (
+        45 <= major <= 100
+        and pool_count >= 1
+        and header[10] in _JAVA_CONSTANT_TAGS
+    )
+
+
 def _member(
     name: str, size: int, handle: _Readable | None, payload: Payload, depth: int = 0
 ) -> None:
@@ -355,6 +387,14 @@ def _member(
             payload.foreign_binaries = True
             return
         payload.architectures.add(arch)
+    elif _java_class(header):
+        # JVM bytecode is portable data interpreted by a runtime, not native
+        # code for a foreign platform, so it neither qualifies nor refuses.
+        pass
+    elif header.startswith(_APPLE_METADATA_MAGIC):
+        # macOS resource-fork sidecars are metadata even when their name
+        # carries a native suffix (._libXss.so.1).
+        pass
     elif payload.guest_isa is not None and (
         header[:2] == b"MZ" or header[:4] in _MACHO_MAGIC
     ):
@@ -555,6 +595,31 @@ def _zip_metadata_limit(handle: BinaryIO) -> None:
     handle.seek(0)
 
 
+def _link_escapes(name: str, target: str, *, symlink: bool) -> bool:
+    """Return True when a declared link target leaves the archive root.
+
+    Symlink targets resolve relative to the link's own directory, while
+    hard-link targets are archive-root paths. Lexical normalization permits
+    internal parent-relative links (JRE legal files use ``../java.base/...``)
+    and still refuses any target that walks above the extraction root.
+    """
+    path = PurePosixPath(target)
+    if path.is_absolute():
+        return True
+    base = PurePosixPath(name).parent if symlink else PurePosixPath()
+    depth = 0
+    for part in (base / path).parts:
+        if part in ("", "."):
+            continue
+        if part == "..":
+            depth -= 1
+            if depth < 0:
+                return True
+        else:
+            depth += 1
+    return False
+
+
 def _tar_members(
     archive: tarfile.TarFile, payload: Payload, depth: int = 0,
     package_manager: bool = False,
@@ -564,17 +629,16 @@ def _tar_members(
     `package_manager` marks the outer payload of a deb/rpm/Arch package
     file: its members are unpacked at the filesystem root by the native
     package manager, which resolves declared link targets itself. Absolute
-    and ..-relative targets are standard packaging there (an /usr/bin
+    and parent-relative targets are standard packaging there (an /usr/bin
     launcher symlink, a ../lib relative doc link), and the inspection never
     extracts anything itself. This application unpacks only the plain
-    tarball route (pkg_tarball), where an escaping link target stays a real
-    extraction hazard and the strict guard applies.
+    tarball route (pkg_tarball), where a link target that normalizes outside
+    the extraction root stays a real hazard and is refused.
     """
     for member in archive:
         if member.issym() or member.islnk():
-            target = PurePosixPath(member.linkname)
-            if not package_manager and (
-                target.is_absolute() or ".." in target.parts
+            if not package_manager and _link_escapes(
+                member.name, member.linkname, symlink=member.issym()
             ):
                 raise ArchitectureError(f"Unsafe archive link: {member.name}")
         elif not member.isfile() and not member.isdir():
