@@ -249,3 +249,7 @@
 - Let me build a small temporary harness to prove the redirection works — both statically (no external invocations) and functionally (the `zenity` bridge routes into the internal engine).
 - Let me run an exhaustive tree-wide scan (all file types, hidden files included) to rule out anything the indexed search may have skipped.
 - Let me also check for zenity-flag patterns used without the binary name, to catch any partially migrated script.
+
+## 2026-12-05 02:47 — session ses_dbbe
+- Errors were encountered while processing:
+- Insecure directory in $ENV{PATH} while running with -T switch at /usr/share/perl5/Debian/AdduserLogging.pm line 161.

@@ -300,10 +300,14 @@ elif is_debian || is_ubuntu; then
         apt_transaction sudo_ apt-get update || warn "Failed to refresh APT package lists"
     fi
     if { [ "$UPD_SERVICE" = "1" ] && apt-get -s autoremove 2>/dev/null | grep -q '^Remv '; } || sudo_ apt-get -s autoremove 2>/dev/null | grep -q '^Remv '; then
+        # Orphan cleanup is best-effort. It also configures packages left
+        # pending by an earlier failure, so a postinst problem here must not
+        # abort the upgrade that can still complete the update (or report the
+        # real failure) instead of stopping at a misleading cleanup error.
         if [ "$UPD_SERVICE" = "1" ]; then
-            apt_transaction apt-get autoremove -y || fatal "Failed to remove orphaned packages"
+            apt_transaction apt-get autoremove -y || warn "Failed to remove orphaned packages; continuing with the system upgrade"
         else
-            apt_transaction sudo_ apt-get autoremove -y || fatal "Failed to remove orphaned packages"
+            apt_transaction sudo_ apt-get autoremove -y || warn "Failed to remove orphaned packages; continuing with the system upgrade"
         fi
     fi
     # --with-new-pkgs lets an upgraded LinuxToys release pull a newly added

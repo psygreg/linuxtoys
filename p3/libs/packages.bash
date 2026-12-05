@@ -333,10 +333,48 @@ _dkms_recover_failed_kernels () {
     (( _recovered == 1 ))
 }
 
+# Debian 13's adduser (3.138+) runs under perl -T and resets PATH to
+# /bin:/usr/bin:/sbin:/usr/sbin before logging through logger(1). Perl refuses
+# a PATH component writable by others, so every package postinst that calls
+# adduser dies with "Insecure directory in $ENV{PATH}" and dpkg leaves the
+# package half-configured (hplip and flatpak were both hit on one host).
+# Repair only those canonical root-owned binary directories and replay the
+# transaction; no other path or permission is touched.
+_apt_insecure_adduser_dirs () {
+    local _dir _resolved _mode
+    local -a _seen=()
+    for _dir in /bin /usr/bin /sbin /usr/sbin; do
+        [[ -e "$_dir" ]] || continue
+        _resolved=$(readlink -f -- "$_dir" 2>/dev/null) || _resolved=$_dir
+        [[ " ${_seen[*]} " == *" $_resolved "* ]] && continue
+        _seen+=("$_resolved")
+        [[ -d "$_resolved" ]] || continue
+        [[ "$(stat -c '%u' -- "$_resolved" 2>/dev/null)" == "0" ]] || continue
+        _mode=$(stat -c '%a' -- "$_resolved" 2>/dev/null) || continue
+        (( 8#$_mode & 2 )) || continue
+        printf '%s\n' "$_resolved"
+    done
+}
+
+_apt_repair_insecure_adduser_path () {
+    local -a _dirs=()
+    mapfile -t _dirs < <(_apt_insecure_adduser_dirs)
+    (( ${#_dirs[@]} > 0 )) || return 1
+    printf 'Repairing world-writable system directories (%s) so package post-install scripts can run...\n' "${_dirs[*]}"
+    if [[ "$(id -u)" -eq 0 ]]; then
+        chmod o-w -- "${_dirs[@]}" || return 1
+    elif declare -F sudo_ >/dev/null 2>&1; then
+        sudo_ chmod o-w -- "${_dirs[@]}" || return 1
+    else
+        return 1
+    fi
+    [[ -z "$(_apt_insecure_adduser_dirs)" ]]
+}
+
 _pkg_transaction () (
     # Subshell keeps cleanup, locale and temporary state away from the caller's
     # traps, including a sourced background updater's installer cleanup trap.
-    local family="$1" timeout="$2" deadline log status attempt=0 dkms_recoveries=0
+    local family="$1" timeout="$2" deadline log status attempt=0 dkms_recoveries=0 adduser_recoveries=0
     shift 2
     case "$family" in apt|dnf|pacman|zypper) ;; *) return 2 ;; esac
     [[ "$timeout" =~ ^[0-9]+$ ]] || return 2
@@ -367,6 +405,17 @@ _pkg_transaction () (
         if (( dkms_recoveries < 8 )) && _dkms_recover_failed_kernels "$log"; then
             dkms_recoveries=$((dkms_recoveries + 1))
             continue
+        fi
+        # A Debian 13 adduser taint failure is a host permission problem, not a
+        # package failure: fix the canonical binary directories once and replay
+        # the same transaction. Only apt runs adduser-mediated postinsts here.
+        if (( adduser_recoveries == 0 )) && [[ "$family" == apt ]] &&
+            grep -qF 'Insecure directory in $ENV{PATH}' "$log"; then
+            if _apt_repair_insecure_adduser_path; then
+                adduser_recoveries=1
+                continue
+            fi
+            printf 'Could not repair the world-writable PATH directory that makes Debian adduser fail. Verify that /bin, /usr/bin, /sbin and /usr/sbin are root-owned and not writable by others.\n' >&2
         fi
         _pkg_lock_refused "$family" "$log" || return "$status"
         (( attempt < 2 )) || return "$status"
@@ -567,6 +616,11 @@ _dnf_architecture_check () {
 
 interrupted_apt_guard () {
     apt_busy_wait
+    # Repair the adduser PATH precondition before dpkg runs any postinst. A
+    # world-writable /usr/bin or /usr/sbin otherwise fails the first package
+    # that calls adduser and leaves dpkg half-configured before we even get a
+    # transaction log to react to.
+    _apt_repair_insecure_adduser_path || true
     local needs_repair=0
 
     if [ -n "$(dpkg --audit 2>/dev/null)" ]; then
