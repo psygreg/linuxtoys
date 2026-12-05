@@ -61,7 +61,7 @@ env_dir="${LINUXTOYS_NIX_GPU32_ENV_DIR:-/etc/environment.d}"
 profile_file="${LINUXTOYS_NIX_GPU32_PROFILE:-/etc/profile.d/90-linuxtoys-nix-graphics.sh}"
 vulkan_icd_dir="${LINUXTOYS_NIX_GPU32_VULKAN_ICD_DIR:-/usr/share/vulkan/icd.d}"
 # Bump when the bundle layout changes so existing installations rebuild.
-bundle_format=3
+bundle_format=4
 
 case "${runtime}" in
     /run/?*|/tmp/?*) ;;
@@ -141,6 +141,15 @@ elf_bits() {
     esac
 }
 
+# Print the exact DT_NEEDED names. Mesa builds may carry spaces in the version
+# component (PikaOS names its stable build "… - PikaOS YellowBirb Mesa Stable",
+# producing libgallium-<version> - PikaOS YellowBirb Mesa Stable.so), so taking
+# awk's last field would truncate the name to "Stable.so" and break the closure.
+needed_libs() {
+    LC_ALL=C readelf -d "$1" 2>/dev/null \
+        | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p'
+}
+
 has_host_32bit_driver() {
     local dir file
     while IFS= read -r dir; do
@@ -167,8 +176,9 @@ host_fingerprint() {
             [ -d "${dir}" ] || continue
             find "${dir}" -maxdepth 1 \( -type f -o -type l \) \
                 \( -name 'libGLX_*' -o -name 'libEGL_*' -o -name 'libGLESv1_CM_*' \
-                   -o -name 'libGLESv2_*' -o -name 'libglapi.so*' -o -name 'libvulkan_*' \
-                   -o -name 'libva*' -o -name 'libvdpau*' -o -name 'libVkLayer_*' \
+                   -o -name 'libGLESv2_*' -o -name 'libglapi.so*' -o -name 'libgallium*' \
+                   -o -name 'libvulkan_*' -o -name 'libva*' -o -name 'libvdpau*' \
+                   -o -name 'libVkLayer_*' \
                    -o -name 'libnvidia-*' -o -name 'libcuda*' -o -name 'libnvcuvid*' \
                    -o -name 'libnvoptix*' -o -name 'libcudadebugger*' -o -name 'libnvEncode*' \
                    -o -name 'libhsa-runtime64*' -o -name 'libamdhip64*' -o -name 'libroc*' \
@@ -256,12 +266,16 @@ build_bundle() {
                 return 0
             fi
         done
+        # ldconfig separates the soname from " (libc6)" with a space, and the
+        # soname itself may contain spaces, so match the full literal name
+        # instead of comparing only the first field.
         while IFS= read -r found; do
             if [ -e "${found}" ] && [ "$(elf_bits "${found}")" = "32" ]; then
                 printf '%s\n' "${found}"
                 return 0
             fi
-        done < <(ldconfig -p 2>/dev/null | awk -v name="${name}" '$1 == name { print $NF }')
+        done < <(ldconfig -p 2>/dev/null \
+            | awk -v name="${name}" 'index($0, name " (") { sub(/^.*=> /, ""); print }')
         return 1
     }
 
@@ -413,8 +427,7 @@ build_bundle() {
             if (( ${#libs[@]} > before )); then
                 queue+=("lib/${resolved##*/}")
             fi
-        done < <(LC_ALL=C readelf -d "${bundle_root}/${rel}" 2>/dev/null \
-            | awk '/\(NEEDED\)/ { gsub(/\[|\]/, "", $NF); print $NF }')
+        done < <(needed_libs "${bundle_root}/${rel}")
     done
 
     if ((${#libs[@]} == 0)); then

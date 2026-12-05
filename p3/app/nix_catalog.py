@@ -170,7 +170,7 @@ _NVIDIA_LIB_PATTERNS = (
     "libnvidia-glcore.so*",
 )
 # Keep in sync with bundle_format in p3/libs/nix-gpu32.bash.
-_GPU32_BUNDLE_FORMAT = "2"
+_GPU32_BUNDLE_FORMAT = "4"
 _GPU32_BUNDLE_ROOT = Path("/var/lib/linuxtoys/nix-graphics-32")
 _GPU32_RUNTIME = Path("/run/opengl-driver-32")
 _GPU32_SERVICE = Path("/etc/systemd/system/linuxtoys-nix-graphics.service")
