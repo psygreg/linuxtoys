@@ -84,7 +84,7 @@ def get_current_version():
             timeout=10,
         )
         version = result.stdout.strip()
-        if re.fullmatch(r"\d+(?:\.\d+){1,2}", version):
+        if re.fullmatch(r"\d+(?:\.\d+){1,3}", version):
             return version
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
         pass

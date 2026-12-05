@@ -66,7 +66,8 @@ _applicable_cache = None
 def parse_release_version(tag) -> tuple | None:
     """Parse a release tag into a comparable integer tuple.
 
-    Handles the repository's plain numeric tags ("7.7.6") plus the optional
+    Handles the repository's plain numeric tags, both the legacy major.minor
+    form ("7.7.6") and the dated scheme ("7.2026.1205.0"), plus the optional
     leading "v". Anything unparseable (suffixes, exception tags) returns
     None so callers cannot prove the release is newer and must fail open.
     """

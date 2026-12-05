@@ -33,7 +33,7 @@ linuxtoys/
 ├── p3/
 │   ├── linuxtoys.py        # #!/usr/bin/env python3 entry: sys.path setup + package main
 │   ├── requirements.txt    # Pins textual/pyte (single source of truth for vendoring)
-│   ├── update_version.py   # manual version-bump helper (run by hand at release time)
+│   ├── update_version.py   # automatic version-bump helper: generates X.YYYY.MMDD.Y from the current UTC date (daily build counter) and updates src/ver + updater/__init__.py
 │   ├── app/                # The Python application (see §4)
 │   ├── libs/*.bash         # Bash helper libraries sourced by catalog scripts (see §6)
 │   ├── scripts/            # THE CATALOG (see §5)
