@@ -261,3 +261,4 @@ _eac2_err_cachyos_setup="ការរៀបចំ CachyOS EAC មិនបាន
 _eac2_attention_cachyos_status="ស្ថានភាព CachyOS EAC៖ ដំណើរការ 'sudo eac-setup' ហើយដោះស្រាយការត្រួតពិនិត្យដែលបរាជ័យ។"
 _eac2_report_cachyos_pending="ធាតុចាប់ផ្ដើម CachyOS EAC រួចរាល់។ ចាប់ផ្ដើមវាដោយ 'sudo eac-setup boot' (ឬធាតុម៉ឺនុយ 'Reboot into Easy Anti-Cheat') បន្ទាប់មកដំណើរការស្គ្រីបនេះម្តងទៀត ដើម្បីផ្ទៀងផ្ទាត់ខឺណែល EAC។"
 _eac2_err_kernelstub="មិនអាចធ្វើបច្ចុប្បន្នភាពអាគុយម៉ង់ខឺណែលតាមរយៈ kernelstub ។"
+zram_cachyos_msg="មិនអាចដំណើរការ ZRAM/ZSWAP បានទេ ព្រោះ cachyos-settings ត្រូវការ zram-generator។ សូមប្រើការកំណត់ ZRAM ដែលផ្តល់ដោយ CachyOS ជំនួសវិញ។"

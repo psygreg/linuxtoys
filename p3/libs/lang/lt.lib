@@ -262,3 +262,4 @@ _eac2_err_cachyos_setup="CachyOS EAC sąranka nebaigta. Peržiūrėkite terminal
 _eac2_attention_cachyos_status="CachyOS EAC būsena: paleiskite 'sudo eac-setup' ir ištaisykite nepavykusius patikrinimus."
 _eac2_report_cachyos_pending="CachyOS EAC paleidimo įrašas paruoštas. Paleiskite jį su 'sudo eac-setup boot' (arba meniu įrašu 'Reboot into Easy Anti-Cheat'), tada vėl paleiskite šį scenarijų, kad patikrintumėte EAC branduolį."
 _eac2_err_kernelstub="Nepavyko atnaujinti branduolio argumentų per kernelstub."
+zram_cachyos_msg="Nepavyksta paleisti ZRAM/ZSWAP, nes cachyos-settings reikalauja zram-generator. Vietoj to naudokite CachyOS teikiamą ZRAM konfigūraciją."

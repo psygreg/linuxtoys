@@ -262,3 +262,4 @@ _eac2_err_cachyos_setup="การตั้งค่า CachyOS EAC ไม่เ
 _eac2_attention_cachyos_status="สถานะ CachyOS EAC: รัน 'sudo eac-setup' และแก้ไขการตรวจสอบที่ล้มเหลว"
 _eac2_report_cachyos_pending="รายการบูต CachyOS EAC พร้อมแล้ว บูตด้วย 'sudo eac-setup boot' (หรือรายการเมนู 'Reboot into Easy Anti-Cheat') แล้วรันสคริปต์นี้อีกครั้งเพื่อตรวจสอบเคอร์เนล EAC"
 _eac2_err_kernelstub="ไม่สามารถอัปเดตอาร์กิวเมนต์เคอร์เนลผ่าน kernelstub"
+zram_cachyos_msg="ไม่สามารถเรียกใช้ ZRAM/ZSWAP ได้เนื่องจาก cachyos-settings ต้องการ zram-generator โปรดใช้การกำหนดค่า ZRAM ที่ CachyOS จัดเตรียมไว้แทน"

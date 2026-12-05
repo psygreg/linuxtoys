@@ -262,3 +262,4 @@ _eac2_err_cachyos_setup="የ CachyOS EAC ማዋቀር አልተጠናቀቀም�
 _eac2_attention_cachyos_status="የ CachyOS EAC ሁኔታ፦ 'sudo eac-setup' ያሂዱ እና ያልተሳኩትን ምርመራዎች ያስተካክሉ።"
 _eac2_report_cachyos_pending="የ CachyOS EAC ማስጀመሪያ መግቢያ ዝግጁ ነው። በ 'sudo eac-setup boot' (ወይም በ 'Reboot into Easy Anti-Cheat' ምናሌ መግቢያ) ይጀምሩት፣ ከዚያ የ EAC ከርነልን ለማረጋገጥ ይህን ስክሪፕት እንደገና ያሂዱ።"
 _eac2_err_kernelstub="በ kernelstub በኩል የከርነል ክርክሮችን ማዘመን አልተቻለም።"
+zram_cachyos_msg="ZRAM/ZSWAP ማስፈጸም አይቻልም ምክንያቱም cachyos-settings zram-generator ይፈልጋል። በምትኩ በ CachyOS የቀረበውን የ ZRAM ውቅር ይጠቀሙ።"

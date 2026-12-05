@@ -261,3 +261,4 @@ _eac2_err_cachyos_setup="CachyOS EAC sozlash tugallanmadi. Terminal chiqishini k
 _eac2_attention_cachyos_status="CachyOS EAC holati: 'sudo eac-setup' ni ishga tushiring va muvaffaqiyatsiz tekshiruvlarni tuzating."
 _eac2_report_cachyos_pending="CachyOS EAC yuklash yozuvi tayyor. Uni 'sudo eac-setup boot' (yoki 'Reboot into Easy Anti-Cheat' menyu yozuvi) bilan yuklang, so'ngra EAC yadrosini tekshirish uchun ushbu skriptni qayta ishga tushiring."
 _eac2_err_kernelstub="kernelstub orqali yadro argumentlarini yangilab bo'lmadi."
+zram_cachyos_msg="ZRAM/ZSWAP ishga tushirilmaydi, chunki cachyos-settings zram-generator talab qiladi. Buning o'rniga CachyOS taqdim etgan ZRAM konfiguratsiyasidan foydalaning."

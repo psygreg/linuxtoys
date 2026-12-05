@@ -260,3 +260,4 @@ _eac2_err_cachyos_setup="CachyOS EAC စနစ်ထည့်သွင်းခ�
 _eac2_attention_cachyos_status="CachyOS EAC အခြေအနေ- 'sudo eac-setup' ကို လုပ်ဆောင်ပြီး မအောင်မြင်သော စစ်ဆေးမှုများကို ပြင်ဆင်ပါ။"
 _eac2_report_cachyos_pending="CachyOS EAC စတင်မှု အချက်အလက် အသင့်ဖြစ်ပါပြီ။ 'sudo eac-setup boot' (သို့မဟုတ် 'Reboot into Easy Anti-Cheat' မီနူး အချက်အလက်) ဖြင့် စတင်ပြီးနောက် EAC ကာနယ်ကို စစ်ဆေးရန် ဤစကရစ်ပ်ကို ထပ်မံလုပ်ဆောင်ပါ။"
 _eac2_err_kernelstub="kernelstub မှတဆင့် kernel အကြောင်းပြချက်များကို အပ်ဒိတ်လုပ်၍မရပါ။"
+zram_cachyos_msg="cachyos-settings သည် zram-generator လိုအပ်သောကြောင့် ZRAM/ZSWAP ကို မလုပ်ဆောင်နိုင်ပါ။ ယင်းအစား CachyOS မှ ပံ့ပိုးထားသော ZRAM ဆက်တင်ကို အသုံးပြုပါ။"

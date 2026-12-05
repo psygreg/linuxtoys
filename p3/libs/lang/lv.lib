@@ -262,3 +262,4 @@ _eac2_err_cachyos_setup="CachyOS EAC iestatīšana netika pabeigta. Pārbaudiet 
 _eac2_attention_cachyos_status="CachyOS EAC statuss: palaidiet 'sudo eac-setup' un izlabojiet neveiksmīgās pārbaudes."
 _eac2_report_cachyos_pending="CachyOS EAC sāknēšanas ieraksts ir gatavs. Sāknējiet to ar 'sudo eac-setup boot' (vai izvēlnes ierakstu 'Reboot into Easy Anti-Cheat') un pēc tam vēlreiz palaidiet šo skriptu, lai pārbaudītu EAC kodolu."
 _eac2_err_kernelstub="Nevar atjaunināt kodola argumentus, izmantojot kernelstub."
+zram_cachyos_msg="ZRAM/ZSWAP nevar palaist, jo cachyos-settings prasa zram-generator. Tā vietā izmantojiet CachyOS nodrošināto ZRAM konfigurāciju."

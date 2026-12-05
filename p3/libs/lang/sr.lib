@@ -262,3 +262,4 @@ _eac2_err_cachyos_setup="Подешавање CachyOS EAC није заврше�
 _eac2_attention_cachyos_status="Статус CachyOS EAC: покрените 'sudo eac-setup' и исправите неуспеле провере."
 _eac2_report_cachyos_pending="Унос за покретање CachyOS EAC је спреман. Покрените га помоћу 'sudo eac-setup boot' (или ставке менија 'Reboot into Easy Anti-Cheat'), затим поново покрените ову скрипту да проверите EAC језгро."
 _eac2_err_kernelstub="Није могуће ажурирати аргументе језгра преко kernelstub-а."
+zram_cachyos_msg="ZRAM/ZSWAP се не може покренути јер cachyos-settings захтева zram-generator. Уместо тога користите ZRAM конфигурацију коју пружа CachyOS."

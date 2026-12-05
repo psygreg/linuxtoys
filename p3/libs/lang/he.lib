@@ -262,3 +262,4 @@ _eac2_err_cachyos_setup="ההגדרה של CachyOS EAC לא הושלמה. בדו
 _eac2_attention_cachyos_status="מצב CachyOS EAC: הרץ 'sudo eac-setup' ותקן את הבדיקות שנכשלו."
 _eac2_report_cachyos_pending="רשומת האתחול של CachyOS EAC מוכנה. אתחל ממנה עם 'sudo eac-setup boot' (או רשומת התפריט 'Reboot into Easy Anti-Cheat'), ולאחר מכן הרץ שוב את הסקריפט הזה כדי לאמת את ליבת EAC."
 _eac2_err_kernelstub="לא ניתן לעדכן את הארגומנטים של הליבה דרך kernelstub."
+zram_cachyos_msg="לא ניתן להפעיל את ZRAM/ZSWAP מכיוון ש-cachyos-settings דורש את zram-generator. השתמש במקום זאת בתצורת ה-ZRAM שמספק CachyOS."

@@ -261,3 +261,4 @@ _eac2_err_cachyos_setup="Танзими CachyOS EAC анҷом наёфт. Ху�
 _eac2_attention_cachyos_status="Ҳолати CachyOS EAC: 'sudo eac-setup'-ро иҷро кунед ва санҷишҳои нокомшударо ислоҳ кунед."
 _eac2_report_cachyos_pending="Сабти боркунии CachyOS EAC омода аст. Онро бо 'sudo eac-setup boot' (ё сабти менюи 'Reboot into Easy Anti-Cheat') бор кунед, сипас барои тафтиши ядрои EAC ин скриптро дубора иҷро кунед."
 _eac2_err_kernelstub="Тавассути kernelstub аргументҳои ядроиро навсозӣ кардан ғайриимкон аст."
+zram_cachyos_msg="ZRAM/ZSWAP иҷро шуда наметавонад, зеро cachyos-settings ба zram-generator ниёз дорад. Ба ҷои он танзимоти ZRAM-ро, ки CachyOS пешниҳод мекунад, истифода баред."

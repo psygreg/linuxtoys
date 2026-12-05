@@ -262,3 +262,4 @@ _eac2_err_cachyos_setup="Níor críochnaíodh socrúchán CachyOS EAC. Seiceáil
 _eac2_attention_cachyos_status="Stádas CachyOS EAC: rith 'sudo eac-setup' agus sásaigh na seiceálacha ar theip orthu."
 _eac2_report_cachyos_pending="Tá iontráil tosaithe CachyOS EAC réidh. Tosaigh í le 'sudo eac-setup boot' (nó iontráil an roghchláir 'Reboot into Easy Anti-Cheat'), ansin rith an script seo arís chun eithne EAC a fhíorú."
 _eac2_err_kernelstub="Ní féidir na hargóintí eithne a nuashonrú trí kernelstub."
+zram_cachyos_msg="Ní féidir ZRAM/ZSWAP a rith mar go n-éilíonn cachyos-settings zram-generator. Úsáid cumraíocht ZRAM a sholáthraíonn CachyOS ina ionad."

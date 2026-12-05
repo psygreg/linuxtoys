@@ -261,3 +261,4 @@ _eac2_err_cachyos_setup="CachyOS EAC kurulumu tamamlanmadı. Terminal çıktıs�
 _eac2_attention_cachyos_status="CachyOS EAC durumu: 'sudo eac-setup' komutunu çalıştırın ve başarısız denetimleri düzeltin."
 _eac2_report_cachyos_pending="CachyOS EAC önyükleme girdisi hazır. 'sudo eac-setup boot' (veya 'Reboot into Easy Anti-Cheat' menü girdisi) ile önyükleyin, ardından EAC çekirdeğini doğrulamak için bu betiği yeniden çalıştırın."
 _eac2_err_kernelstub="Çekirdek bağımsız değişkenleri kernelstub aracılığıyla güncellenemiyor."
+zram_cachyos_msg="cachyos-settings, zram-generator gerektirdiğinden ZRAM/ZSWAP çalıştırılamaz. Bunun yerine CachyOS tarafından sağlanan ZRAM yapılandırmasını kullanın."

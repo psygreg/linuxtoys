@@ -261,3 +261,4 @@ _eac2_err_cachyos_setup="CachyOS EAC-ის კონფიგურაცია
 _eac2_attention_cachyos_status="CachyOS EAC-ის სტატუსი: გაუშვით 'sudo eac-setup' და გამოასწორეთ წარუმატებელი შემოწმებები."
 _eac2_report_cachyos_pending="CachyOS EAC-ის ჩატვირთვის ჩანაწერი მზადაა. ჩატვირთეთ ის 'sudo eac-setup boot'-ით (ან მენიუს ჩანაწერით 'Reboot into Easy Anti-Cheat'), შემდეგ კვლავ გაუშვით ეს სკრიპტი EAC-ის ბირთვის შესამოწმებლად."
 _eac2_err_kernelstub="ბირთვის არგუმენტების განახლება kernelstub-ის მეშვეობით შეუძლებელია."
+zram_cachyos_msg="ZRAM/ZSWAP ვერ გაეშვება, რადგან cachyos-settings-ს სჭირდება zram-generator. სანაცვლოდ გამოიყენეთ CachyOS-ის მიერ მოწოდებული ZRAM კონფიგურაცია."

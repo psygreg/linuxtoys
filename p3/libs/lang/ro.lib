@@ -260,3 +260,4 @@ _eac2_err_cachyos_setup="Configurarea CachyOS EAC nu s-a finalizat. Verificați 
 _eac2_attention_cachyos_status="Starea CachyOS EAC: rulați 'sudo eac-setup' și remediați verificările eșuate."
 _eac2_report_cachyos_pending="Intrarea de pornire CachyOS EAC este pregătită. Porniți-o cu 'sudo eac-setup boot' (sau cu intrarea de meniu 'Reboot into Easy Anti-Cheat'), apoi rulați din nou acest script pentru a verifica kernelul EAC."
 _eac2_err_kernelstub="Nu se pot actualiza argumentele kernelului prin kernelstub."
+zram_cachyos_msg="ZRAM/ZSWAP nu poate fi rulat deoarece cachyos-settings necesită zram-generator. Folosiți în schimb configurația ZRAM oferită de CachyOS."

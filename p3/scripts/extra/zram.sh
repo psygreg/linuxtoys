@@ -9,6 +9,15 @@
 # reboot: yes
 # cachyos-mirrors-required: 0
 
+# cachyos-settings depends on zram-generator and already manages zram, so the
+# ZSWAP path would fail while trying to remove zram-generator. Refuse before
+# askpass instead of starting a package transaction that cannot complete.
+if command -v pacman &>/dev/null && pacman -Qi cachyos-settings &>/dev/null; then
+    : "${zram_cachyos_msg:=ZRAM/ZSWAP cannot run because cachyos-settings requires zram-generator. Use the ZRAM configuration provided by CachyOS instead.}"
+    warn "$zram_cachyos_msg"
+    exit 100
+fi
+
 setup_zram () {
     if is_arch; then
         pkg_install zram-generator
