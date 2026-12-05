@@ -219,3 +219,16 @@
 
 ## 2026-12-05 04:49 — session ses_dbbd
 - I’ll fix both and add a web-release fallback that doesn’t need the API.
+
+## 2026-12-05 19:12 — session ses_db86
+- It's available locally for testing at /home/psygreg/key.b64 if you need for testing.
+
+## 2026-12-05 19:17 — session ses_db86
+- I'll patch the workflow to decode it, trust the `GPG_KEY_ID` fingerprint, and sign with that fingerprint; I'll also let the DEB build script accept the fingerprint instead of the hardcoded email.
+
+## 2026-12-05 19:23 — session ses_db86
+- Let me update the architecture doc to reflect the new key handling, then review the diff.
+- Let me also confirm the existing optional passphrase path still works with an ECDSA key, since the workflow retains it for future rotations.
+- Let me add backward-compatibility checks for the armored-key secret and the `GPG_OWNERTRUST` fallback, since the patched block supports both.
+- The exact workflow block now passes end-to-end with a real ECDSA P-384 key and rejects the stub with a clear error.
+- The exact workflow import block is verified for the no-passphrase path.

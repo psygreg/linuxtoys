@@ -47,6 +47,11 @@ fi
 LT_VERSION="$1"
 OUTPUT_PATH="$2"
 
+# The release workflow imports the signing key and passes its fingerprint via
+# DEB_SIGN_KEYID (dpkg-buildpackage's standard variable); local runs keep the
+# historical maintainer UID as the selector.
+SIGN_KEY_ID="${DEB_SIGN_KEYID:-psygreg@icloud.com}"
+
 if (( NATIVE_MODE )); then
     # --- Local native construction (ARM64 development builds) ---
     # Hardened local native-only DEB construction: the host architecture must
@@ -477,13 +482,13 @@ fi
             ppa_test_upload
             sleep 1
         else
-            debuild -S -sa -kpsygreg@icloud.com
+            debuild -S -sa -k"$SIGN_KEY_ID"
             sleep 1
             ppa_test_upload
             sleep 1
         fi
     else
-        debuild -S -sa -kpsygreg@icloud.com
+        debuild -S -sa -k"$SIGN_KEY_ID"
         sleep 1
         dput ppa:psygreg/linuxtoys "../linuxtoys_$LT_VERSION-1_source.changes"
         sleep 1
