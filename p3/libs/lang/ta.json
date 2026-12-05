@@ -810,5 +810,7 @@
   "nix_hardware_no_changes": "No option changes to save.",
   "nix_hardware_queued": "Hardware options queued.",
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
-  "badge_tooltip_nix_hardware": "Nix hardware"
+  "badge_tooltip_nix_hardware": "Nix hardware",
+  "biometry_setup": "உயிரியல் அளவீட்டு அமைப்பு",
+  "biometry_setup_desc": "கைரேகை ஸ்கேனிங் சாதனங்களை உள்ளமைத்து கைரேகைகளைப் பதிவு செய்யவும்."
 }

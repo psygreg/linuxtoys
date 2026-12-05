@@ -810,5 +810,7 @@
   "nix_hardware_no_changes": "No option changes to save.",
   "nix_hardware_queued": "Hardware options queued.",
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
-  "badge_tooltip_nix_hardware": "Nix hardware"
+  "badge_tooltip_nix_hardware": "Nix hardware",
+  "biometry_setup": "Pag-setup ng Biometry",
+  "biometry_setup_desc": "I-configure ang mga fingerprint scanning device at irehistro ang mga fingerprint."
 }

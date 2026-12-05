@@ -810,5 +810,7 @@
   "nix_hardware_no_changes": "No option changes to save.",
   "nix_hardware_queued": "Hardware options queued.",
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
-  "badge_tooltip_nix_hardware": "Nix hardware"
+  "badge_tooltip_nix_hardware": "Nix hardware",
+  "biometry_setup": "ဇီဝတိုင်းတာမှု သတ်မှတ်ခြင်း",
+  "biometry_setup_desc": "လက်ဗွေစကင်နာကိရိယာများကို စီစဉ်ပြီး လက်ဗွေများကို မှတ်ပုံတင်ပါ။"
 }

@@ -232,3 +232,7 @@
 - Let me add backward-compatibility checks for the armored-key secret and the `GPG_OWNERTRUST` fallback, since the patched block supports both.
 - The exact workflow block now passes end-to-end with a real ECDSA P-384 key and rejects the stub with a clear error.
 - The exact workflow import block is verified for the no-passphrase path.
+
+## 2026-12-05 22:29 — session ses_db7d
+- Install all dependencies for target systems
+- The fingerprint enrolling process should only error out and cause auto-reversion if the fingerprint scanning device isn't compatible with fprintd, otherwise, exit with 100 (cancelled).

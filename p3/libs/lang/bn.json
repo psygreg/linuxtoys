@@ -810,5 +810,7 @@
   "nix_hardware_no_changes": "No option changes to save.",
   "nix_hardware_queued": "Hardware options queued.",
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
-  "badge_tooltip_nix_hardware": "Nix hardware"
+  "badge_tooltip_nix_hardware": "Nix hardware",
+  "biometry_setup": "বায়োমেট্রি সেটআপ",
+  "biometry_setup_desc": "ফিঙ্গারপ্রিন্ট স্ক্যানিং ডিভাইস কনফিগার করুন এবং ফিঙ্গারপ্রিন্ট নিবন্ধন করুন।"
 }
