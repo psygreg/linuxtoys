@@ -13,8 +13,8 @@ Constants:
     HOMEBREW_STARTUP_DELAY: Seconds after startup before the first
         Homebrew catalog refresh.
     HOMEBREW_PAGE_SIZE: Items mounted per page in lazy lists. It is used
-        by every lazy list (Homebrew, AppImage and AUR), not only by
-        Homebrew.
+        by every lazy list (search results, Homebrew, AppImage and AUR),
+        not only by Homebrew.
     RENDER_CHUNK_SIZE: Items mounted per batch while rendering.
     SCROLL_LOAD_MARGIN: Distance from the end of the list, in rows,
         that triggers loading the next page.
@@ -65,6 +65,7 @@ from .app_page_translate import (
 )
 from .dialog_screen import ReportBugDialog
 from .helper import (
+    SEARCH_DEBOUNCE_SECONDS,
     appimage_category_info,
     get_categories,
     get_category_cache,
@@ -812,7 +813,7 @@ class HomeScreen(
         filters = self._active_search_filters()
         loop = asyncio.get_running_loop()
         self._search_timer = loop.call_later(
-            0.3,
+            SEARCH_DEBOUNCE_SECONDS,
             lambda: self.run_worker(
                 lambda: self._execute_search_worker(query, filters),
                 thread=True,
@@ -827,14 +828,15 @@ class HomeScreen(
                 view.focus_results()
 
     def _schedule_skills_search(self, query: str) -> None:
-        """Run a skills search after 0.4 s without new input.
-        The delay is longer than the other searches because each skills
-        search is a network call.
+        """Run a skills search after the shared debounce without new input.
+
+        Each skills search is a network call, so it must never run once per
+        keystroke.
         """
         if self._skills_search_timer:
             self._skills_search_timer.stop()
         self._skills_search_timer = self.set_timer(
-            0.4, partial(self._run_skills_search, query)
+            SEARCH_DEBOUNCE_SECONDS, partial(self._run_skills_search, query)
         )
 
     def _run_skills_search(self, query: str) -> None:
@@ -895,7 +897,7 @@ class HomeScreen(
         # Guard against out-of-order race conditions when typing quickly
         if self.query_one("#search-input", Input).value.strip() != query:
             return
-        await self._render_items(items)
+        await self._render_items(items, lazy=True)
 
     def _home_items(self) -> list[dict]:
         """Top-level items: Specials button first, then the cached categories."""

@@ -10,7 +10,7 @@ SEARCH_ENTRY_PADDING_CHARS = 2
 # Gtk.SearchEntry's icon area is not included in width-chars, so active text
 # needs this extra allowance to remain fully visible next to the icons.
 SEARCH_ENTRY_ICON_ALLOWANCE_CHARS = 4
-SEARCH_DEBOUNCE_MS = 300
+SEARCH_DEBOUNCE_MS = 500
 
 class SearchCtl:
     def _aur_search_mode_active(self):

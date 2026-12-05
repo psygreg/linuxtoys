@@ -236,3 +236,16 @@
 - run0-sudo (systemd) authenticates every command through
 - # Homebrew's non-interactive installer probes sudo with `sudo -n -v` and
 - It should also prefer polkit like the rest of the app now does instead of sudo for privilege escalation, unless somehow homebrew itself requires sudo.
+
+## 2026-12-05 00:46 — session ses_dbc5
+- - Any sufficiently relevant changes must be reflected in the file.
+- - **Rust:** Follow Rust best practices (e.g., idiomatic usage, error handling via `Result`).
+- Now let me find the internal dialog system and any remaining zenity usage.
+- Can you check if there are still any dialogs within the app using zenity instead of our new internal dialog system, and if found, redirect them?
+
+## 2026-12-05 00:49 — session ses_dbc5
+- Let me inspect the library's dialog helpers for any that still build zenity command lines internally rather than calling the internal dialog commands directly.
+- Let me check for any script or Python code invoking the compatibility subcommand or a `dialog_prompt.py` process directly.
+- Let me build a small temporary harness to prove the redirection works — both statically (no external invocations) and functionally (the `zenity` bridge routes into the internal engine).
+- Let me run an exhaustive tree-wide scan (all file types, hidden files included) to rule out anything the indexed search may have skipped.
+- Let me also check for zenity-flag patterns used without the binary name, to catch any partially migrated script.

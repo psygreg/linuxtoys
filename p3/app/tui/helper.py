@@ -48,6 +48,10 @@ _category_cache: CategoryCache | None = None
 _script_cache: ScriptCache | None = None
 _search_engine: SearchEngine | None = None
 _cache_lock = threading.Lock()
+# Search waits for typing to settle before running an expensive catalog query.
+# Keep the GUI and every TUI search scope on the same delay.
+SEARCH_DEBOUNCE_SECONDS = 0.5
+
 SPECIALS_PREFIX = "specials://"
 SPECIALS_ROOT = "specials://root"
 HOMEBREW_PREFIX = "homebrew://"

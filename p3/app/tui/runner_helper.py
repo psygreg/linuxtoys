@@ -58,6 +58,7 @@ from .dialog_screen import (
     VersionGateDialog,
 )
 from .helper import (
+    SEARCH_DEBOUNCE_SECONDS,
     SPECIALS_ROOT,
     ScriptResult,
     _classify_exit_code,
@@ -770,7 +771,7 @@ class ScriptRunnerMixin:
         if self._nix_search_timer:
             self._nix_search_timer.stop()
         self._nix_search_timer = self.set_timer(
-            0.3, partial(self._run_nix_search, query)
+            SEARCH_DEBOUNCE_SECONDS, partial(self._run_nix_search, query)
         )
 
     def _run_nix_search(self, query: str) -> None:
@@ -1590,11 +1591,11 @@ class ScriptRunnerMixin:
         )
 
     def _schedule_homebrew_search(self, query: str) -> None:
-        """Run a Homebrew search after 0.3 s without new input."""
+        """Run a Homebrew search after the shared debounce without new input."""
         if self._homebrew_search_timer:
             self._homebrew_search_timer.stop()
         self._homebrew_search_timer = self.set_timer(
-            0.3, partial(self._run_homebrew_search, query)
+            SEARCH_DEBOUNCE_SECONDS, partial(self._run_homebrew_search, query)
         )
 
     def _run_homebrew_search(self, query: str) -> None:
@@ -1661,7 +1662,7 @@ class ScriptRunnerMixin:
         if self._appimage_search_timer:
             self._appimage_search_timer.stop()
         self._appimage_search_timer = self.set_timer(
-            0.3, partial(self._run_appimage_search, query)
+            SEARCH_DEBOUNCE_SECONDS, partial(self._run_appimage_search, query)
         )
 
     def _run_appimage_search(self, query: str) -> None:
