@@ -2517,20 +2517,35 @@ class ManifestRunnerMixin:
             return
         self._execute_script_info(script)
 
+    @staticmethod
+    def _nix_generation_numbers(selection: dict) -> list[int]:
+        raw = selection.get("generations")
+        values = (
+            list(raw)
+            if isinstance(raw, (list, tuple, set))
+            else [selection.get("generation")]
+        )
+        numbers = set()
+        for value in values:
+            try:
+                number = int(value)
+            except (TypeError, ValueError):
+                continue
+            if number > 0:
+                numbers.add(number)
+        return sorted(numbers, reverse=True)
+
     def on_nix_generations_chosen(self, selection: dict | None) -> None:
         """Confirm and run a generation action returned by the TUI dialog."""
         if not selection:
             return
         action = str(selection.get("action") or "")
         scope = str(selection.get("scope") or "")
-        try:
-            generation = int(selection.get("generation") or 0)
-        except (TypeError, ValueError):
-            return
+        generations = self._nix_generation_numbers(selection)
         if (
             action not in ("activate", "delete")
             or scope not in nix_generations.SCOPES
-            or generation <= 0
+            or not generations
         ):
             return
         scope_name = translations.get(
@@ -2542,6 +2557,7 @@ class ManifestRunnerMixin:
             else "NixOS system",
         )
         if action == "activate":
+            generation = generations[0]
             title = translations.get(
                 "nix_generations_activate_confirm_title",
                 "Activate generation",
@@ -2554,7 +2570,8 @@ class ManifestRunnerMixin:
             confirm_label = translations.get(
                 "nix_generations_activate", "Activate"
             )
-        else:
+        elif len(generations) == 1:
+            generation = generations[0]
             title = translations.get(
                 "nix_generations_delete_confirm_title", "Delete generation"
             )
@@ -2567,6 +2584,24 @@ class ManifestRunnerMixin:
             confirm_label = translations.get(
                 "nix_generations_delete", "Delete"
             )
+        else:
+            title = translations.get(
+                "nix_generations_remove_confirm_title", "Remove generations"
+            )
+            message = translations.get(
+                "nix_generations_remove_confirm_message",
+                "Remove {count} selected generations from {scope}? The "
+                "generation records are removed; Nix garbage collection frees "
+                "the store paths later.",
+            ).format(count=len(generations), scope=scope_name)
+            confirm_label = translations.get(
+                "nix_generations_remove_selected", "Remove selected"
+            )
+        normalized = {
+            "action": action,
+            "scope": scope,
+            "generations": generations,
+        }
         self.app.push_screen(
             RemoveScriptScreen(
                 scope_name,
@@ -2575,7 +2610,7 @@ class ManifestRunnerMixin:
                 confirm_label=confirm_label,
             ),
             callback=lambda confirmed: self._run_nix_generation_action(
-                selection, confirmed
+                normalized, confirmed
             ),
         )
 
@@ -2586,9 +2621,16 @@ class ManifestRunnerMixin:
             return
         action = str(selection.get("action") or "")
         scope = str(selection.get("scope") or "")
-        generation = int(selection.get("generation") or 0)
+        generations = self._nix_generation_numbers(selection)
+        if (
+            action not in ("activate", "delete")
+            or scope not in nix_generations.SCOPES
+            or not generations
+        ):
+            return
         try:
             if action == "activate":
+                generation = generations[0]
                 script = nix_generations.materialize_switch(
                     scope,
                     generation,
@@ -2602,7 +2644,8 @@ class ManifestRunnerMixin:
                         "configuration from it.",
                     ),
                 )
-            else:
+            elif len(generations) == 1:
+                generation = generations[0]
                 script = nix_generations.materialize_delete(
                     scope,
                     generation,
@@ -2613,6 +2656,18 @@ class ManifestRunnerMixin:
                     description=translations.get(
                         "nix_generations_delete_action_desc",
                         "Delete this Nix generation record.",
+                    ),
+                )
+            else:
+                script = nix_generations.materialize_delete_many(
+                    [(scope, generation) for generation in generations],
+                    name=translations.get(
+                        "nix_generations_remove_action",
+                        "Remove {count} Nix generations",
+                    ).format(count=len(generations)),
+                    description=translations.get(
+                        "nix_generations_remove_action_desc",
+                        "Remove the selected Nix generation records.",
                     ),
                 )
         except Exception as exc:  # noqa: BLE001

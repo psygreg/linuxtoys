@@ -8,7 +8,7 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Label, Select, Static
+from textual.widgets import Button, Checkbox, Label, Select, Static
 
 from app import nix_generations
 
@@ -61,6 +61,12 @@ class NixGenerationsScreen(ModalScreen[dict | None]):
         min-width: 10;
         margin-left: 1;
     }
+    .nix-generation-row Checkbox {
+        width: auto;
+        height: 1;
+        min-width: 3;
+        margin-left: 1;
+    }
     #nix-generations-actions {
         height: auto;
         margin-top: 1;
@@ -79,6 +85,7 @@ class NixGenerationsScreen(ModalScreen[dict | None]):
         super().__init__()
         self._data: dict[str, dict] = {}
         self._action_widgets: dict[str, tuple[str, str, int]] = {}
+        self._selection_widgets: dict[str, tuple[str, int]] = {}
         self._load_running = False
         self._load_token = 0
         self._render_token = 0
@@ -108,6 +115,14 @@ class NixGenerationsScreen(ModalScreen[dict | None]):
             with VerticalScroll(id="nix-generations-list"):
                 yield Static("")
             with Horizontal(id="nix-generations-actions"):
+                yield Button(
+                    translations.get(
+                        "nix_generations_remove_selected", "Remove selected"
+                    ),
+                    id="nix-generations-remove",
+                    variant="error",
+                    disabled=True,
+                )
                 yield Button(
                     translations.get("nix_generations_refresh", "Refresh"),
                     id="nix-generations-refresh",
@@ -146,6 +161,8 @@ class NixGenerationsScreen(ModalScreen[dict | None]):
         # Invalidate a render that may still be mounting rows.
         self._render_token += 1
         self.query_one("#nix-generations-refresh", Button).disabled = True
+        self._selection_widgets = {}
+        self._update_remove_button()
         self._status(
             translations.get("nix_generations_loading", "Loading generations…")
         )
@@ -238,6 +255,21 @@ class NixGenerationsScreen(ModalScreen[dict | None]):
         value = select.value
         return value if isinstance(value, str) else ""
 
+    def _selected_generations(self) -> list[tuple[str, int]]:
+        selected: list[tuple[str, int]] = []
+        for checkbox in self.query(".nix-generation-row Checkbox"):
+            mapping = self._selection_widgets.get(checkbox.id or "")
+            if mapping is not None and checkbox.value:
+                selected.append(mapping)
+        return selected
+
+    def _update_remove_button(self) -> None:
+        try:
+            button = self.query_one("#nix-generations-remove", Button)
+        except Exception:
+            return
+        button.disabled = not self._selected_generations()
+
     async def _render_scope(self) -> None:
         self._render_token += 1
         token = self._render_token
@@ -248,6 +280,8 @@ class NixGenerationsScreen(ModalScreen[dict | None]):
         ):
             return
         self._action_widgets = {}
+        self._selection_widgets = {}
+        self._update_remove_button()
         scope = self._current_scope()
         if not scope:
             self._status(
@@ -301,13 +335,15 @@ class NixGenerationsScreen(ModalScreen[dict | None]):
             activate_id = make_widget_id(
                 f"nix-gen-activate-{scope}-{generation}"
             )
-            delete_id = make_widget_id(f"nix-gen-delete-{scope}-{generation}")
+            select_id = make_widget_id(
+                f"nix-gen-select-{scope}-{generation}"
+            )
             self._action_widgets[activate_id] = (
                 "activate",
                 scope,
                 generation,
             )
-            self._action_widgets[delete_id] = ("delete", scope, generation)
+            self._selection_widgets[select_id] = (scope, generation)
             container.mount(row)
             row.mount(
                 Static(text, markup=False),
@@ -317,10 +353,9 @@ class NixGenerationsScreen(ModalScreen[dict | None]):
                     variant="success",
                     disabled=current,
                 ),
-                Button(
-                    translations.get("nix_generations_delete", "Delete"),
-                    id=delete_id,
-                    variant="error",
+                Checkbox(
+                    "",
+                    id=select_id,
                     disabled=current,
                 ),
             )
@@ -329,9 +364,30 @@ class NixGenerationsScreen(ModalScreen[dict | None]):
         if event.select.id == "nix-generations-scope":
             await self._render_scope()
 
+    def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
+        if event.checkbox.id in self._selection_widgets:
+            self._update_remove_button()
+
     async def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
         button_id = event.button.id or ""
+        if button_id == "nix-generations-remove":
+            selected = self._selected_generations()
+            if not selected:
+                return
+            scope = selected[0][0]
+            generations = sorted(
+                {generation for _, generation in selected}, reverse=True
+            )
+            self._dismissed = True
+            self.dismiss(
+                {
+                    "action": "delete",
+                    "scope": scope,
+                    "generations": generations,
+                }
+            )
+            return
         if button_id == "nix-generations-refresh":
             await self._refresh()
             return

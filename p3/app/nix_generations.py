@@ -405,6 +405,58 @@ def _clean_label(value: object, fallback: str) -> str:
     return text or fallback
 
 
+def _write_script(
+    display_name: str,
+    display_description: str,
+    commands: list[str],
+) -> str:
+    """Write an executable generation action script and return its path."""
+    script_fd, script_path = tempfile.mkstemp(
+        prefix="linuxtoys-nix-generation-", suffix=".sh"
+    )
+    with os.fdopen(script_fd, "w", encoding="utf-8") as handle:
+        handle.write(
+            "#!/usr/bin/env bash\n"
+            f"# name: {display_name}\n"
+            f"# description: {display_description}\n"
+            "# icon: nix.svg\n"
+            "# architectures: x86_64, aarch64\n"
+            "set -eo pipefail\n"
+            'source "$SCRIPT_DIR/libs/linuxtoys.bash"\n'
+            'source "$SCRIPT_DIR/libs/nixsys.bash"\n'
+        )
+        for command in commands:
+            handle.write(f"{command}\n")
+    os.chmod(script_path, 0o700)
+    return script_path
+
+
+def _script_info(
+    display_name: str,
+    display_description: str,
+    script_path: str,
+    *,
+    cleanup: bool,
+) -> dict[str, object]:
+    info: dict[str, object] = {
+        "name": display_name,
+        "description": display_description,
+        "icon": "nix.svg",
+        "path": script_path,
+        "version": "",
+        "is_script": True,
+        "is_subcategory": False,
+        "revert": "no",
+        "reboot": "no",
+        "repo": "",
+        "registry": "no",
+        "nix_action": True,
+    }
+    if cleanup:
+        info["cleanup_path"] = script_path
+    return info
+
+
 def _materialize(
     scope: str,
     generation: object,
@@ -433,39 +485,17 @@ def _materialize(
         "nix_generation_switch" if action == "activate"
         else "nix_generation_delete"
     )
-    script_fd, script_path = tempfile.mkstemp(
-        prefix="linuxtoys-nix-generation-", suffix=".sh"
+    script_path = _write_script(
+        display_name,
+        display_description,
+        [f"{function} {shlex.quote(scope)} {number}"],
     )
-    with os.fdopen(script_fd, "w", encoding="utf-8") as handle:
-        handle.write(
-            "#!/usr/bin/env bash\n"
-            f"# name: {display_name}\n"
-            f"# description: {display_description}\n"
-            "# icon: nix.svg\n"
-            "# architectures: x86_64, aarch64\n"
-            "set -eo pipefail\n"
-            'source "$SCRIPT_DIR/libs/linuxtoys.bash"\n'
-            'source "$SCRIPT_DIR/libs/nixsys.bash"\n'
-            f"{function} {shlex.quote(scope)} {number}\n"
-        )
-    os.chmod(script_path, 0o700)
-    info: dict[str, object] = {
-        "name": display_name,
-        "description": display_description,
-        "icon": "nix.svg",
-        "path": script_path,
-        "version": "",
-        "is_script": True,
-        "is_subcategory": False,
-        "revert": "no",
-        "reboot": "no",
-        "repo": "",
-        "registry": "no",
-        "nix_action": True,
-    }
-    if action == "delete":
-        info["cleanup_path"] = script_path
-    return info
+    return _script_info(
+        display_name,
+        display_description,
+        script_path,
+        cleanup=action == "delete",
+    )
 
 
 def materialize_switch(
@@ -486,3 +516,49 @@ def materialize_delete(
 ) -> dict[str, object]:
     """Create the terminal script that deletes one generation record."""
     return _materialize(scope, generation, "delete", name, description)
+
+
+def materialize_delete_many(
+    selections: list[tuple[str, object]],
+    name: object = "",
+    description: object = "",
+) -> dict[str, object]:
+    """Create one terminal script that deletes several generation records."""
+    if not selections:
+        raise GenerationError("No Nix generations selected")
+    commands: list[str] = []
+    numbers: list[int] = []
+    seen: set[tuple[str, int]] = set()
+    for scope, generation in selections:
+        if scope not in SCOPES:
+            raise GenerationError("Invalid Nix generation scope")
+        number = _generation_number(generation)
+        key = (scope, number)
+        if key in seen:
+            continue
+        seen.add(key)
+        commands.append(
+            f"nix_generation_delete {shlex.quote(scope)} {number}"
+        )
+        numbers.append(number)
+    displayed = ", ".join(
+        str(number) for number in sorted(set(numbers), reverse=True)
+    )
+    default_name = (
+        f"Remove Nix generation {displayed}"
+        if len(seen) == 1
+        else f"Remove Nix generations {displayed}"
+    )
+    display_name = _clean_label(name, default_name)
+    display_description = _clean_label(
+        description, "Remove the selected Nix generation records."
+    )
+    script_path = _write_script(
+        display_name, display_description, commands
+    )
+    return _script_info(
+        display_name,
+        display_description,
+        script_path,
+        cleanup=True,
+    )

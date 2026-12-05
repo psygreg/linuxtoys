@@ -83,6 +83,17 @@ class NixGenerationsDialog(Gtk.Dialog):
             content.pack_start(empty, False, False, 0)
 
         action_area = self.get_action_area()
+        self.remove_button = Gtk.Button(
+            label=self._t(
+                "nix_generations_remove_selected", "Remove selected"
+            )
+        )
+        self.remove_button.get_style_context().add_class(
+            "destructive-action"
+        )
+        self.remove_button.set_sensitive(False)
+        self.remove_button.connect("clicked", self._on_remove_clicked)
+        action_area.pack_start(self.remove_button, False, False, 0)
         self.refresh_button = Gtk.Button(
             label=self._t("nix_generations_refresh", "Refresh")
         )
@@ -125,7 +136,11 @@ class NixGenerationsDialog(Gtk.Dialog):
         scroller.add(listbox)
         page.pack_start(scroller, True, True, 0)
 
-        self._pages[scope] = {"status": status, "list": listbox}
+        self._pages[scope] = {
+            "status": status,
+            "list": listbox,
+            "checks": {},
+        }
         return page
 
     def _on_refresh_clicked(self, _button: Any) -> None:
@@ -256,7 +271,9 @@ class NixGenerationsDialog(Gtk.Dialog):
                 page,
                 self._t("nix_generations_loading", "Loading generations…"),
             )
+            page["checks"].clear()
             self._clear_box(page["list"])
+        self._update_remove_button()
 
         def worker():
             try:
@@ -314,6 +331,7 @@ class NixGenerationsDialog(Gtk.Dialog):
             for record in generations:
                 page["list"].add(self._build_row(scope, record))
             page["list"].show_all()
+        self._update_remove_button()
         return False
 
     def _build_row(
@@ -353,10 +371,15 @@ class NixGenerationsDialog(Gtk.Dialog):
         activate = Gtk.Button(
             label=self._t("nix_generations_activate", "Activate")
         )
-        activate.connect("clicked", self._on_action, scope, record, "activate")
-        delete = Gtk.Button(label=self._t("nix_generations_delete", "Delete"))
-        delete.get_style_context().add_class("destructive-action")
-        delete.connect("clicked", self._on_action, scope, record, "delete")
+        activate.connect("clicked", self._on_activate, scope, record)
+        select = Gtk.CheckButton()
+        selection_label = self._t(
+            "nix_generations_select_for_removal", "Select for removal"
+        )
+        select.set_tooltip_text(selection_label)
+        select.get_accessible().set_name(selection_label)
+        select.connect("toggled", self._on_check_toggled)
+        generation = int(record.get("id") or 0)
         if is_current:
             tooltip = self._t(
                 "nix_generations_current_tooltip",
@@ -364,43 +387,120 @@ class NixGenerationsDialog(Gtk.Dialog):
             )
             activate.set_sensitive(False)
             activate.set_tooltip_text(tooltip)
-            delete.set_sensitive(False)
-            delete.set_tooltip_text(tooltip)
+            select.set_sensitive(False)
+            select.set_tooltip_text(tooltip)
+        elif generation > 0:
+            self._pages[scope]["checks"][generation] = select
         box.pack_start(activate, False, False, 0)
-        box.pack_start(delete, False, False, 0)
+        box.pack_start(select, False, False, 0)
         row.add(box)
         return row
 
-    def _on_action(
+    def _on_check_toggled(self, _check: Any) -> None:
+        self._update_remove_button()
+
+    def _selected_generations(self) -> list[tuple[str, int]]:
+        selected: list[tuple[str, int]] = []
+        for scope in self._scopes:
+            checks = self._pages.get(scope, {}).get("checks", {})
+            for generation in sorted(checks, reverse=True):
+                if checks[generation].get_active():
+                    selected.append((scope, generation))
+        return selected
+
+    def _update_remove_button(self) -> None:
+        if hasattr(self, "remove_button"):
+            self.remove_button.set_sensitive(
+                bool(self._selected_generations())
+            )
+
+    def _scope_list(self, scopes: list[str]) -> str:
+        names = [self._scope_name(scope) for scope in scopes]
+        if len(names) < 2:
+            return "".join(names)
+        return "{} and {}".format(", ".join(names[:-1]), names[-1])
+
+    def _show_error(self, message: str) -> None:
+        run_message_dialog(
+            self,
+            title=self._t("nix_generations_title", "Nix generations"),
+            secondary_text=message,
+            message_type=Gtk.MessageType.ERROR,
+            buttons=[("OK", Gtk.ResponseType.OK)],
+            default_response=Gtk.ResponseType.OK,
+        )
+
+    def _on_activate(
         self,
         _button: Any,
         scope: str,
         record: dict[str, Any],
-        action: str,
     ) -> None:
         generation = int(record.get("id") or 0)
         if generation <= 0:
             return
-        scope_name = self._scope_name(scope)
-        if action == "activate":
-            title = self._t(
+        response = run_message_dialog(
+            self,
+            title=self._t(
                 "nix_generations_activate_confirm_title",
                 "Activate generation",
-            )
-            message = self._t(
+            ),
+            secondary_text=self._t(
                 "nix_generations_activate_confirm_message",
                 "Activate generation {generation} ({scope})? The running "
                 "configuration will be replaced.",
-            ).format(generation=generation, scope=scope_name)
-            action_label = self._t("nix_generations_activate", "Activate")
-            buttons = [
+            ).format(
+                generation=generation,
+                scope=self._scope_name(scope),
+            ),
+            message_type=Gtk.MessageType.WARNING,
+            buttons=[
                 (
                     self._t("cancel_btn_label", "Cancel"),
                     Gtk.ResponseType.CANCEL,
                 ),
-                (action_label, Gtk.ResponseType.OK),
-            ]
-        else:
+                (
+                    self._t("nix_generations_activate", "Activate"),
+                    Gtk.ResponseType.OK,
+                ),
+            ],
+            default_response=Gtk.ResponseType.CANCEL,
+        )
+        if response != Gtk.ResponseType.OK:
+            return
+        try:
+            script = nix_generations.materialize_switch(
+                scope,
+                generation,
+                name=self._t(
+                    "nix_generations_activate_action",
+                    "Activate Nix generation {generation}",
+                ).format(generation=generation),
+                description=self._t(
+                    "nix_generations_activate_action_desc",
+                    "Activate this Nix generation and rebuild the running "
+                    "configuration from it.",
+                ),
+            )
+        except Exception as error:
+            self._show_error(str(error))
+            return
+        self.result_script = script
+        self.response(Gtk.ResponseType.OK)
+
+    def _on_remove_clicked(self, _button: Any) -> None:
+        if self._destroyed:
+            return
+        selected = self._selected_generations()
+        if not selected:
+            return
+        scopes = [
+            scope
+            for scope in self._scopes
+            if any(item[0] == scope for item in selected)
+        ]
+        if len(selected) == 1:
+            scope, generation = selected[0]
             title = self._t(
                 "nix_generations_delete_confirm_title", "Delete generation"
             )
@@ -409,9 +509,33 @@ class NixGenerationsDialog(Gtk.Dialog):
                 "Delete generation {generation} ({scope})? The generation "
                 "record is removed; Nix garbage collection frees the store "
                 "paths later.",
-            ).format(generation=generation, scope=scope_name)
+            ).format(
+                generation=generation,
+                scope=self._scope_name(scope),
+            )
             action_label = self._t("nix_generations_delete", "Delete")
-            buttons = [
+        else:
+            title = self._t(
+                "nix_generations_remove_confirm_title", "Remove generations"
+            )
+            message = self._t(
+                "nix_generations_remove_confirm_message",
+                "Remove {count} selected generations from {scope}? The "
+                "generation records are removed; Nix garbage collection frees "
+                "the store paths later.",
+            ).format(
+                count=len(selected),
+                scope=self._scope_list(scopes),
+            )
+            action_label = self._t(
+                "nix_generations_remove_selected", "Remove selected"
+            )
+        response = run_message_dialog(
+            self,
+            title=title,
+            secondary_text=message,
+            message_type=Gtk.MessageType.WARNING,
+            buttons=[
                 (
                     self._t("cancel_btn_label", "Cancel"),
                     Gtk.ResponseType.CANCEL,
@@ -421,35 +545,14 @@ class NixGenerationsDialog(Gtk.Dialog):
                     Gtk.ResponseType.OK,
                     "destructive-action",
                 ),
-            ]
-
-        response = run_message_dialog(
-            self,
-            title=title,
-            secondary_text=message,
-            message_type=Gtk.MessageType.WARNING,
-            buttons=buttons,
+            ],
             default_response=Gtk.ResponseType.CANCEL,
         )
         if response != Gtk.ResponseType.OK:
             return
-
         try:
-            if action == "activate":
-                script = nix_generations.materialize_switch(
-                    scope,
-                    generation,
-                    name=self._t(
-                        "nix_generations_activate_action",
-                        "Activate Nix generation {generation}",
-                    ).format(generation=generation),
-                    description=self._t(
-                        "nix_generations_activate_action_desc",
-                        "Activate this Nix generation and rebuild the running "
-                        "configuration from it.",
-                    ),
-                )
-            else:
+            if len(selected) == 1:
+                scope, generation = selected[0]
                 script = nix_generations.materialize_delete(
                     scope,
                     generation,
@@ -462,15 +565,20 @@ class NixGenerationsDialog(Gtk.Dialog):
                         "Delete this Nix generation record.",
                     ),
                 )
+            else:
+                script = nix_generations.materialize_delete_many(
+                    selected,
+                    name=self._t(
+                        "nix_generations_remove_action",
+                        "Remove {count} Nix generations",
+                    ).format(count=len(selected)),
+                    description=self._t(
+                        "nix_generations_remove_action_desc",
+                        "Remove the selected Nix generation records.",
+                    ),
+                )
         except Exception as error:
-            run_message_dialog(
-                self,
-                title=self._t("nix_generations_title", "Nix generations"),
-                secondary_text=str(error),
-                message_type=Gtk.MessageType.ERROR,
-                buttons=[("OK", Gtk.ResponseType.OK)],
-                default_response=Gtk.ResponseType.OK,
-            )
+            self._show_error(str(error))
             return
         self.result_script = script
         self.response(Gtk.ResponseType.OK)
