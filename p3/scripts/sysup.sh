@@ -210,7 +210,8 @@ bun_update() {
     [ "$(id -u)" -ne 0 ] || return 0
     local bun_bin="" candidate
     for candidate in "$(type -P bun)" "${BUN_INSTALL:+$BUN_INSTALL/bin/bun}" "$HOME/.bun/bin/bun" \
-        /home/linuxbrew/.linuxbrew/bin/bun "$HOME/.linuxbrew/bin/bun"; do
+        /home/linuxbrew/.linuxbrew/bin/bun "$HOME/.linuxbrew/bin/bun" \
+        "$HOME/.brew/bin/bun" "$HOME/.hb/bin/bun"; do
         if [[ -n "$candidate" && -x "$candidate" ]]; then
             bun_bin=$candidate
             break

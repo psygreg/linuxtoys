@@ -57,6 +57,8 @@ def brew_executable():
         os.path.join(prefix, "bin", "brew") if prefix else None,
         "/home/linuxbrew/.linuxbrew/bin/brew",
         os.path.expanduser("~/.linuxbrew/bin/brew"),
+        os.path.expanduser("~/.brew/bin/brew"),
+        os.path.expanduser("~/.hb/bin/brew"),
     ]
     found = None
     for candidate in candidates:

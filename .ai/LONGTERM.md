@@ -229,3 +229,10 @@
 - - Resolves the actual amd64/x86_64 `.tar.gz` asset URL from the GitHub release API.
 - Since `jq` is a declared runtime dependency of LinuxToys (and bundled in the AppImage/Nix package), I restored it for the release metadata parsing instead of the brittle `grep`/`cut` approach.
 - It was also wrong on the measured boot and kernel module signature checks, I suspect because we didn't set an exception for the Universal Blue keys, which are also considered 'well known' (accepted) by EAC despite not being a first-party CA like Canonical for Ubuntu.
+
+## 2026-12-05 00:05 — session ses_dbc7
+- - All changes must remain **uncommitted** in the working directory.
+- - **Rust:** Follow Rust best practices (e.g., idiomatic usage, error handling via `Result`).
+- run0-sudo (systemd) authenticates every command through
+- # Homebrew's non-interactive installer probes sudo with `sudo -n -v` and
+- It should also prefer polkit like the rest of the app now does instead of sudo for privilege escalation, unless somehow homebrew itself requires sudo.

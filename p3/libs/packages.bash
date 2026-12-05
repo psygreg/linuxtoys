@@ -3806,7 +3806,8 @@ _bun_executable () {
     from_path=$(type -P bun) || from_path=""
     for candidate in "$from_path" "${BUN_INSTALL:+$BUN_INSTALL/bin/bun}" \
         "$HOME/.bun/bin/bun" "${HOMEBREW_PREFIX:+$HOMEBREW_PREFIX/bin/bun}" \
-        /home/linuxbrew/.linuxbrew/bin/bun "$HOME/.linuxbrew/bin/bun"; do
+        /home/linuxbrew/.linuxbrew/bin/bun "$HOME/.linuxbrew/bin/bun" \
+        "$HOME/.brew/bin/bun" "$HOME/.hb/bin/bun"; do
         if [[ -n "$candidate" && -f "$candidate" && -x "$candidate" ]]; then
             printf '%s\n' "$candidate"
             return 0
@@ -3839,13 +3840,56 @@ pkg_bun () {
     done
 }
 
-# Homebrew stays in the user's writable prefix, including on immutable hosts.
+# Homebrew's installer rejects prefixes longer than its Linux default. A
+# rootless install therefore uses the canonical ~/.linuxbrew only while that
+# path fits, then shorter hidden prefixes for long home directories.
+_brew_prefix_writable () {
+    local prefix="${1:-}"
+    [[ -n "$prefix" && "$prefix" = /* && "$prefix" != / ]] || return 1
+    if [[ -e "$prefix" || -L "$prefix" ]]; then
+        [[ -d "$prefix" && -w "$prefix" && -x "$prefix" ]]
+    else
+        [[ -w "$(dirname -- "$prefix")" ]]
+    fi
+}
+
+_brew_user_prefix () {
+    local default_prefix=/home/linuxbrew/.linuxbrew
+    local max_len home candidate inherited
+    max_len=${#default_prefix}
+    [[ -n "${HOME:-}" ]] || return 1
+
+    # Reuse an inherited writable prefix from an earlier shellenv, but never
+    # one that Homebrew's installer would reject as too long.
+    inherited="${HOMEBREW_PREFIX:-}"
+    inherited="${inherited%/}"
+    if [[ -n "$inherited" && "$inherited" = /* ]] \
+        && (( ${#inherited} <= max_len )) \
+        && _brew_prefix_writable "$inherited"; then
+        printf '%s\n' "$inherited"
+        return 0
+    fi
+
+    # Resolve the home path first: the installer canonicalizes the prefix and
+    # then enforces the same length limit.
+    home=$(readlink -f -- "$HOME" 2>/dev/null) || home="$HOME"
+    for candidate in "$home/.linuxbrew" "$home/.brew" "$home/.hb"; do
+        if (( ${#candidate} <= max_len )); then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Discover Homebrew in the standard prefix and the rootless fallbacks.
 _brew_executable () {
     local candidate
     local from_path
     from_path=$(type -P brew) || from_path=""
     for candidate in "$from_path" "${HOMEBREW_PREFIX:+$HOMEBREW_PREFIX/bin/brew}" \
-        /home/linuxbrew/.linuxbrew/bin/brew "$HOME/.linuxbrew/bin/brew"; do
+        /home/linuxbrew/.linuxbrew/bin/brew "$HOME/.linuxbrew/bin/brew" \
+        "$HOME/.brew/bin/brew" "$HOME/.hb/bin/brew"; do
         if [[ -n "$candidate" && -f "$candidate" && -x "$candidate" ]]; then
             printf '%s\n' "$candidate"
             return 0
@@ -4081,9 +4125,16 @@ _brew_uninstall_manager () {
         rm -f "$uninstall_file"
         return 1
     fi
-    askpass || { rm -f "$uninstall_file"; return 1; }
-    NONINTERACTIVE=1 /bin/bash "$uninstall_file" --path "$prefix" --force || status=$?
+    # User-owned prefixes need no elevation. A legacy root-owned prefix goes
+    # through sudo_, which prefers the polkit broker over a sudo password.
+    if _brew_prefix_writable "$prefix"; then
+        NONINTERACTIVE=1 /bin/bash "$uninstall_file" --path "$prefix" --force || status=$?
+    else
+        sudo_ env HOME="$HOME" NONINTERACTIVE=1 \
+            /bin/bash "$uninstall_file" --path "$prefix" --force || status=$?
+    fi
     rm -f "$uninstall_file"
     _brew_source_changed
-    (( status == 0 )) && [[ ! -x "$brew_bin" ]]
+    [[ ! -x "$brew_bin" ]] || return "$(( status != 0 ? status : 1 ))"
+    return 0
 }

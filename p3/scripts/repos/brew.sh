@@ -11,53 +11,45 @@ if ! brew_bin=$(_brew_executable); then
     trap 'rm -f "$brew_installer"' EXIT
     curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh -o "$brew_installer" \
         || die "Failed to download the Homebrew installer"
-    # Homebrew's non-interactive installer probes sudo with `sudo -n -v` and
-    # `sudo -n -l`. run0-sudo (systemd) authenticates every command through
-    # polkit, and a LinuxToys polkit session is also a root broker rather than
-    # a sudoers ticket, so those probes fail there. Install into the user's own
-    # prefix and skip sudo entirely: the default /home/linuxbrew prefix is
-    # root-owned and would need it.
-    brew_sudo=$(_sudo_command_path 2>/dev/null) || brew_sudo=""
+    # Homebrew's installer probes /usr/bin/sudo directly for its prefix setup,
+    # so a polkit broker cannot satisfy those probes. Prefer polkit anyway:
+    # create the standard prefix through the broker, hand it to the invoking
+    # user, and run the installer unprivileged. If polkit is unavailable or
+    # declined, fall back to a writable prefix owned by the user, which needs
+    # no elevation at all.
+    brew_system_prefix=/home/linuxbrew/.linuxbrew
     brew_prefix=""
-    brew_use_user_prefix=0
-    if [ -z "$brew_sudo" ] || _sudo_uses_run0_sudo "$brew_sudo"; then
-        brew_use_user_prefix=1
-    elif declare -F _lt_priv_status >/dev/null 2>&1 && _lt_priv_status; then
-        # The polkit broker is not a sudoers ticket, so the installer's
-        # `sudo -n` probes cannot use it; use the writable user prefix.
-        brew_use_user_prefix=1
-    elif "$brew_sudo" -n true 2>/dev/null; then
-        # A cached sudo ticket works with the installer's own sudo probes.
-        brew_use_user_prefix=0
-    else
-        # Polkit first: a successful (or declined) session still leaves the
-        # home-directory prefix available without another password prompt.
-        if _lt_priv_ensure >/dev/null 2>&1; then
-            brew_use_user_prefix=1
-        else
-            case $? in
-                4) brew_use_user_prefix=1 ;;
-                *) brew_use_user_prefix=0 ;;
-            esac
+    brew_inherited_prefix=""
+    if [[ -n "${HOMEBREW_PREFIX:-}" ]]; then
+        brew_inherited_prefix="${HOMEBREW_PREFIX%/}"
+    fi
+    if [[ -n "$brew_inherited_prefix" ]] \
+        && (( ${#brew_inherited_prefix} <= ${#brew_system_prefix} )) \
+        && _brew_prefix_writable "$brew_inherited_prefix"; then
+        brew_prefix="$brew_inherited_prefix"
+    elif _brew_prefix_writable "$brew_system_prefix"; then
+        brew_prefix="$brew_system_prefix"
+    elif _lt_priv_ensure >/dev/null 2>&1; then
+        brew_user=$(id -un 2>/dev/null) || brew_user=""
+        brew_group=$(id -gn 2>/dev/null) || brew_group=""
+        if [[ -n "$brew_user" && -n "$brew_group" ]] \
+            && _lt_priv_run install -d -o "$brew_user" -g "$brew_group" \
+                -m 0755 "$brew_system_prefix" >/dev/null 2>&1 \
+            && _brew_prefix_writable "$brew_system_prefix"; then
+            brew_prefix="$brew_system_prefix"
         fi
     fi
-    if (( brew_use_user_prefix )); then
-        # Ignore an inherited HOMEBREW_PREFIX that points at the unwritable
-        # system prefix (a shellenv from a previous attempt can export it even
-        # when the installation itself is gone).
-        brew_prefix="$HOME/.linuxbrew"
-        if [ -n "${HOMEBREW_PREFIX:-}" ] && [[ "$HOMEBREW_PREFIX" = /* ]] \
-            && { [ -w "$HOMEBREW_PREFIX" ] \
-                || [ -w "$(dirname -- "$HOMEBREW_PREFIX")" ]; }; then
-            brew_prefix="$HOMEBREW_PREFIX"
-        fi
+    if [[ -z "$brew_prefix" ]]; then
+        brew_prefix=$(_brew_user_prefix) \
+            || die "Home directory is too long for a user Homebrew prefix; enable polkit to install to $brew_system_prefix"
         mkdir -p -- "$brew_prefix" || die "Failed to create Homebrew prefix $brew_prefix"
-        env NONINTERACTIVE=1 HOMEBREW_NO_SUDO=1 HOMEBREW_PREFIX="$brew_prefix" \
-            /bin/bash "$brew_installer" || die "Failed to install Homebrew"
-    else
-        askpass command env NONINTERACTIVE=1 /bin/bash "$brew_installer" \
-            || die "Failed to install Homebrew"
     fi
+    # The installer's --path option is authoritative; HOMEBREW_PREFIX from an
+    # old shellenv is deliberately not inherited. HOMEBREW_NO_SUDO keeps the
+    # installer from probing /usr/bin/sudo after the prefix is prepared.
+    env -u HOMEBREW_PREFIX NONINTERACTIVE=1 HOMEBREW_NO_SUDO=1 \
+        /bin/bash "$brew_installer" --path "$brew_prefix" \
+        || die "Failed to install Homebrew"
     brew_bin=$(_brew_executable) || die "Homebrew is unavailable after installation"
     brew_prefix=$("$brew_bin" --prefix) || die "Unable to determine Homebrew prefix"
     brew_prefix64=$(printf '%s' "$brew_prefix" | base64 | tr -d '\n')
