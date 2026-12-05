@@ -1335,7 +1335,11 @@ class ScriptRunnerMixin:
             self.app.push_screen(
                 ErrorDialog(script_name, exit_code, action=action_verb),
                 callback=lambda wants_report: self._on_error_dialog_closed(
-                    wants_report, script_name, exit_code, terminal_text
+                    wants_report,
+                    script_name,
+                    exit_code,
+                    terminal_text,
+                    registry_name,
                 ),
             )
 
@@ -1405,19 +1409,24 @@ class ScriptRunnerMixin:
         script_name: str,
         exit_code: int,
         terminal_text: str,
+        feature: str | None = None,
     ) -> None:
         self._finish_script_run()
         if wants_report:
             self.run_worker(
                 lambda: self._submit_bug_report(
-                    script_name, exit_code, terminal_text
+                    script_name, exit_code, terminal_text, feature
                 ),
                 thread=True,
                 exclusive=False,
             )
 
     def _submit_bug_report(
-        self, script_name: str, exit_code: int, terminal_text: str
+        self,
+        script_name: str,
+        exit_code: int,
+        terminal_text: str,
+        feature: str | None = None,
     ) -> None:
         from requests.exceptions import ConnectionError, Timeout
 
@@ -1437,7 +1446,22 @@ class ScriptRunnerMixin:
                 title="Bug Report from LinuxToys (TUI)",
                 logs=terminal_text,
                 context=context,
+                feature=feature or script_name,
             )
+            if result and result.get("duplicate"):
+                issue_number = result.get("issue_number", "")
+                message = (
+                    "This log was already reported for this feature; "
+                    "no new issue was created."
+                )
+                if issue_number:
+                    message += f" (issue #{issue_number})"
+                self.app.call_from_thread(
+                    self.notify,
+                    message,
+                    severity="information",
+                )
+                return
             if result:
                 issue_number = result.get("issue_number", "")
                 self.app.call_from_thread(

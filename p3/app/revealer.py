@@ -263,15 +263,27 @@ class SupportFooter(Gtk.Box):
         def submit():
             try:
                 system_context = antenna.get_system_context()
-                antenna.submit_issue(
+                result = antenna.submit_issue(
                     title="User Report: Bug from GUI",
                     logs=comment,
                     context=system_context,
                     is_footer_triggered=True,
                     related_app=selected_app,
                     infer_related_app=False,
+                    feature=selected_app,
                 )
-                
+
+                if result is None:
+                    # Antenna already explained why the report was not filed
+                    # (for example, an outdated release).
+                    return
+
+                if result.get("duplicate"):
+                    GLib.idle_add(
+                        self._show_duplicate, parent_window, result
+                    )
+                    return
+
                 # Show success message on main thread
                 GLib.idle_add(self._show_success, parent_window)
             except Exception as e:
@@ -291,6 +303,34 @@ class SupportFooter(Gtk.Box):
                 "bug_report_submitted",
                 "Thank you! Your bug report has been submitted."
             ),
+            message_type=Gtk.MessageType.INFO,
+            buttons_type=Gtk.ButtonsType.OK,
+        )
+
+    def _show_duplicate(self, parent_window, issue_data):
+        """Show that an identical report already exists for this feature."""
+        issue_data = issue_data or {}
+        message = self.translations.get(
+            "bug_report_duplicate_message",
+            "A report with the same log was already submitted for this feature, "
+            "so no new issue was created.",
+        )
+        issue_number = issue_data.get("issue_number")
+        issue_url = issue_data.get("issue_url")
+        if issue_number or issue_url:
+            message = f"{message}\n\n" + self.translations.get(
+                "bug_report_duplicate_issue",
+                "Previous issue: #{issue_number}: {issue_url}",
+            ).format(
+                issue_number=issue_number or "-",
+                issue_url=issue_url or "-",
+            )
+        run_message_dialog(
+            parent_window,
+            title=self.translations.get(
+                "bug_report_duplicate_title", "Already Reported"
+            ),
+            secondary_text=message,
             message_type=Gtk.MessageType.INFO,
             buttons_type=Gtk.ButtonsType.OK,
         )

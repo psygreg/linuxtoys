@@ -180,6 +180,36 @@ class BugReporting:
             default_response=Gtk.ResponseType.OK,
         )
 
+    def _show_bug_report_duplicate_dialog(self, issue_data: dict = None):
+        """An identical log was already filed for this feature; do not resubmit."""
+        issue_data = issue_data or {}
+        message = self.translations.get(
+            "bug_report_duplicate_message",
+            "A report with the same log was already submitted for this feature, "
+            "so no new issue was created.",
+        )
+        issue_number = issue_data.get("issue_number")
+        issue_url = issue_data.get("issue_url")
+        if issue_number or issue_url:
+            message = f"{message}\n\n" + self.translations.get(
+                "bug_report_duplicate_issue",
+                "Previous issue: #{issue_number}: {issue_url}",
+            ).format(
+                issue_number=issue_number or "-",
+                issue_url=issue_url or "-",
+            )
+        return run_message_dialog(
+            self,
+            title=self.translations.get(
+                "bug_report_duplicate_title",
+                "Already Reported",
+            ),
+            secondary_text=message,
+            message_type=Gtk.MessageType.INFO,
+            buttons=[("OK", Gtk.ResponseType.OK)],
+            default_response=Gtk.ResponseType.OK,
+        )
+
     def _show_bug_report_network_error_dialog(self, title: str, message: str):
         response = run_message_dialog(
             self,
@@ -216,19 +246,15 @@ class BugReporting:
             return
         
         try:
+            script_name = getattr(self, "_current_script_name", None)
+            if not script_name and self.script_queue:
+                script_name = self.script_queue[0].get("name")
+
             # Get terminal logs
             logs = self._get_terminal_text()
             
             # If terminal logs are empty, try to get registry data for this script
             if not logs or logs.strip() == "":
-                script_name = getattr(
-                    self,
-                    "_current_script_name",
-                    None,
-                )
-                if not script_name and self.script_queue:
-                    script_name = self.script_queue[0].get("name")
-
                 registry_logs = ExecutionRegistry._get_last_registry_execution(script_name)
                 if registry_logs:
                     logs = f"[Using registry data from last execution]\n{registry_logs}"
@@ -264,13 +290,19 @@ class BugReporting:
             title = self.translations.get(
                 "bug_report_title", "Bug Report from LinuxToys"
             )
-            result = antenna.submit_issue(title=title, logs=logs, context=context)
+            result = antenna.submit_issue(
+                title=title, logs=logs, context=context, feature=script_name
+            )
 
             # A None result means submission was intentionally blocked/cancelled
             # by Antenna (for example, because this LinuxToys version is outdated).
             # Antenna has already shown the appropriate explanation, so do not
             # follow it with the generic submission-failed dialog.
             if result is None:
+                return
+
+            if result.get("duplicate"):
+                self._show_bug_report_duplicate_dialog(result)
                 return
 
             # Show result dialog
@@ -323,6 +355,10 @@ class BugReporting:
             return
         
         try:
+            script_name = getattr(self, "_current_script_name", None)
+            if not script_name and self.script_queue:
+                script_name = self.script_queue[0].get("name")
+
             # Get terminal logs
             logs = self._get_terminal_text()
 
@@ -353,7 +389,9 @@ class BugReporting:
             title = self.translations.get(
                 "bug_report_title", "Bug Report from LinuxToys"
             )
-            result = antenna.submit_issue(title=title, logs=logs, context=context)
+            result = antenna.submit_issue(
+                title=title, logs=logs, context=context, feature=script_name
+            )
             
             # Optionally show result, but don't block the user
             if result:

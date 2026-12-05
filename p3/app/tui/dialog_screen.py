@@ -580,14 +580,35 @@ class ReportBugDialog(ModalScreen[bool]):
         """Envia o relatório de bug em uma thread de segundo plano."""
         try:
             system_context = antenna.get_system_context()
-            antenna.submit_issue(
+            result = antenna.submit_issue(
                 title="User Report: Bug from TUI",
                 logs=comment,
                 context=system_context,
                 is_footer_triggered=True,
                 related_app=selected_app,
                 infer_related_app=False,
+                feature=selected_app,
             )
+
+            if result and result.get("duplicate"):
+                issue_number = result.get("issue_number", "")
+                message = translations.get(
+                    "bug_report_duplicate_message",
+                    "A report with the same log was already submitted for this "
+                    "feature, so no new issue was created.",
+                )
+                if issue_number:
+                    message += f" (#{issue_number})"
+                self.app.call_from_thread(
+                    self.notify,
+                    message,
+                    title=translations.get(
+                        "bug_report_duplicate_title", "Already Reported"
+                    ),
+                    severity="warning",
+                )
+                self.app.call_from_thread(self.dismiss)
+                return
 
             self.app.call_from_thread(
                 self.notify,

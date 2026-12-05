@@ -14,6 +14,7 @@ from ..updater.update_helper import get_current_version
 from ..lang_utils import _
 from ..compat import TRANSMAP_PATH
 from ..atomic_io import atomic_write_json
+from . import reported_logs
 from urllib.parse import urlparse
  
 _REPORT_URL = "https://bug.linux.toys"
@@ -941,6 +942,7 @@ def submit_issue(
     is_footer_triggered: bool = False,
     related_app: str | None = None,
     infer_related_app: bool = True,
+    feature: str | None = None,
 ) -> dict | None:
     """Submit a GitHub issue. Logs default to current captured output (last 20 lines).
 
@@ -951,6 +953,9 @@ def submit_issue(
         logs: Issue logs (defaults to captured output)
         context: System context
         is_footer_triggered: If True, include recent registry entries (for manual reports from footer)
+        feature: Stable script/feature identity. When set, an identical
+            already-reported current-run log for that feature is blocked and
+            reported back as ``{"duplicate": True, ...}``.
     """
     # Reject reports from outdated releases. Development builds bypass this
     # guard, and version-check failures fail open so reporting still works if
@@ -1080,6 +1085,31 @@ def submit_issue(
     # Never submit a bug report without logs.
     if not logs.strip():
         return None
+
+    # Block an identical current-run log this feature already reported. The
+    # fingerprint ignores appended history and the store resets whenever the
+    # application version changes, so an update makes old reports applicable
+    # again.
+    dedupe_feature = feature or related_app
+    try:
+        duplicate = reported_logs.find_duplicate(
+            current_version, dedupe_feature, logs
+        )
+    except Exception:
+        duplicate = None
+    if duplicate is not None:
+        issue_number = duplicate.get("issue_number", "unknown")
+        print(
+            "[IssueReporter] Duplicate report suppressed for "
+            f"{dedupe_feature}: issue #{issue_number}",
+            file=sys.stderr,
+        )
+        return {
+            "duplicate": True,
+            "feature": dedupe_feature,
+            "issue_number": duplicate.get("issue_number"),
+            "issue_url": duplicate.get("issue_url"),
+        }
  
     try:
         resp = requests.post(
@@ -1099,6 +1129,12 @@ def submit_issue(
         resp.raise_for_status()
         data = resp.json()
         print(f"[IssueReporter] Issue #{data['issue_number']} filed: {data['issue_url']}")
+        try:
+            reported_logs.remember_report(
+                current_version, dedupe_feature, logs, data
+            )
+        except Exception:
+            pass
         return data
     except ConnectionError:
         print("[IssueReporter] Could not file issue: No internet connection", file=sys.stderr)
