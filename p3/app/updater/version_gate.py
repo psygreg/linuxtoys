@@ -12,21 +12,24 @@ inactive where the app cannot update itself: developer mode, GregOS
 (PPA/Copr/git checkout/Nix).
 
 Data path: a background thread fetches the published release list
-(GitHub first, Gitea fallback, mirroring ``_get_latest_version``) and
-stores it in the LinuxToys cache directory. Checks only read the cache:
-script-run handlers run on the UI main loop and must never wait on the
-network. When no usable data is available, checks fail open and the
-refresh thread keeps trying (with backoff), so a broken release service
-never bricks script execution.
+(GitHub API first, GitHub release page fallback, mirroring
+``_get_latest_version``) and stores it in the LinuxToys cache directory.
+Checks only read the cache: script-run handlers run on the UI main loop and
+must never wait on the network. When no usable data is available, checks
+fail open and the refresh thread keeps trying (with backoff), so a broken
+release service never bricks script execution.
 """
 
 from __future__ import annotations
 
+import html
 import json
 import os
+import re
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from .. import compat
@@ -47,9 +50,8 @@ _GITHUB_RELEASES_URL = (
     f"https://api.github.com/repos/{_REPO_OWNER}/{_REPO_NAME}"
     f"/releases?per_page={_RELEASE_PAGE_SIZE}"
 )
-_GITEA_RELEASES_URL = (
-    f"https://git.linux.toys/api/v1/repos/{_REPO_OWNER}/{_REPO_NAME}"
-    f"/releases?limit={_RELEASE_PAGE_SIZE}"
+_GITHUB_WEB_RELEASES_URL = (
+    f"https://github.com/{_REPO_OWNER}/{_REPO_NAME}/releases"
 )
 
 _LOCK = threading.Lock()
@@ -208,16 +210,56 @@ def _fetch_list_from_api(api_url: str, source_name: str) -> list | None:
     return releases or None
 
 
+def _fetch_release_list_from_web() -> list | None:
+    """Read published tags from GitHub's release page.
+
+    Used when the unauthenticated API is rate-limited or unreachable. The page
+    lists releases newest first; a partial page is still enough for the gate,
+    which only needs to know whether more than ``GATE_GRACE_RELEASES`` newer
+    releases exist.
+    """
+    try:
+        request = urllib.request.Request(_GITHUB_WEB_RELEASES_URL)
+        request.add_header("User-Agent", "LinuxToys-UpdateChecker/1.0")
+        request.add_header("Accept", "text/html")
+        with urllib.request.urlopen(request, timeout=10) as response:
+            page = response.read(4 * 1024 * 1024 + 1).decode(
+                "utf-8", errors="replace"
+            )
+    except (
+        urllib.error.HTTPError,
+        urllib.error.URLError,
+        OSError,
+        ValueError,
+    ) as exc:
+        print(f"Release page fetch from GitHub failed: {exc}")
+        return None
+    if len(page) > 4 * 1024 * 1024:
+        print("Release page exceeds size limit")
+        return None
+
+    marker = f"/{_REPO_OWNER}/{_REPO_NAME}/releases/tag/"
+    releases = []
+    seen = set()
+    for raw in re.findall(r'href="([^"]+)"', page):
+        href = html.unescape(raw)
+        if marker not in href:
+            continue
+        tag = urllib.parse.unquote(href.split(marker, 1)[1])
+        tag = tag.split("#", 1)[0].split("?", 1)[0].strip("/").lstrip("v")
+        if not tag or tag in seen:
+            continue
+        seen.add(tag)
+        releases.append({"tag_name": tag, "body": ""})
+    return releases or None
+
+
 def _fetch_release_list() -> list | None:
-    """Fetch the published release list (newest first), GitHub then Gitea."""
-    for api_url, source_name in (
-        (_GITHUB_RELEASES_URL, "GitHub"),
-        (_GITEA_RELEASES_URL, "Gitea"),
-    ):
-        releases = _fetch_list_from_api(api_url, source_name)
-        if releases:
-            return releases
-    return None
+    """Fetch the published release list (newest first), API then web page."""
+    releases = _fetch_list_from_api(_GITHUB_RELEASES_URL, "GitHub")
+    if releases:
+        return releases
+    return _fetch_release_list_from_web()
 
 
 def refresh(force: bool = False) -> None:

@@ -224,6 +224,42 @@ path_link() {
     _append_transmap "created $link_path"
 }
 
+# Download one remote application icon into a persistent per-app directory.
+# Prints the local absolute path on success. Catalog artwork is not a desktop
+# entry icon value by itself: Icon= accepts absolute paths or themed names.
+_desktop_shortcut_fetch_icon() {
+    local url="$1" icon_dir="$2" icon_name destination temporary
+    icon_name="${url%%[?#]*}"
+    icon_name="${icon_name##*/}"
+    icon_name="${icon_name//[^A-Za-z0-9._-]/_}"
+    case "$icon_name" in
+        ""|.|..) icon_name="icon" ;;
+    esac
+    case "$icon_name" in
+        *.png|*.svg|*.svgz|*.jpg|*.jpeg|*.webp|*.gif|*.xpm|*.ico|*.bmp) ;;
+        *) icon_name="$icon_name.png" ;;
+    esac
+    mkdir -p -- "$icon_dir" || return 1
+    destination="$icon_dir/$icon_name"
+    temporary="$destination.part.$$"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --proto '=https,http' --proto-redir '=https,http' \
+            --connect-timeout 10 --max-time 60 --output "$temporary" -- "$url" \
+            || { rm -f -- "$temporary"; return 1; }
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q --timeout=60 --output-document="$temporary" "$url" \
+            || { rm -f -- "$temporary"; return 1; }
+    else
+        return 1
+    fi
+    if [ ! -s "$temporary" ]; then
+        rm -f -- "$temporary"
+        return 1
+    fi
+    mv -f -- "$temporary" "$destination" || { rm -f -- "$temporary"; return 1; }
+    printf '%s\n' "$destination"
+}
+
 # desktop application shortcut
 desktop_shortcut() {
     local wmclass_override=""
@@ -242,7 +278,7 @@ desktop_shortcut() {
     local app_description="${LINUXTOYS_APP_DESCRIPTION:-}"
     local app_icon="${LINUXTOYS_APP_ICON:-}"
     local applications_dir="$HOME/.local/share/applications"
-    local safe_id desktop_file executable wmclass existing_desktop
+    local safe_id desktop_file executable wmclass existing_desktop existing_icon
 
     [ -n "$exec_line" ] || die "desktop_shortcut received an empty Exec value"
     [ -n "$app_id" ] || die "LinuxToys app identity is unavailable"
@@ -261,21 +297,63 @@ desktop_shortcut() {
     wmclass_override="${wmclass_override//$'\r'/}"
     wmclass_override="${wmclass_override//$'\n'/ }"
 
+    safe_id=$(printf '%s' "${app_id,,}" | tr -cs 'a-z0-9._-' '-' | sed 's/^-*//; s/-*$//')
+    [ -n "$safe_id" ] || safe_id="application"
+    desktop_file="$HOME/.local/share/applications/linuxtoys-${safe_id}.desktop"
+
     if [ -d "$applications_dir" ]; then
         for existing_desktop in "$applications_dir"/*.desktop; do
             [ -f "$existing_desktop" ] || continue
 
             if grep -Fxq "Name=$app_name" "$existing_desktop" \
                 && grep -Fxq "Exec=$exec_line" "$existing_desktop"; then
-                echo "Desktop shortcut already exists: $existing_desktop"
-                return 0
+                existing_icon=$(sed -n 's/^Icon=//p' "$existing_desktop" | head -n1) || existing_icon=""
+                case "$existing_icon" in
+                    ""|http://*|https://*|file://*|/v2/*|*://*)
+                        # Not a valid Icon= value; regenerate the shortcut so
+                        # an installation that previously wrote a URL is healed.
+                        ;;
+                    /*)
+                        echo "Desktop shortcut already exists: $existing_desktop"
+                        return 0
+                        ;;
+                    *[[:space:]]*|*/*)
+                        # Relative paths and whitespace are invalid too.
+                        ;;
+                    *)
+                        echo "Desktop shortcut already exists: $existing_desktop"
+                        return 0
+                        ;;
+                esac
             fi
         done
     fi
 
-    safe_id=$(printf '%s' "${app_id,,}" | tr -cs 'a-z0-9._-' '-' | sed 's/^-*//; s/-*$//')
-    [ -n "$safe_id" ] || safe_id="application"
-    desktop_file="$HOME/.local/share/applications/linuxtoys-${safe_id}.desktop"
+    # Catalog sources expose artwork as HTTPS URLs, but a desktop entry only
+    # accepts an absolute file path or a themed icon name. Fetch the artwork
+    # into the persistent per-app icon directory instead of writing the URL.
+    case "$app_icon" in
+        http://*|https://*)
+            local remote_icon
+            if remote_icon=$(_desktop_shortcut_fetch_icon "$app_icon" "$HOME/.local/share/linuxtoys/icons/$safe_id"); then
+                app_icon="$remote_icon"
+            else
+                printf "W: Could not download application icon '%s'; using a stock icon.\n" "$app_icon" >&2
+                app_icon="application-x-executable"
+            fi
+            ;;
+        /v2/*|*://*)
+            # snapd-relative and other non-file schemes cannot be encoded in
+            # Icon=; a stock name is the only portable fallback here.
+            app_icon="application-x-executable"
+            ;;
+        */*)
+            case "$app_icon" in
+                /*) ;;
+                *) app_icon="application-x-executable" ;;
+            esac
+            ;;
+    esac
 
     # Persist icons that live inside the temporary AppImage mount.
     if [ "${LINUXTOYS_APPIMAGE:-0}" = "1" ] \

@@ -4,6 +4,7 @@ import re
 import subprocess
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 import shlex
 
@@ -131,8 +132,9 @@ class UpdateHelper:
 
     def _get_latest_version(self, repo_owner="psygreg", repo_name="linuxtoys") -> dict:
         """
-        Fetch the latest release info from GitHub API first, with fallback to Gitea.
-        Returns dict with tag_name and body if successful, empty dict otherwise.
+        Fetch the latest release info from the GitHub API first, with fallback
+        to the public release page. Returns dict with tag_name and body if
+        successful, empty dict otherwise.
         """
         # Try GitHub first
         github_url = (
@@ -143,15 +145,37 @@ class UpdateHelper:
         if result and result.get("tag_name"):
             return result
 
-        # Fallback to Gitea server
-        gitea_url = f"https://git.linux.toys/api/v1/repos/{repo_owner}/{repo_name}/releases/latest"
-        result = self._fetch_from_api(gitea_url, "Gitea")
+        # The unauthenticated API is rate-limited (and some networks block it
+        # while github.com itself stays reachable). The public release page
+        # redirects to the stable tag, so it is enough for the update check.
+        result = self._fetch_latest_from_web(repo_owner, repo_name)
 
         if result and result.get("tag_name"):
             return result
 
         # If both fail, return empty dict
         return {"tag_name": "", "body": ""}
+
+    def _fetch_latest_from_web(self, repo_owner: str, repo_name: str) -> dict:
+        """Resolve the latest stable tag from GitHub's release page redirect."""
+        url = f"https://github.com/{repo_owner}/{repo_name}/releases/latest"
+        try:
+            request = urllib.request.Request(url)
+            request.add_header("User-Agent", "LinuxToys-UpdateChecker/1.0")
+            request.add_header("Accept", "text/html")
+            with urllib.request.urlopen(request, timeout=10) as response:
+                final_url = response.geturl()
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError) as exc:
+            print(f"Release page fetch failed: {exc}")
+            return {}
+
+        marker = "/releases/tag/"
+        path = urllib.parse.urlsplit(final_url).path
+        if marker not in path:
+            print(f"Release page did not redirect to a tag: {final_url}")
+            return {}
+        tag = urllib.parse.unquote(path.split(marker, 1)[1]).strip("/")
+        return {"tag_name": tag.lstrip("v"), "body": ""}
 
     def _fetch_from_api(self, api_url: str, source_name: str) -> dict:
         """
