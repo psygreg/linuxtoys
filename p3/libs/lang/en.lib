@@ -262,3 +262,7 @@ _eac2_err_systemd_boot="This script supports GRUB or kernelstub-managed systemd-
 _eac2_err_grub_old="This GRUB version does not read /etc/default/grub.d. Update GRUB, then run this script again."
 _eac2_err_write_cfg="Failed to write the GRUB drop-in file."
 _eac2_err_kernelstub="Unable to update the kernel arguments through kernelstub."
+_eac2_err_cachyos_settings="The CachyOS EAC setup tools are missing. Install or update cachyos-settings (1.4.4 or newer), then run this script again."
+_eac2_err_cachyos_setup="The CachyOS EAC setup did not complete. Review the terminal output, fix the reported issue, then run this script again."
+_eac2_attention_cachyos_status="CachyOS EAC status: run 'sudo eac-setup' and fix the failed checks."
+_eac2_report_cachyos_pending="The CachyOS EAC boot entry is ready. Boot it with 'sudo eac-setup boot' (or the 'Reboot into Easy Anti-Cheat' menu entry), then run this script again to verify the EAC kernel."

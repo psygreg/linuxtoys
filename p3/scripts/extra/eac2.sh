@@ -4,9 +4,10 @@
 # description: eac2_desc
 # icon: gaming.svg
 # gregOS already ships the EAC2 kernel configuration, so only the Flatpak
-# helper service is installed there. CachyOS and SteamOS have their own
-# signed-kernel/secure-boot procedures.
-# compat: fedora, ostree, rhel, ubuntu, debian, arch, suse, gregos, !cachy, !steamos
+# helper service is installed there. CachyOS uses its own signed EAC kernel
+# and eac-setup procedure. SteamOS has its own signed-kernel/secure-boot
+# procedure.
+# compat: fedora, ostree, rhel, ubuntu, debian, arch, cachy, suse, gregos, !steamos
 # reboot: yes
 # nocontainer
 
@@ -44,6 +45,10 @@ _lang_
 : "${_eac2_err_grub_old:=This GRUB version does not read /etc/default/grub.d. Update GRUB, then run this script again.}"
 : "${_eac2_err_write_cfg:=Failed to write the GRUB drop-in file.}"
 : "${_eac2_err_kernelstub:=Unable to update the kernel arguments through kernelstub.}"
+: "${_eac2_err_cachyos_settings:=The CachyOS EAC setup tools are missing. Install or update cachyos-settings (1.4.4 or newer), then run this script again.}"
+: "${_eac2_err_cachyos_setup:=The CachyOS EAC setup did not complete. Review the terminal output, fix the reported issue, then run this script again.}"
+: "${_eac2_attention_cachyos_status:=CachyOS EAC status: run 'sudo eac-setup' and fix the failed checks.}"
+: "${_eac2_report_cachyos_pending:=The CachyOS EAC boot entry is ready. Boot it with 'sudo eac-setup boot' (or the 'Reboot into Easy Anti-Cheat' menu entry), then run this script again to verify the EAC kernel.}"
 
 # Epic's Linux setup steps:
 # https://www.easy.ac/support/articles#linux-setup
@@ -52,10 +57,13 @@ _lang_
 # The signer field reported by modinfo is the certificate CN, which for
 # Universal Blue is "ublue kernel"; the full certificate subject (reported by
 # sbverify) also contains "Universal Blue". Accept both spellings.
-EAC2_WELL_KNOWN_KEYS='Canonical Ltd\. Master Certificate Authority|Fedora Secure Boot CA|Universal Blue|ublue[- ]kernel|Debian Secure Boot CA|openSUSE Secure Boot CA|SUSE Linux Enterprise Secure Boot CA|Rocky Linux Secure Boot Root CA|Microsoft (Corporation )?UEFI CA|AlmaLinux Secure Boot CA|CachyOS'
+# CachyOS signs its EAC-capable kernel and systemd-boot with the certificate
+# "CachyOS EAC CA" (https://wiki.cachyos.org/configuration/easy_anti_cheat/).
+EAC2_WELL_KNOWN_KEYS='Canonical Ltd\. Master Certificate Authority|Fedora Secure Boot CA|Universal Blue|ublue[- ]kernel|Debian Secure Boot CA|openSUSE Secure Boot CA|SUSE Linux Enterprise Secure Boot CA|Rocky Linux Secure Boot Root CA|Microsoft (Corporation )?UEFI CA|AlmaLinux Secure Boot CA|CachyOS( EAC CA)?'
 # Epic's helper service lets EAC configure and reach its system service from
 # sandboxed launchers such as Flatpak, so install it on every distribution.
 EAC2_FLATPAK_SETUP_URL='https://modules-cdn.eac-prod.on.epicgames.com/service/linux_x64/easyanticheat_eos_setup'
+EAC2_CACHYOS_WIKI_URL='https://wiki.cachyos.org/configuration/easy_anti_cheat/'
 
 EAC2_REQUIRED_ARGS=(
     lockdown=integrity
@@ -86,6 +94,8 @@ EAC2_PENDING=0
 EAC2_ATTENTION=()
 EAC2_FLATPAK_SERVICE_ERROR=""
 EAC2_FLATPAK_SERVICE_READY=0
+EAC2_CACHYOS_SETUP_ERROR=""
+EAC2_CACHYOS_STATUS_READY=0
 
 _eac2_read() {
     [[ -r "$1" ]] && cat "$1" 2>/dev/null || true
@@ -201,8 +211,18 @@ eac2_secure_boot_enabled() {
     return 1
 }
 
+eac2_is_cachyos_eac_kernel() {
+    [[ "$(uname -r)" == *-cachyos-eac* ]]
+}
+
 eac2_require_untainted_kernel() {
     local tainted
+    # CachyOS uses a separate linux-cachyos-eac boot entry with its own signed
+    # modules. A tainted normal boot (for example from DKMS NVIDIA) does not
+    # affect that entry, so only enforce this once the EAC kernel is running.
+    if is_cachy && ! eac2_is_cachyos_eac_kernel; then
+        return 0
+    fi
     tainted=$(_eac2_read /proc/sys/kernel/tainted)
     [[ "$tainted" =~ ^[0-9]+$ ]] || die "$_eac2_taint_unreadable"
     (( tainted & 8192 )) || return 0
@@ -320,6 +340,7 @@ eac2_is_handheld() {
 
 # Print the bootloader management interface this system uses:
 #   skip         gregOS or a handheld; no kernel arguments are applied
+#   cachy        CachyOS linux-cachyos-eac via eac-setup
 #   ostree       rpm-ostree kargs
 #   grubby       grubby (Fedora/RHEL/SUSE)
 #   kernelstub   kernelstub-managed systemd-boot
@@ -334,6 +355,10 @@ eac2_bootloader_mode() {
 
     if is_gregos || eac2_is_handheld; then
         printf 'skip\n'
+        return 0
+    fi
+    if is_cachy; then
+        printf 'cachy\n'
         return 0
     fi
     if is_ostree; then
@@ -370,7 +395,7 @@ eac2_bootloader_mode() {
 # kernel arguments could never be applied on this system.
 eac2_require_supported_bootloader() {
     case "$(eac2_bootloader_mode)" in
-        skip | ostree | grubby | kernelstub | grub) return 0 ;;
+        skip | cachy | ostree | grubby | kernelstub | grub) return 0 ;;
         grub-old) die "$_eac2_err_grub_old" ;;
         systemd-boot) die "$_eac2_err_systemd_boot" ;;
         *) die "$_eac2_err_bootloader" ;;
@@ -512,15 +537,47 @@ eac2_apply_grub_dropin() {
     bootloader_upd
 }
 
+# CachyOS ships linux-cachyos-eac and a CachyOS-signed systemd-boot. Its
+# eac-setup helper owns the Secure Boot key enrollment, the matching module
+# packages, the separate EAC boot entry and its kernel command line, so
+# LinuxToys delegates to it instead of adding the generic kernel arguments.
+eac2_apply_cachyos() {
+    local setup
+
+    EAC2_CACHYOS_SETUP_ERROR=""
+    if ! setup=$(_eac2_command eac-setup); then
+        pkg_install cachyos-settings || {
+            EAC2_CACHYOS_SETUP_ERROR="$_eac2_err_cachyos_settings"
+            return 1
+        }
+        if ! setup=$(_eac2_command eac-setup); then
+            EAC2_CACHYOS_SETUP_ERROR="$_eac2_err_cachyos_settings"
+            return 1
+        fi
+    fi
+
+    if ! sudo_ "$setup" -y; then
+        EAC2_CACHYOS_SETUP_ERROR="$_eac2_err_cachyos_setup"
+        return 1
+    fi
+    EAC2_CHANGED=1
+    return 0
+}
+
 eac2_apply() {
     # gregOS ships the EAC2 kernel arguments with the image. Do not stage a
     # redundant rpm-ostree deployment there; setup is limited to the Flatpak
     # helper service and the readiness checks.
     is_gregos && return 0
 
+    eac2_is_handheld && return 0
+    if is_cachy; then
+        eac2_apply_cachyos
+        return
+    fi
+
     eac2_build_required_args
     eac2_collect_next_args
-    eac2_is_handheld && return 0
     eac2_needs_apply || return 0
 
     if is_ostree; then
@@ -831,6 +888,79 @@ eac2_check_flatpak_service() {
         "$_eac2_attention_flatpak"
 }
 
+# CachyOS validates its own EAC kernel, systemd-boot, Secure Boot database,
+# TPM event log and kernel command line through eac-status. Reusing that tool
+# keeps LinuxToys aligned with the distribution's procedure instead of
+# re-deriving checks for its separate EAC boot entry.
+eac2_check_cachyos_status() {
+    local tool output status line label failed=0
+    EAC2_CACHYOS_STATUS_READY=0
+
+    if [[ -n "$EAC2_CACHYOS_SETUP_ERROR" ]]; then
+        _eac2_warn "CachyOS EAC setup" "$EAC2_CACHYOS_SETUP_ERROR" "$EAC2_CACHYOS_SETUP_ERROR"
+    fi
+
+    if ! tool=$(_eac2_command eac-status); then
+        _eac2_fail "CachyOS EAC status" \
+            "eac-status is not installed. Update cachyos-settings, then run this script again." \
+            "$_eac2_attention_cachyos_status"
+        return
+    fi
+
+    output=$(sudo_ "$tool" 2>&1)
+    status=$?
+
+    while IFS= read -r line; do
+        case "$line" in
+            "[ OK ] "*)
+                _eac2_pass "${line#\[ OK \] }"
+                ;;
+            "[FAIL] "*)
+                label="${line#\[FAIL\] }"
+                _eac2_fail "$label" "" "$label"
+                failed=1
+                ;;
+            "[WARN] "*)
+                label="${line#\[WARN\] }"
+                _eac2_warn "$label" "" "$label"
+                ;;
+            "       "*)
+                # eac-status follows a failed or warned check with indented
+                # hints; keep them in the terminal log and the report dialog.
+                label="${line#       }"
+                printf '       %s\n' "$label"
+                if (( ${#EAC2_ATTENTION[@]} )); then
+                    EAC2_ATTENTION[-1]+=": $label"
+                fi
+                ;;
+            "The boot files are ready."*)
+                EAC2_CACHYOS_STATUS_READY=1
+                ;;
+            "Error: "*)
+                _eac2_fail "CachyOS EAC status" "${line#Error: }" "$_eac2_attention_cachyos_status"
+                failed=1
+                ;;
+        esac
+    done <<< "$output"
+
+    if (( status != 0 && ! failed )); then
+        _eac2_fail "CachyOS EAC status" "eac-status exited with status $status." "$_eac2_attention_cachyos_status"
+    fi
+
+    if (( EAC2_CACHYOS_STATUS_READY )); then
+        _eac2_pending "CachyOS EAC boot entry" \
+            "The EAC boot files are ready. Boot the EAC entry with 'sudo eac-setup boot', then run this script again."
+    fi
+}
+
+_eac2_pending_message() {
+    if is_cachy; then
+        printf '%s\n' "$_eac2_report_cachyos_pending"
+    else
+        printf '%s\n' "$_eac2_report_pending"
+    fi
+}
+
 eac2_assess() {
     EAC2_PASS=0
     EAC2_FAIL=0
@@ -839,7 +969,11 @@ eac2_assess() {
     EAC2_ATTENTION=()
 
     printf '\nEasy Anti-Cheat 2 readiness check\n'
-    printf 'Requirements: https://www.easy.ac/support/articles#linux-setup\n\n'
+    printf 'Requirements: https://www.easy.ac/support/articles#linux-setup\n'
+    if is_cachy; then
+        printf 'CachyOS procedure: %s\n' "$EAC2_CACHYOS_WIKI_URL"
+    fi
+    printf '\n'
 
     eac2_check_handheld
     if eac2_is_handheld; then
@@ -847,24 +981,37 @@ eac2_assess() {
     fi
 
     eac2_check_flatpak_service
-    eac2_check_secure_boot
-    eac2_check_mok
-    eac2_check_tpm
-    eac2_check_measured_boot
-    eac2_check_iommu
-    eac2_check_lockdown
-    eac2_check_kexec
-    eac2_check_bpf
-    eac2_check_kernel_signature
-    eac2_check_dkms
-    eac2_check_modules
+    if is_cachy; then
+        eac2_check_cachyos_status
+    else
+        eac2_check_secure_boot
+        eac2_check_mok
+        eac2_check_tpm
+        eac2_check_measured_boot
+        eac2_check_iommu
+        eac2_check_lockdown
+        eac2_check_kexec
+        eac2_check_bpf
+        eac2_check_kernel_signature
+        eac2_check_dkms
+        eac2_check_modules
+    fi
 
     printf '\n'
     if (( EAC2_FAIL )); then
-        printf '%d of %d checks failed. Reboot after fixing the items above, then run this script again.\n' \
-            "$EAC2_FAIL" "$((EAC2_PASS + EAC2_FAIL + EAC2_SKIP + EAC2_PENDING))"
+        if is_cachy; then
+            printf '%d of %d checks failed. Fix the items above, then run this script again.\n' \
+                "$EAC2_FAIL" "$((EAC2_PASS + EAC2_FAIL + EAC2_SKIP + EAC2_PENDING))"
+        else
+            printf '%d of %d checks failed. Reboot after fixing the items above, then run this script again.\n' \
+                "$EAC2_FAIL" "$((EAC2_PASS + EAC2_FAIL + EAC2_SKIP + EAC2_PENDING))"
+        fi
     elif (( EAC2_PENDING )); then
-        printf 'All checks passed for the next boot. Reboot to apply the kernel arguments.\n'
+        if is_cachy; then
+            printf 'The CachyOS EAC boot entry is ready. Boot it with sudo eac-setup boot.\n'
+        else
+            printf 'All checks passed for the next boot. Reboot to apply the kernel arguments.\n'
+        fi
     elif (( EAC2_SKIP )); then
         printf 'All %d checks passed; %d could not be verified on this system.\n' \
             "$EAC2_PASS" "$EAC2_SKIP"
@@ -883,10 +1030,10 @@ eac2_report() {
         warn "$msg"
     elif (( ${#EAC2_ATTENTION[@]} )); then
         msg="$_eac2_report_warn\n\n$(printf '%s\n' "${EAC2_ATTENTION[@]}")"
-        (( EAC2_PENDING )) && msg+="\n\n$_eac2_report_pending"
+        (( EAC2_PENDING )) && msg+="\n\n$(_eac2_pending_message)"
         warn "$msg"
     elif (( EAC2_PENDING )); then
-        info "$_eac2_report_pending"
+        info "$(_eac2_pending_message)"
     elif (( EAC2_SKIP )); then
         info "$_eac2_report_skip"
     else
@@ -898,11 +1045,19 @@ eac2_main() {
     eac2_require_untainted_kernel
     eac2_require_supported_bootloader
     askpass
-    eac2_collect_next_args
-    eac2_build_required_args
+
+    # CachyOS lets eac-setup build its own EAC boot entry from the running
+    # command line; the generic kernel-argument collection does not apply.
+    if ! is_cachy; then
+        eac2_collect_next_args
+        eac2_build_required_args
+    fi
+
     eac2_install_flatpak_service
     eac2_apply
-    eac2_collect_next_args
+    if ! is_cachy; then
+        eac2_collect_next_args
+    fi
     eac2_assess
     eac2_report
 }
