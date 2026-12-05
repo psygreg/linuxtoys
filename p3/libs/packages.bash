@@ -923,19 +923,34 @@ _pkg_dpkg_state () {
     local _first_name="" _installed="" _incomplete="" _absent="" _seen=0
     # dpkg-query otherwise treats a missing database like an absent package.
     [[ -f "$_db/status" && -r "$_db/status" ]] || return 2
+    # A non-whitespace field separator keeps an empty Architecture field (the
+    # virtual-package row) from collapsing into the next field, which a tab
+    # does because read(1) folds adjacent IFS whitespace.
     _rows=$(dpkg-query --admindir="$_db" --show \
-        --showformat='${Package}\t${Architecture}\t${Status}\n' -- "$1" 2>/dev/null) || _status=$?
+        --showformat='${Package}|${Architecture}|${Status}\n' -- "$1" 2>/dev/null) || _status=$?
     if [[ $_status -eq 1 && -z "$_rows" ]]; then
         printf '%s\n' absent
         return 0
     fi
     [[ $_status -eq 0 && -n "$_rows" ]] || return 2
-    while IFS=$'\t' read -r _name _arch _state; do
-        [[ -n "$_name" && -n "$_arch" ]] || return 2
+    while IFS='|' read -r _name _arch _state; do
+        [[ -n "$_name" ]] || return 2
         if [[ -z "$_first_name" ]]; then
             _first_name="$_name"
         elif [[ "$_name" != "$_first_name" ]]; then
             return 2
+        fi
+        # A name that only exists as a virtual package (provided by another
+        # package) has no architecture row of its own: dpkg-query reports it
+        # as "unknown ok not-installed" with an empty architecture. It is not
+        # installed under that name, so treat it as absent; the package
+        # manager resolves its provider on install, and an already-present
+        # provider makes that a no-op.
+        if [[ -z "$_arch" ]]; then
+            [[ "$_state" == "unknown ok not-installed" ]] || return 2
+            _seen=1
+            _absent="${_absent:-$_state}"
+            continue
         fi
         [[ "$_state" =~ ^(unknown|install|hold|deinstall|purge)\ (ok|reinstreq)\ (not-installed|config-files|half-installed|unpacked|half-configured|triggers-awaited|triggers-pending|installed)$ ]] || return 2
         _seen=1
