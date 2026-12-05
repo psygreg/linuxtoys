@@ -95,6 +95,17 @@ def get_current_version_cached() -> str:
     return _current_version_cache
 
 
+def invalidate_current_version() -> None:
+    """Forget the cached running version after an external update.
+
+    Update prompts can outlive the version they were opened for. The
+    last-moment self-update re-check uses this so a following gate decision
+    reads the now-installed version instead of the process's stale copy.
+    """
+    global _current_version_cache
+    _current_version_cache = None
+
+
 def is_gate_applicable() -> bool:
     """Whether the outdated-version gate is active on this host.
 

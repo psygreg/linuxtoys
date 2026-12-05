@@ -1,12 +1,17 @@
 import os
 import re
 import sys
+import threading
 import webbrowser
 
 from ..gtk_common import Gdk, GLib, Gtk, Pango
 
 from . import __version__
-from .update_helper import build_update_script, installed_appimage_paths
+from .update_helper import (
+    build_update_script,
+    installed_appimage_paths,
+    recheck_update_available,
+)
 from ..lang_utils import _
 
 
@@ -196,11 +201,44 @@ class UpdateDialog(Gtk.Dialog):
 
     def _on_response(self, dialog, response_id):
         if response_id == Gtk.ResponseType.OK:
-            GLib.idle_add(self._run_process)
             self.destroy()
+            # The release may have been installed by another update path while
+            # this dialog stayed open (package manager, automatic-update
+            # service, another instance). Verify off the UI thread before
+            # running the installer again.
+            threading.Thread(
+                target=self._verify_update_before_running, daemon=True
+            ).start()
 
         elif response_id == Gtk.ResponseType.NO:
             self.destroy()
+
+    def _verify_update_before_running(self):
+        """Decide whether install.sh still has work to do for this release."""
+        proceed, latest = recheck_update_available()
+        if proceed:
+            GLib.idle_add(self._run_process)
+        else:
+            GLib.idle_add(self._show_already_current, latest)
+
+    def _show_already_current(self, latest):
+        """Report that the pending update was installed elsewhere already."""
+        parent = self.parent
+        try:
+            parent._set_update_state("up-to-date")
+        except (AttributeError, TypeError):
+            pass
+
+        from ..gtk_dialogs import run_message_dialog
+
+        run_message_dialog(
+            parent,
+            title="LinuxToys",
+            secondary_text=_("update_status_up_to_date"),
+            message_type=Gtk.MessageType.INFO,
+            buttons_type=Gtk.ButtonsType.OK,
+        )
+        return False
 
     def _on_motion_notify(self, textview, event):
         x, y = textview.window_to_buffer_coords(

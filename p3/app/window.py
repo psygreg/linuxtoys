@@ -65,7 +65,11 @@ from .window_sidebar import SidebarCtl
 from .featured_scripts import FeaturedCtl
 from .local_scripts import LocalScriptsCtl
 from .updater.update_dialog import UpdateDialog, scripts_blocked_by_version
-from .updater.update_helper import UpdateHelper, run_background_update
+from .updater.update_helper import (
+    UpdateHelper,
+    recheck_update_available,
+    run_background_update,
+)
 from .updater import version_gate
 from .lang_utils import (
     get_automatic_updates,
@@ -2854,6 +2858,15 @@ class AppWindow(
             return
 
         if self._background_update_started:
+            return
+        # The release may have landed between the check above and this point
+        # (the automatic-update service, a package manager or another app
+        # instance). Starting install.sh then only fights the now-current
+        # installation, so verify again before claiming the update.
+        proceed, _latest = recheck_update_available()
+        if not proceed:
+            if self.automatic_updates_enabled:
+                GLib.idle_add(self._set_update_state, "up-to-date")
             return
         self._background_update_started = True
         GLib.idle_add(self._set_update_state, "updating")

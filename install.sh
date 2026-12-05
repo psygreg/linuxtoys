@@ -703,12 +703,31 @@ _lt_installed_version () {
 	return 0
 }
 
+# Whether the integrated LinuxToys AppImage is damaged: a launcher references
+# a missing, non-executable or empty file. Prints nothing; returns 0 when
+# damaged, 1 when intact. The callers run it only after _lt_appimage_version
+# proved an AppImage present.
+_lt_appimage_install_damaged () {
+	local path
+	local -a paths=()
+	mapfile -t paths < <(_lt_appimage_paths)
+	if [ "${#paths[@]}" -eq 0 ]; then
+		return 0
+	fi
+	for path in "${paths[@]}"; do
+		if [ ! -f "$path" ] || [ ! -x "$path" ] || [ ! -s "$path" ]; then
+			return 0
+		fi
+	done
+	return 1
+}
+
 # Whether the installed LinuxToys package of the resolved route is damaged:
 # package-owned files missing or altered. Prints nothing; returns 0 when
 # damaged, 1 when intact or unverifiable. The callers run it only after
 # _lt_installed_version proved the package present.
 _lt_install_damaged () {
-	local out rc flags pkg path
+	local out rc flags pkg
 	case "${_route_handler:-}" in
 	osdeb)
 		# Every file the package owns must still exist.
@@ -759,15 +778,7 @@ _lt_install_damaged () {
 		pkg=linuxtoys-bin
 		;;
 	osappimage)
-		mapfile -t path < <(_lt_appimage_paths)
-		if [ "${#path[@]}" -eq 0 ]; then
-			return 0
-		fi
-		for pkg in "${path[@]}"; do
-			if [ ! -f "$pkg" ] || [ ! -x "$pkg" ] || [ ! -s "$pkg" ]; then
-				return 0
-			fi
-		done
+		_lt_appimage_install_damaged && return 0
 		return 1
 		;;
 	*)
@@ -792,13 +803,24 @@ _lt_install_damaged () {
 # handlers must use repair/reinstall semantics, and terminates the run via
 # info() when an intact installation is already at this release's version.
 _lt_repair_gate () {
-	local installed cmp tag forced
+	local installed installed_kind cmp tag forced
 	_lt_repair=""
 	forced=0
 	if [ "${LINUXTOYS_REINSTALL:-0}" = "1" ]; then
 		forced=1
 	fi
-	installed=$(_lt_installed_version) || return 0
+	installed=$(_lt_installed_version) || installed=""
+	if [ -n "$installed" ]; then
+		installed_kind="route"
+	else
+		# The route's package manager may not own this installation: an
+		# AppImage launched on a native host is not a dpkg/rpm/pacman package.
+		# A same-version integrated AppImage still means there is nothing for
+		# this host's native route to install (and a blind native install
+		# would collide with the package manager for no benefit).
+		installed=$(_lt_appimage_version 2>/dev/null) || installed=""
+		installed_kind="appimage"
+	fi
 	if [ -z "$installed" ]; then
 		return 0
 	fi
@@ -809,6 +831,18 @@ _lt_repair_gate () {
 		# Older: the plain update path below. Newer: the legacy behavior —
 		# the release asset would be a downgrade, which is the manager's
 		# call, exactly as before this gate existed.
+		return 0
+	fi
+	if [ "$installed_kind" = "appimage" ]; then
+		if _lt_appimage_install_damaged; then
+			_lt_warn "LinuxToys ${_tag_name} AppImage is installed but damaged (missing or altered launcher). Installing the native package to repair it..."
+			return 0
+		fi
+		if [ "$forced" -eq 0 ]; then
+			info "LinuxToys ${_tag_name} is already installed and up to date. Nothing to do (set LINUXTOYS_REINSTALL=1 to force a clean reinstall)."
+		fi
+		# A forced reinstall keeps the legacy behavior: the native handler
+		# installs the package, which is the clean reinstall for this route.
 		return 0
 	fi
 	if [ "$forced" -eq 0 ]; then

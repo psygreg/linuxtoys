@@ -30,7 +30,11 @@ from app.registry_utils import parse_registry_file
 from app.repo_parser import materialize_repo_script
 from app.revert_helper import build_uninstall_script_entry
 from app.updater import version_gate
-from app.updater.update_helper import UpdateHelper, build_update_script
+from app.updater.update_helper import (
+    UpdateHelper,
+    build_update_script,
+    recheck_update_available,
+)
 
 from .appstream_executor import (
     AUR_SECURITY_BLOCKED,
@@ -3291,8 +3295,9 @@ class UpdateRunnerMixin:
     Mixin for the main app class. Flow: ``_trigger_update_check`` starts
     a worker thread, ``_check_for_update`` asks ``UpdateHelper`` for the
     latest release, ``_on_update_checked`` opens ``UpdateAvailableDialog``
-    and ``_on_update_decision`` runs the official installer in the
-    embedded terminal. When that run ends, the host is expected to call
+    and ``_on_update_decision`` re-verifies the release before
+    ``_start_update_run`` launches the official installer in the embedded
+    terminal. When that run ends, the host is expected to call
     ``_finish_update_run``, which restarts the app on success.
 
     The host must provide ``notify``, ``run_worker``, ``app``,
@@ -3333,6 +3338,22 @@ class UpdateRunnerMixin:
     def _on_update_decision(self, wants_update: bool | None) -> None:
         """Run the installer if the user accepted the update."""
         if not wants_update:
+            return
+
+        # The prompt may have stayed open long enough for another update path
+        # to install the release; re-verify before launching the installer.
+        self.notify("LinuxToys Update Checker...")
+        self.run_worker(self._verify_update_before_run, thread=True, exclusive=True)
+
+    def _verify_update_before_run(self) -> None:
+        """Re-check the release after the user accepts the update prompt."""
+        proceed, _latest = recheck_update_available()
+        self.app.call_from_thread(self._start_update_run, proceed)
+
+    def _start_update_run(self, proceed: bool) -> None:
+        """Start the terminal updater, or report that nothing is left to do."""
+        if not proceed:
+            self.notify("✓ It's already on the latest available version")
             return
 
         self._running_is_update = True

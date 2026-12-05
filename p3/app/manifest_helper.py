@@ -21,7 +21,7 @@ from .reboot_helper import check_ostree_pending_deployments
 from .repo_parser import materialize_repo_script
 from .library_loader import script_command, script_environment
 from . import package_guard
-from .updater.update_helper import UpdateHelper
+from .updater.update_helper import UpdateHelper, recheck_update_available
 from .updater import version_gate
 from .registry_utils import parse_registry_file
 from . import nix_catalog, nix_registry
@@ -1344,6 +1344,13 @@ def run_update_check_cli(translations=None):
                 resp = 'n'
         
         if resp == 'y':
+            # The prompt (or the headless service's start) may outlast the
+            # release check: another update path could have installed the
+            # release in the meantime. Re-verify before touching packages.
+            proceed, _latest = recheck_update_available()
+            if not proceed:
+                print("✓ It's already on the latest available version.")
+                return False
             try:
                 # The headless service has no controlling terminal: reuse the
                 # GUI's background updater, which pre-authenticates through the

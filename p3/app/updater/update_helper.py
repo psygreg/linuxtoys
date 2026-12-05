@@ -307,6 +307,38 @@ def is_current_version(version: str | None = None) -> tuple[bool, str | None]:
     return helper._compare_versions(current, latest) != 1, latest
 
 
+def recheck_update_available() -> tuple[bool, str]:
+    """Re-verify a pending self-update right before the installer runs.
+
+    An update dialog can stay open, and an update prompt can sit in a terminal,
+    long enough for another update path — a native package manager, the
+    automatic-update service or another app instance — to install the release.
+    Running install.sh afterwards targets an already-current installation and
+    can collide with the package manager that just finished (the apt/dpkg lock
+    guard then waits and fails).
+
+    Returns ``(proceed, latest_tag)``. ``proceed`` is False only when this host
+    must not self-update or the release service confirms the running version is
+    already the newest published release. A failed release lookup returns True
+    so install.sh's own installed-state gate stays the authority instead of a
+    network hiccup blocking a legitimate update.
+    """
+    from ..compat import self_updates_disabled
+
+    if self_updates_disabled() or is_dev_mode_enabled() or is_from_repository():
+        return False, ""
+
+    # A release installed since this process cached the running version must
+    # also unblock later gate decisions.
+    version_gate.invalidate_current_version()
+    helper = UpdateHelper()
+    latest = helper._get_latest_version().get("tag_name", "").strip()
+    if not latest:
+        return True, ""
+
+    return helper._compare_versions(helper._current_ver, latest) == 1, latest
+
+
 INSTALLER_URL = "https://linux.toys/install.sh"
 
 
