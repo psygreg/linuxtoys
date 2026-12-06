@@ -1,6 +1,6 @@
 #!/bin/bash
 # name: Nix Packages
-# version: 1.3
+# version: 1.4
 # description: nixpkgs_desc
 # icon: nix.svg
 # compat: arch, cachy, fedora, debian, ubuntu, suse, solus
@@ -16,16 +16,20 @@ _lang_
 
 sudo_rq
 if is_arch || is_cachy; then
-	pkg_install nix && {
-		[ -f ~/.bashrc ] && { prep_edit ~/.bashrc && \
-			echo -e 'export PATH="$HOME/.nix-profile/bin:$PATH"' >> ~/.bashrc;
-		}
-		[ -f ~/.profile ] && { prep_edit ~/.profile && \
-			echo -e 'export XDG_DATA_DIRS="$HOME/.nix-profile/share:$XDG_DATA_DIRS"' >> ~/.profile;
-		}
-		[ -f ~/.bash_profile ] && { prep_edit ~/.bash_profile && \
-			echo -e 'export XDG_DATA_DIRS="$HOME/.nix-profile/share:$XDG_DATA_DIRS"' >> ~/.bash_profile;
-		}
+	pkg_install nix || die "Failed to install Nix"
+	# The Arch package ships nix-daemon but leaves it disabled. Without the
+	# daemon, an unprivileged Nix client selects the local store and fails
+	# with: error: creating directory "/nix/store": Permission denied.
+	sysd_enable nix-daemon.service
+	sysd_start nix-daemon.service
+	[ -f ~/.bashrc ] && { prep_edit ~/.bashrc && \
+		echo -e 'export PATH="$HOME/.nix-profile/bin:$PATH"' >> ~/.bashrc;
+	}
+	[ -f ~/.profile ] && { prep_edit ~/.profile && \
+		echo -e 'export XDG_DATA_DIRS="$HOME/.nix-profile/share:$XDG_DATA_DIRS"' >> ~/.profile;
+	}
+	[ -f ~/.bash_profile ] && { prep_edit ~/.bash_profile && \
+		echo -e 'export XDG_DATA_DIRS="$HOME/.nix-profile/share:$XDG_DATA_DIRS"' >> ~/.bash_profile;
 	}
 elif is_fedora; then
 	# Fedora 43+ ships Nix as official packages. Use the multiuser daemon

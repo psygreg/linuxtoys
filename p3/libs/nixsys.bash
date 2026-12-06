@@ -639,20 +639,117 @@ nix_system_available() {
 # Nix daemon access
 # ---------------------------------------------------------------------------
 
+# Resolve the local daemon socket for the configured store. NIX_REMOTE can
+# point at a remote or alternative store, in which case the local socket is
+# irrelevant and no diagnostic is needed.
+_nix_daemon_socket_path() {
+    local remote="${NIX_REMOTE:-}"
+    case "$remote" in
+        unix://*) printf '%s\n' "${remote#unix://}" ;;
+        ""|auto|daemon)
+            printf '%s\n' "${NIX_DAEMON_SOCKET_PATH:-/nix/var/nix/daemon-socket/socket}"
+            ;;
+        *) return 1 ;;
+    esac
+}
+
+# Nix's "auto" store chooses the local store when its state directory is
+# readable and writable by the invoking user (single-user installs). The
+# root-owned state directory of a multi-user package install does not qualify.
+_nix_local_store_usable() {
+    local state="${NIX_STATE_DIR:-/nix/var/nix}"
+    [ -r "$state" ] && [ -w "$state" ]
+}
+
+# A distribution package ships the unit but does not necessarily enable it.
+# Prefer the service unit; fall back to the socket unit on packages that only
+# provide socket activation.
+_nix_daemon_unit() {
+    local unit
+    command -v systemctl >/dev/null 2>&1 || return 1
+    for unit in nix-daemon.service nix-daemon.socket; do
+        if systemctl cat "$unit" >/dev/null 2>&1; then
+            printf '%s\n' "$unit"
+            return 0
+        fi
+    done
+    return 1
+}
+
+_nix_daemon_wait_socket() {
+    local socket="$1" attempt
+    for attempt in {1..100}; do
+        [ -S "$socket" ] && return 0
+        sleep 0.1
+    done
+    return 1
+}
+
+# The Arch/CachyOS nix package installs nix-daemon but leaves it disabled.
+# With no daemon socket, Nix's "auto" store falls back to the local store and
+# an unprivileged user gets:
+#   error: creating directory "/nix/store": Permission denied
+# Start the daemon for a multi-user store; a single-user store is writable by
+# its owner and works without it. A restricted daemon-socket directory hides
+# the socket from this user, so leave that case to the group repair below.
+_nix_ensure_daemon_running() {
+    local socket unit state directory
+    [ "${_NIX_DAEMON_RUNNING_OK:-0}" = "1" ] && return 0
+    [ "${LINUXTOYS_NIX_DRY_RUN:-0}" = "1" ] && return 0
+    socket=$(_nix_daemon_socket_path) || return 0
+    [ -S "$socket" ] && {
+        _NIX_DAEMON_RUNNING_OK=1
+        return 0
+    }
+    directory=$(dirname -- "$socket")
+    if [ -d "$directory" ] && [ ! -x "$directory" ]; then
+        return 0
+    fi
+    # An unset/auto NIX_REMOTE uses the local store when the user owns it.
+    case "${NIX_REMOTE:-}" in
+        ""|auto) _nix_local_store_usable && return 0 ;;
+    esac
+    state="${NIX_STATE_DIR:-/nix/var/nix}"
+    [ -d "$state" ] || return 0
+    unit=$(_nix_daemon_unit) || {
+        printf 'The Nix daemon is not running and no nix-daemon systemd unit was found.\n' >&2
+        printf 'Start the Nix daemon, then run the Nix setup again.\n' >&2
+        return 1
+    }
+    declare -F sudo_ >/dev/null 2>&1 || {
+        printf 'Administrator access is required to start the Nix daemon.\n' >&2
+        return 1
+    }
+    printf 'The Nix daemon is not running; starting %s so Nix packages can be managed...\n' "$unit"
+    # NixOS generates its own units; enable can be unavailable there even
+    # though the unit starts. Fall back to a plain start in that case.
+    if ! sudo_ systemctl enable --now "$unit"; then
+        sudo_ systemctl start "$unit" || {
+            printf 'Could not start %s.\n' "$unit" >&2
+            printf 'Start the Nix daemon, then run the Nix setup again.\n' >&2
+            return 1
+        }
+    fi
+    if _nix_daemon_wait_socket "$socket"; then
+        _NIX_DAEMON_RUNNING_OK=1
+        return 0
+    fi
+    printf 'The Nix daemon did not create %s.\n' "$socket" >&2
+    printf 'Start the Nix daemon, then run the Nix setup again.\n' >&2
+    return 1
+}
+
 # Some distributions package Nix with the daemon socket restricted to a
 # dedicated group: Debian/Ubuntu and their derivatives use nix-users with a
 # 0770 /nix/var/nix/daemon-socket and a 0660 socket. The package does not add
 # the desktop user to that group, so every Nix command fails with:
 #   error: getting status of /nix/var/nix/daemon-socket/socket: Permission denied
-# NIX_REMOTE can point at a remote or alternative store, in which case the
-# local socket is irrelevant and no diagnostic is needed.
 _nix_daemon_blocked_socket() {
-    local remote="${NIX_REMOTE:-daemon}" socket directory
-    case "$remote" in
-        daemon) socket="/nix/var/nix/daemon-socket/socket" ;;
-        unix://*) socket="${remote#unix://}" ;;
-        *) return 1 ;;
+    local socket directory
+    case "${NIX_REMOTE:-}" in
+        ""|auto) _nix_local_store_usable && return 1 ;;
     esac
+    socket=$(_nix_daemon_socket_path) || return 1
     directory=$(dirname -- "$socket")
     # Inspect the directory from its parent: on the restrictive distro layout
     # the user cannot traverse it, which is exactly the failure being handled.
@@ -716,15 +813,17 @@ _nix_reexec_with_group() {
     exec sg "$group" -c 'exec "$_NIX_REEXEC_BASH" "$_NIX_REEXEC_SCRIPT"'
 }
 
-# Ensure the invoking user can talk to the local Nix daemon. Socket access is
-# repaired for the same Nix-specific groups the distributions use, and the
-# current script is re-executed so the whole run benefits; the membership then
-# applies to every future login as well. Any other group is reported instead of
-# being modified silently.
+# Ensure the invoking user can talk to the local Nix daemon. A disabled
+# distro-provided daemon is started first; socket access is then repaired for
+# the same Nix-specific groups the distributions use, and the current script is
+# re-executed so the whole run benefits; the membership then applies to every
+# future login as well. Any other group is reported instead of being modified
+# silently.
 _nix_ensure_daemon_access() {
     local socket group user
     [ "${_NIX_DAEMON_ACCESS_OK:-0}" = "1" ] && return 0
     [ "${LINUXTOYS_NIX_DRY_RUN:-0}" = "1" ] && return 0
+    _nix_ensure_daemon_running || return $?
     socket=$(_nix_daemon_blocked_socket) || return 0
     group=$(_nix_daemon_socket_group "$socket") || group=""
     if [ -z "$group" ]; then
