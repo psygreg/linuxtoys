@@ -310,7 +310,9 @@ def is_nixos():
 
         return host_is_nixos()
     except Exception:
-        return os.path.exists("/etc/NIXOS") or os.path.exists("/etc/nixos/configuration.nix")
+        # /etc/nixos/configuration.nix is not a host marker: a plain Nix
+        # install on another distribution can carry one for a cross-install.
+        return os.path.exists("/etc/NIXOS")
 
 
 def linux_arch():

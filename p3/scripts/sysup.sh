@@ -27,9 +27,7 @@ _lang_
 # NixOS probe available when sysinfo.bash predates is_nixos(), mirroring it.
 if ! declare -F is_nixos >/dev/null 2>&1; then
     is_nixos() {
-        if [ -e /etc/NIXOS ] || [ -f /etc/nixos/configuration.nix ]; then
-            return 0
-        fi
+        [ -e /etc/NIXOS ] && [ -L /run/current-system ] && return 0
         local id="" id_like=""
         if [ -r /etc/os-release ]; then
             id=$(sed -n 's/^ID=//p' /etc/os-release | head -n1 | tr -d '"' | tr '[:upper:]' '[:lower:]')

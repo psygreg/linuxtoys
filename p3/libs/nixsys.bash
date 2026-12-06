@@ -607,7 +607,14 @@ nix_home_manager_available() {
 }
 
 nix_is_nixos() {
-    if [ -e /etc/NIXOS ] || [ -f "$(_nix_system_dir)/configuration.nix" ]; then
+    # The activation marker and the booted profile link together identify a
+    # NixOS host (including derivatives with a custom os-release identity).
+    # os-release covers NixOS environments without a mounted /run, such as a
+    # chroot. Never infer NixOS from the resolved system directory or from
+    # /etc/nixos/configuration.nix: on another distribution those can belong to
+    # a staged/cross-install configuration, and the active path can even live
+    # below the user's home.
+    if [ -e /etc/NIXOS ] && [ -L /run/current-system ]; then
         return 0
     fi
     local id="" id_like=""
@@ -626,6 +633,133 @@ nix_is_nixos() {
 
 nix_system_available() {
     nix_is_nixos
+}
+
+# ---------------------------------------------------------------------------
+# Nix daemon access
+# ---------------------------------------------------------------------------
+
+# Some distributions package Nix with the daemon socket restricted to a
+# dedicated group: Debian/Ubuntu and their derivatives use nix-users with a
+# 0770 /nix/var/nix/daemon-socket and a 0660 socket. The package does not add
+# the desktop user to that group, so every Nix command fails with:
+#   error: getting status of /nix/var/nix/daemon-socket/socket: Permission denied
+# NIX_REMOTE can point at a remote or alternative store, in which case the
+# local socket is irrelevant and no diagnostic is needed.
+_nix_daemon_blocked_socket() {
+    local remote="${NIX_REMOTE:-daemon}" socket directory
+    case "$remote" in
+        daemon) socket="/nix/var/nix/daemon-socket/socket" ;;
+        unix://*) socket="${remote#unix://}" ;;
+        *) return 1 ;;
+    esac
+    directory=$(dirname -- "$socket")
+    # Inspect the directory from its parent: on the restrictive distro layout
+    # the user cannot traverse it, which is exactly the failure being handled.
+    [ -d "$directory" ] || return 1
+    if [ ! -x "$directory" ]; then
+        printf '%s\n' "$socket"
+        return 0
+    fi
+    [ -S "$socket" ] || return 1
+    [ -w "$socket" ] && return 1
+    printf '%s\n' "$socket"
+}
+
+# The socket or its parent directory carries the group that limits access.
+# A directory the user cannot enter also cannot have its socket stat'ed, so
+# the parent is checked as well.
+_nix_daemon_socket_group() {
+    local socket="$1" group=""
+    group=$(stat -c '%G' -- "$socket" 2>/dev/null) || group=""
+    if [ -z "$group" ]; then
+        group=$(stat -c '%G' -- "$(dirname -- "$socket")" 2>/dev/null) || return 1
+    fi
+    [ -n "$group" ] || return 1
+    printf '%s\n' "$group"
+}
+
+# id -nG reads the account database, not the current process's supplementary
+# groups, so an earlier usermod is visible here even before a new login.
+_nix_user_in_group() {
+    local group="$1" user="${USER:-$(id -un)}"
+    id -nG "$user" 2>/dev/null | tr ' ' '\n' | grep -qxF -- "$group"
+}
+
+# A running shell cannot gain a supplementary group in place, so the script
+# must be replaced by one launched through sg(1). Called only with one of the
+# Nix-specific groups below, never with an arbitrary privileged group.
+_nix_reexec_with_group() {
+    local group="$1" script bash_bin
+    [ "${_NIX_DAEMON_SG_REEXEC:-0}" = "1" ] && return 1
+    # Never replace a process that already holds the Nix queue lock: the
+    # descriptor survives exec and the restarted pass would wait on itself.
+    [ "${_NIX_QUEUE_LOCK_HELD:-0}" = "1" ] && return 1
+    command -v sg >/dev/null 2>&1 || return 1
+    script=$0
+    case "$script" in
+        /*) ;;
+        *) script=$(readlink -f -- "$script" 2>/dev/null) || return 1 ;;
+    esac
+    [ -f "$script" ] || return 1
+    bash_bin=${BASH:-bash}
+    # Avoid replacing the process when the membership did not land, as can
+    # happen with directory-managed accounts. sg(1) makes the requested group
+    # effective, so id -gn reports it.
+    if [ "$(sg "$group" -c 'id -gn' 2>/dev/null)" != "$group" ]; then
+        return 1
+    fi
+    export _NIX_DAEMON_SG_REEXEC=1
+    export _NIX_REEXEC_BASH="$bash_bin"
+    export _NIX_REEXEC_SCRIPT="$script"
+    printf 'Continuing this run with the "%s" group; log out and back in to use Nix from other applications.\n' "$group"
+    exec sg "$group" -c 'exec "$_NIX_REEXEC_BASH" "$_NIX_REEXEC_SCRIPT"'
+}
+
+# Ensure the invoking user can talk to the local Nix daemon. Socket access is
+# repaired for the same Nix-specific groups the distributions use, and the
+# current script is re-executed so the whole run benefits; the membership then
+# applies to every future login as well. Any other group is reported instead of
+# being modified silently.
+_nix_ensure_daemon_access() {
+    local socket group user
+    [ "${_NIX_DAEMON_ACCESS_OK:-0}" = "1" ] && return 0
+    [ "${LINUXTOYS_NIX_DRY_RUN:-0}" = "1" ] && return 0
+    socket=$(_nix_daemon_blocked_socket) || return 0
+    group=$(_nix_daemon_socket_group "$socket") || group=""
+    if [ -z "$group" ]; then
+        printf 'The Nix daemon socket %s is not accessible.\n' "$socket" >&2
+        printf 'Check that nix-daemon is running and that this user may use the socket.\n' >&2
+        return 1
+    fi
+    case "$group" in
+        nix-users|nixbld) ;;
+        *)
+            printf 'The Nix daemon socket %s belongs to the "%s" group, which LinuxToys does not manage automatically.\n' "$socket" "$group" >&2
+            printf 'Add %s to that group, log out and back in, then retry.\n' "${USER:-$(id -un)}" >&2
+            return 1
+            ;;
+    esac
+    user="${USER:-$(id -un)}"
+    if ! _nix_user_in_group "$group"; then
+        printf 'Nix daemon access is restricted to the "%s" group.\n' "$group"
+        printf 'Adding %s to "%s" so Nix packages can be managed...\n' "$user" "$group"
+        declare -F sudo_ >/dev/null 2>&1 || {
+            printf 'Administrator access is required to add %s to the "%s" group.\n' "$user" "$group" >&2
+            return 1
+        }
+        sudo_ usermod -aG "$group" "$user" || {
+            printf 'Could not add %s to the "%s" group.\n' "$user" "$group" >&2
+            return 1
+        }
+    fi
+    if _nix_reexec_with_group "$group"; then
+        _NIX_DAEMON_ACCESS_OK=1
+        return 0
+    fi
+    printf 'The Nix daemon socket is restricted to the "%s" group.\n' "$group" >&2
+    printf 'Log out and back in so the new group membership takes effect, then run the Nix setup again.\n' >&2
+    return 1
 }
 
 # ---------------------------------------------------------------------------
@@ -664,6 +798,7 @@ nix_generation_switch() {
         printf 'Invalid Nix generation: %s\n' "$generation" >&2
         return 1
     }
+    _nix_ensure_daemon_access || return $?
     profile=$(_nix_generation_profile "$scope") || return 1
     link=$(_nix_generation_link "$scope" "$generation") || return 1
     [ -e "$link" ] || {
@@ -699,6 +834,7 @@ nix_generation_delete() {
         printf 'Invalid Nix generation: %s\n' "$generation" >&2
         return 1
     }
+    _nix_ensure_daemon_access || return $?
     profile=$(_nix_generation_profile "$scope") || return 1
     link=$(_nix_generation_link "$scope" "$generation") || return 1
     [ -e "$link" ] || {
@@ -2957,6 +3093,7 @@ nix_setup() {
         printf 'Nix is not installed.\n' >&2
         return 1
     fi
+    _nix_ensure_daemon_access || return $?
     _nix_resume_pending_dependencies || return $?
     _nix_ensure_host_tools jq git || return $?
 
@@ -3016,7 +3153,11 @@ nix_setup() {
         fi
         if [ "${answer:-1}" = "1" ]; then
             _nix_install_home_manager || {
-                printf 'Home Manager could not be installed; system-level Nix remains available on NixOS.\n' >&2
+                if nix_is_nixos; then
+                    printf 'Home Manager could not be installed; the NixOS system configuration remains available.\n' >&2
+                else
+                    printf 'Home Manager could not be installed; Nix packages cannot be managed without it on this distribution.\n' >&2
+                fi
             }
             _nix_reload_active_paths
         fi
@@ -3059,7 +3200,11 @@ nix_setup() {
         if nix_system_available && ! _nix_system_paths_resolved; then
             _nix_paths_error system
         fi
-        printf 'Neither an active Home Manager environment nor a NixOS system configuration could be prepared.\n' >&2
+        if nix_is_nixos; then
+            printf 'Neither an active Home Manager environment nor a NixOS system configuration could be prepared.\n' >&2
+        else
+            printf 'Home Manager could not be prepared, so Nix packages cannot be managed on this distribution.\n' >&2
+        fi
         rc=1
     fi
     return "$rc"
@@ -3138,6 +3283,7 @@ nix_install_repo_flake() {
         printf 'Nix is not installed.\n' >&2
         return 1
     }
+    _nix_ensure_daemon_access || return $?
     _nix_ensure_host_tools jq git || return $?
     if ! nix_flakes_enabled; then
         _nix_enable_flakes || {
@@ -3175,6 +3321,7 @@ _nix_rebuild() {
         printf 'Skipping %s rebuild (dry run).\n' "$scope"
         return 0
     fi
+    _nix_ensure_daemon_access || return $?
     if [ "$scope" = "system" ]; then
         if ! _nix_system_paths_resolved; then
             _nix_paths_error system
@@ -3312,6 +3459,7 @@ _nix_update_channels() {
 # GPU-driver warning is captured and the non-NixOS setup is refreshed.
 nix_update() {
     nix_available || return 0
+    _nix_ensure_daemon_access || return $?
     _nix_ensure_host_tools jq git || return $?
     local rc=0 directory elevated hm_config
     # Remove the legacy host-wide driver exports before any rebuild: they are
@@ -3464,6 +3612,7 @@ nix_import_flake_module() {
         printf 'Nix is not installed.\n' >&2
         return 1
     }
+    _nix_ensure_daemon_access || return $?
     _nix_ensure_host_tools jq git || return $?
     if ! nix_flakes_enabled; then
         _nix_enable_flakes || {
@@ -3540,6 +3689,7 @@ nix_remove_flakes() {
         printf 'Nix is not installed.\n' >&2
         return 1
     }
+    _nix_ensure_daemon_access || return $?
     _nix_ensure_jq || return $?
     if ! nix_flakes_enabled; then
         _nix_enable_flakes || {
@@ -3588,6 +3738,7 @@ nix_remove_flakes() {
 nix_subsystem_ensure() {
     local hm_backend=0 system_backend=0 status=0
     nix_available || return 1
+    _nix_ensure_daemon_access || return $?
     _nix_resume_pending_dependencies || return $?
     _nix_ensure_host_tools jq git || return $?
     if [ "${LINUXTOYS_NIX_DRY_RUN:-0}" != "1" ] \
@@ -3623,7 +3774,11 @@ nix_subsystem_ensure() {
         if nix_system_available && ! _nix_system_paths_resolved; then
             _nix_paths_error system
         fi
-        printf 'Neither an active Home Manager environment nor a NixOS system configuration is available.\n' >&2
+        if nix_is_nixos; then
+            printf 'Neither an active Home Manager environment nor a NixOS system configuration is available.\n' >&2
+        else
+            printf 'Home Manager is not available, so Nix packages cannot be managed on this distribution.\n' >&2
+        fi
         return 1
     fi
     if [ "$hm_backend" -eq 1 ]; then
@@ -3697,6 +3852,7 @@ nix_install_packages() {
         printf 'Nix is not installed.\n' >&2
         return 1
     }
+    _nix_ensure_daemon_access || return $?
     command -v python3 >/dev/null 2>&1 || {
         printf 'python3 is required to queue Nix packages.\n' >&2
         return 1
@@ -3732,10 +3888,11 @@ nix_remove_packages() {
         _nix_valid_attr "$target" && remove_targets["$target"]=1
     done
     ((${#remove_targets[@]})) || return 1
+    _nix_ensure_daemon_access || return $?
     _nix_ensure_jq || return $?
     for scope in home-manager system; do
         if [ "$scope" = "system" ]; then
-            _nix_system_paths_resolved || continue
+            nix_is_nixos && _nix_system_paths_resolved || continue
         else
             _nix_hm_paths_resolved || continue
         fi
@@ -4135,6 +4292,7 @@ nix_apply_operations() {
         printf 'No pending Nix operations (queue: %s).\n' "$queue"
         return 0
     }
+    _nix_ensure_daemon_access || return $?
     _nix_ensure_host_tools jq git || {
         printf 'jq and git are required to apply the Nix queue.\n' >&2
         return 1
@@ -4170,6 +4328,9 @@ nix_apply_operations() {
             printf 'Another Nix operation is already running.\n' >&2
             return 1
         }
+        # A daemon-access re-exec would inherit this locked descriptor and the
+        # restarted apply pass would wait on itself. Gate re-execution instead.
+        _NIX_QUEUE_LOCK_HELD=1
     fi
 
     scopes=$(jq -r '.operations[] | .scope, (.scopes[]?)' "$queue" 2>/dev/null | sed '/^$/d' | sort -u)

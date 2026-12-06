@@ -272,21 +272,28 @@ def is_wsl():
     return bool(_cached_host_value("wsl", _detect_wsl))
 
 
-def _detect_nixos():
+def detect_nixos(
+    os_release_path: str = "/etc/os-release",
+    marker_path: str = "/etc/NIXOS",
+    current_system_path: str = "/run/current-system",
+) -> bool:
     """Return True when the host is NixOS or a NixOS derivative.
 
-    NixOS itself ships ``/etc/NIXOS`` and a configuration at
-    ``/etc/nixos/configuration.nix``. Derivatives do not always keep those
-    files, so the os-release identity is checked as well. A plain Nix install
-    on another distribution must not be treated as NixOS.
+    A booted NixOS system has the activation marker ``/etc/NIXOS`` *and* the
+    ``/run/current-system`` profile link. Derivatives that change their
+    os-release identity are still caught by that pair; a stray marker on
+    another distribution is not enough. The os-release identity then identifies
+    a NixOS system even when its runtime tree is not mounted (for example a
+    chroot), and ``/etc/nixos/configuration.nix`` is deliberately *not* a host
+    marker at all: a plain Nix install elsewhere can carry that file for a
+    cross-install or a staged NixOS configuration.
     """
-    for marker in ("/etc/NIXOS", "/etc/nixos/configuration.nix"):
-        if os.path.exists(marker):
-            return True
+    if os.path.exists(marker_path) and os.path.islink(current_system_path):
+        return True
 
     os_release = {}
     try:
-        with open("/etc/os-release", "r", encoding="utf-8", errors="replace") as handle:
+        with open(os_release_path, "r", encoding="utf-8", errors="replace") as handle:
             for raw_line in handle:
                 key, separator, value = raw_line.rstrip().partition("=")
                 if separator:
@@ -301,6 +308,10 @@ def _detect_nixos():
         or id_val.startswith("nixos-")
         or "nixos" in id_like
     )
+
+
+def _detect_nixos():
+    return detect_nixos()
 
 
 def is_nixos():

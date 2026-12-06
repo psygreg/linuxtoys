@@ -91,14 +91,22 @@ is_zorin() { sysdetect_once && [[ "$ID" == "zorin" ]]; }
 is_rhel() { sysdetect_once && [[ ("$ID" == "rhel" || "$ID" == "centos" || "$ID" == "almalinux" || "$ID_LIKE" =~ "rhel") ]] && [ ! -f /run/ostree-booted ] && [[ "$ID" != "nobara" ]]; }
 is_deepin() { sysdetect_once && [[ "$ID" == "deepin" ]]; }
 is_manjaro() { sysdetect_once && [[ "$ID" == "manjaro" || "$ID_LIKE" =~ "manjaro" ]]; }
-# NixOS and derivatives. Mirrors compat.is_nixos(): /etc/NIXOS or a system
-# configuration is authoritative, with os-release identity as the fallback for
-# derivatives that do not keep those files.
+# NixOS and derivatives. Mirrors compat.detect_nixos(): the activation marker
+# /etc/NIXOS together with the booted /run/current-system link identifies a
+# NixOS host (including derivatives with a custom os-release identity), while
+# os-release covers environments without a mounted /run. A plain Nix install on
+# another distribution can carry /etc/nixos/configuration.nix for a
+# cross-install; that file alone must not mark the host as NixOS.
 is_nixos() {
-    [ -e /etc/NIXOS ] || [ -f /etc/nixos/configuration.nix ] && return 0
-    sysdetect_once
-    [[ "$ID" == "nixos" || "$ID" == nixos-* ]] && return 0
-    [[ " $ID_LIKE " == *" nixos "* ]]
+    [ -e /etc/NIXOS ] && [ -L /run/current-system ] && return 0
+    if [ -r /etc/os-release ]; then
+        local nixos_id nixos_like
+        nixos_id=$(sed -n 's/^ID=//p' /etc/os-release | head -n1 | tr -d '"' | tr '[:upper:]' '[:lower:]')
+        nixos_like=$(sed -n 's/^ID_LIKE=//p' /etc/os-release | head -n1 | tr -d '"' | tr '[:upper:]' '[:lower:]')
+        [[ "$nixos_id" == "nixos" || "$nixos_id" == nixos-* ]] && return 0
+        [[ " $nixos_like " == *" nixos "* ]] && return 0
+    fi
+    return 1
 }
 
 is_systemd() { [[ $(ps -p 1 -o comm= || readlink /sbin/init) =~ "systemd" ]]; }

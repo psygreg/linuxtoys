@@ -18,9 +18,11 @@ from pathlib import Path
 
 if __package__:
     from .atomic_io import atomic_write_text
+    from .compat import detect_nixos as _detect_host_nixos
 else:  # Executed as ``python3 app/nix_paths.py`` from the Bash libraries.
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from app.atomic_io import atomic_write_text
+    from app.compat import detect_nixos as _detect_host_nixos
 
 SCHEMA = 1
 MAX_SCAN_DIRS = 2000
@@ -414,18 +416,13 @@ def _system_layout(
 
 
 def _is_nixos() -> bool:
-    if Path("/etc/NIXOS").exists():
-        return True
-    if Path("/etc/nixos/configuration.nix").is_file():
-        return True
-    for line in _read_text(Path("/etc/os-release")).splitlines():
-        key, separator, value = line.partition("=")
-        if not separator or key not in ("ID", "ID_LIKE"):
-            continue
-        tokens = value.strip().strip('"').lower().split()
-        if "nixos" in tokens or any(token.startswith("nixos-") for token in tokens):
-            return True
-    return False
+    try:
+        return bool(_detect_host_nixos())
+    except Exception:
+        # A plain Nix install on another distribution may carry
+        # /etc/nixos/configuration.nix for a cross-install; only the NixOS
+        # activation marker identifies the host.
+        return Path("/etc/NIXOS").exists()
 
 
 def _standalone_generation_exists() -> bool:
@@ -920,12 +917,26 @@ def _resolve_system() -> dict:
     if from_env is not None:
         return {**from_env, "resolved": True, "candidates": []}
 
+    default = default_system_dir()
+    # System scope is a NixOS feature. Do not resolve /etc/nixos (or a stale
+    # record/discovery hit below $HOME) on another distribution: a staging or
+    # cross-install configuration there is not the host's system profile.
+    if not _is_nixos():
+        return {
+            "dir": default,
+            "config": None,
+            "module": default / "linuxtoys.nix",
+            "flake": False,
+            "source": "unavailable",
+            "resolved": False,
+            "candidates": [],
+        }
+
     recorded = _state_entry("system", _system_layout)
     if recorded is not None:
         # /etc/nixos is the canonical NixOS location. A discovered path only
         # stays active while the canonical configuration is absent/stale; a
         # newer canonical config (with real NixOS evidence) takes precedence.
-        default = default_system_dir()
         if (
             recorded.get("source") == "discovered"
             and _json_path(recorded["dir"]) != _json_path(default)
@@ -949,7 +960,6 @@ def _resolve_system() -> dict:
                     }
         return {**recorded, "resolved": True, "candidates": []}
 
-    default = default_system_dir()
     layout = _system_layout(default, allow_excluded=True)
     if layout is not None:
         return {
@@ -959,17 +969,6 @@ def _resolve_system() -> dict:
             "flake": bool(layout["flake"]),
             "source": "default",
             "resolved": True,
-            "candidates": [],
-        }
-
-    if not _is_nixos():
-        return {
-            "dir": default,
-            "config": None,
-            "module": default / "linuxtoys.nix",
-            "flake": False,
-            "source": "unavailable",
-            "resolved": False,
             "candidates": [],
         }
 
