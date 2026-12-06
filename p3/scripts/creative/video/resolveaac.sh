@@ -8,6 +8,7 @@
 # suspended - change to ubuntu, debian, fedora, arch, cachy, rhel, suse once fixed upstream
 
 # --- Start of the script code ---
+source "$SCRIPT_DIR/libs/helpers.lib"
 
 RELEASE_URL="https://github.com/GloriousEggroll/dvcp-aac/releases/latest/download/aac-plugin-release.tar.gz"
 ARCHIVE="aac-plugin-release.tar.gz"
@@ -155,7 +156,7 @@ install_bundle_distrobox() {
 install_nobox() {
     check_arch
 
-    [ -f "$RESOLVE_ROOT/bin/resolve" ] \
+    resolve_local_installed "$RESOLVE_ROOT" \
         || fatal "DaVinci Resolve is not currently installed in this computer."
 
     check_resolve_stopped_local
@@ -200,7 +201,7 @@ install_nobox() {
 install_dvbox() {
     check_arch
 
-    distrobox enter "$CONTAINER" -- test -f "$RESOLVE_ROOT/bin/resolve" \
+    resolve_dvbox_installed "$CONTAINER" "$RESOLVE_ROOT" \
         || fatal "DaVinci Resolve is not currently installed in DaVinciBox."
 
     check_resolve_stopped_distrobox "$CONTAINER"
@@ -260,36 +261,59 @@ install_dvbox() {
         || true
 }
 
+run_target() {
+    case "$1" in
+        "DaVinciBox") install_dvbox ;;
+        "Local Installation") install_nobox ;;
+        *) fatal "Invalid DaVinci Resolve installation target: $1" ;;
+    esac
+}
+
 if [ "$AUTO_DVBOX" = "1" ]; then
     install_dvbox
 elif [ "$AUTO_DVNAT" = "1" ]; then
     install_nobox
 else
-    while true; do
-        CHOICE=$(radioselect \
-            "DaVinciBox" \
-            "Local Installation" \
-            "$cancelmsg")
+    TARGETS=()
+    DVBOX_BROKEN=0
 
-        [ $? -eq 0 ] || exit 100
+    if resolve_local_installed "$RESOLVE_ROOT"; then
+        TARGETS+=("Local Installation")
+    fi
+    if resolve_dvbox_exists "$CONTAINER"; then
+        if resolve_dvbox_installed "$CONTAINER" "$RESOLVE_ROOT"; then
+            TARGETS+=("DaVinciBox")
+        else
+            DVBOX_BROKEN=1
+        fi
+    fi
 
-        case "$CHOICE" in
-            "DaVinciBox")
-                install_dvbox
-                break
-                ;;
-            "Local Installation")
-                install_nobox
-                break
-                ;;
-            "$cancelmsg")
-                exit 100
-                ;;
-            *)
-                exit 100
-                ;;
-        esac
-    done
+    if [ ${#TARGETS[@]} -eq 0 ]; then
+        if [ "$DVBOX_BROKEN" = "1" ]; then
+            fatal "The $CONTAINER container exists but DaVinci Resolve was not found in it, or the container could not be started. Start it with 'distrobox enter $CONTAINER' and try again."
+        fi
+        fatal "DaVinci Resolve is not currently installed in this computer."
+    elif [ ${#TARGETS[@]} -eq 1 ]; then
+        run_target "${TARGETS[0]}"
+    else
+        while true; do
+            CHOICE=$(radioselect \
+                "${TARGETS[@]}" \
+                "$cancelmsg")
+
+            [ $? -eq 0 ] || exit 100
+
+            case "$CHOICE" in
+                "DaVinciBox"|"Local Installation")
+                    run_target "$CHOICE"
+                    break
+                    ;;
+                *)
+                    exit 100
+                    ;;
+            esac
+        done
+    fi
 fi
 
 info "DaVinci Resolve AAC plugins installed successfully!"

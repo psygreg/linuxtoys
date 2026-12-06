@@ -8,6 +8,19 @@
 # compat: !steamos
 
 # functions
+# Run a helper script from the autoresolvedeb repository and propagate its
+# real exit status. The old `./script; rm script` pattern returned the status
+# of `rm`, so a cancelled or failed installation still looked successful.
+_davinci_run_downloaded () {
+    local url="$1" file="$2" status
+    curl -fL -o "$file" "$url" || fatal "Failed to download $file."
+    chmod +x "$file" || fatal "Failed to prepare $file."
+    "./$file"
+    status=$?
+    rm -f -- "$file"
+    return "$status"
+}
+
 davincinatd () {
     { is_rhel && dv_rhel; } || true
 
@@ -18,26 +31,15 @@ davincinatd () {
         fi
     fi
     if is_debian || is_ubuntu; then
-        curl -L -o autoresolvedeb.sh "https://raw.githubusercontent.com/psygreg/autoresolvedeb/main/linuxtoys/autoresolvedeb.sh"
-        chmod +x autoresolvedeb.sh
-        ./autoresolvedeb.sh
-        rm autoresolvedeb.sh
+        _davinci_run_downloaded "https://raw.githubusercontent.com/psygreg/autoresolvedeb/main/linuxtoys/autoresolvedeb.sh" autoresolvedeb.sh || return $?
     elif is_arch || is_cachy; then
-        curl -L -o autoresolvepkg.sh "https://raw.githubusercontent.com/psygreg/autoresolvedeb/main/linuxtoys/autoresolvepkg.sh"
-        chmod +x autoresolvepkg.sh
-        ./autoresolvepkg.sh
-        rm autoresolvepkg.sh
+        _davinci_run_downloaded "https://raw.githubusercontent.com/psygreg/autoresolvedeb/main/linuxtoys/autoresolvepkg.sh" autoresolvepkg.sh || return $?
     elif is_fedora; then
-        curl -L -o autoresolverpm.sh "https://raw.githubusercontent.com/psygreg/autoresolvedeb/main/linuxtoys/autoresolverpm.sh"
-        chmod +x autoresolverpm.sh
-        ./autoresolverpm.sh
-        rm autoresolverpm.sh
+        _davinci_run_downloaded "https://raw.githubusercontent.com/psygreg/autoresolvedeb/main/linuxtoys/autoresolverpm.sh" autoresolverpm.sh || return $?
     elif is_suse; then
-        curl -L -o autoresolverpm.sh "https://raw.githubusercontent.com/psygreg/autoresolvedeb/main/linuxtoys/autoresolverpm.sh"
-        chmod +x autoresolverpm.sh
-        ./autoresolverpm.sh
-        rm autoresolverpm.sh
+        _davinci_run_downloaded "https://raw.githubusercontent.com/psygreg/autoresolvedeb/main/linuxtoys/autoresolverpm.sh" autoresolverpm.sh || return $?
     fi
+    resolve_local_installed || fatal "DaVinci Resolve installation did not complete."
 }
 
 # Rusticl must be installed in the container, not only on its host.
@@ -53,10 +55,7 @@ dv_rusticl_container() {
 }
 
 davinciboxd () {
-    curl -L -o autodavincibox.sh "https://raw.githubusercontent.com/psygreg/autoresolvedeb/main/linuxtoys/autodavincibox.sh"
-    chmod +x autodavincibox.sh
-    ./autodavincibox.sh
-    rm autodavincibox.sh
+    _davinci_run_downloaded "https://raw.githubusercontent.com/psygreg/autoresolvedeb/main/linuxtoys/autodavincibox.sh" autodavincibox.sh
 }
 
 dv_rhel () {
@@ -89,11 +88,12 @@ dv_rhel () {
 
         # install resolve
         getresolve
-        unzip "$_archive_name.zip"
+        unzip "$_archive_name.zip" || fatal "Failed to extract the DaVinci Resolve archive."
         prep_dir /opt/resolve
         chmod +x ${_archive_run_name}.run
         export SKIP_PACKAGE_CHECK=1
         ./${_archive_run_name}.run || fatal "Failed to install Resolve"
+        resolve_local_installed || fatal "DaVinci Resolve installation did not complete."
         # libs patch
         sudo_rq
         sudo mkdir -p /opt/resolve/libs/disabled
@@ -129,12 +129,17 @@ dv_rhel () {
 davinciboxatom () {
 
     dv_atom_deps () {
-        pkg_install --ostreecheck toolbox podman lshw
+        # Ensure the distrobox runtime before setup.sh runs: its toolbox
+        # fallback creates a container the plugin/ROCm/Rusticl paths cannot
+        # enter.
+        pkg_install --ostreecheck toolbox podman lshw distrobox
         if is_nvidia; then
             pkg_install curl
-			curl -s -L -k https://nvidia.github.io/libnvidia-container/stable/rpm/nvidia-container-toolkit.repo | \
-  				sudo tee /etc/yum.repos.d/nvidia-container-toolkit.repo
+            curl -fsSL https://nvidia.github.io/libnvidia-container/stable/rpm/nvidia-container-toolkit.repo | \
+                sudo tee /etc/yum.repos.d/nvidia-container-toolkit.repo >/dev/null || fatal "Failed to add the NVIDIA container toolkit repository."
             pkg_install --ostreecheck nvidia-container-toolkit nvidia-container-toolkit-base libnvidia-container-tools libnvidia-container1
+            summon_optimizers
+            nvidia_ctkpatch
         fi
     }
 
@@ -156,17 +161,30 @@ davinciboxatom () {
         sleep 1
         cd davincibox || fatal "Failed to enter DaVinciBox directory."
         getresolve
-        unzip "$_archive_name.zip"
+        unzip "$_archive_name.zip" || fatal "Failed to extract the DaVinci Resolve archive."
         chmod +x setup.sh
+        if is_nvidia; then
+            # Upstream fixes for the NVIDIA container path: use --gpus all
+            # instead of the broken CDI device request, and work around the
+            # podman 6.2.0 idmapped-mount regression with a scoped crun wrapper.
+            sed -i 's|--additional-flags "--device nvidia.com/gpu=all"|--additional-flags "--gpus all"|' setup.sh \
+                || fatal "Failed to patch the NVIDIA container flags into setup.sh."
+            dvbox_prepare_crun_wrapper
+            [[ -n "$_dvbox_wrapper" ]] || fatal "Failed to prepare the crun runtime wrapper."
+            sed -i "s|--additional-flags \"|--additional-flags \"--runtime $_dvbox_wrapper |" setup.sh \
+                || fatal "Failed to patch the crun wrapper into setup.sh."
+        fi
         if ./setup.sh "$_archive_run_name.run"; then
             distrobox_created davincibox
         else
             fatal "Failed to create DaVinciBox container."
         fi
-	    info "Installation successful."
+        resolve_dvbox_installed davincibox \
+            || fatal "DaVinci Resolve installation did not complete in DaVinciBox."
         # set up ROCm inside davincibox for a sizable performance increase for AMD GPUs
         if is_rocm_capable; then
-            distrobox enter davincibox -- bash -c "sudo dnf install -y rocm-comgr rocm-runtime rccl rocalution rocblas rocfft rocm-smi rocsolver rocsparse rocm-device-libs rocminfo rocm-hip hiprand rocm-opencl clinfo && sudo usermod -aG render,video \$USER"
+            distrobox enter davincibox -- bash -c "sudo dnf install -y rocm-comgr rocm-runtime rccl rocalution rocblas rocfft rocm-smi rocsolver rocsparse rocm-device-libs rocminfo rocm-hip hiprand rocm-opencl clinfo && sudo usermod -aG render,video \$USER" \
+                || fatal "Failed to install ROCm in DaVinciBox."
             # stop to ensure usermod takes effect before usage of the software
             distrobox stop davincibox
         fi

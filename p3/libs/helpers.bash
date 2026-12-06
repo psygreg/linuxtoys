@@ -92,6 +92,105 @@ getresolve () {
     curl -L -o "${_archive_name}.zip" "$_srcurl" || die "Failed to download DaVinci Resolve"
 }
 
+# --- DaVinci Resolve installation probes ---
+# Native installs (official installer, MakeResolveDeb, AUR packages) all land
+# in /opt/resolve. DaVinciBox uses a fixed distrobox container name.
+
+resolve_local_installed() {
+    local root="${1:-/opt/resolve}"
+    [ -f "$root/bin/resolve" ]
+}
+
+# `distrobox enter` creates a missing container when it runs interactively, so
+# probes must list containers instead of entering an unknown name first.
+resolve_dvbox_exists() {
+    local container="${1:-davincibox}" listing names _id name _rest
+    command -v distrobox >/dev/null 2>&1 || return 1
+
+    # Prefer the container manager's label filter: `distrobox list` parses
+    # `podman ps` line by line and can print broken rows when an image label
+    # spans multiple lines.
+    if command -v podman >/dev/null 2>&1; then
+        names=$(podman ps -a --filter label=manager=distrobox --format '{{.Names}}' 2>/dev/null) \
+            || names=""
+        grep -Fxq -- "$container" <<< "$names" && return 0
+    fi
+    if command -v docker >/dev/null 2>&1; then
+        names=$(docker ps -a --filter label=manager=distrobox --format '{{.Names}}' 2>/dev/null) \
+            || names=""
+        grep -Fxq -- "$container" <<< "$names" && return 0
+    fi
+
+    listing=$(distrobox list --no-color 2>/dev/null) \
+        || listing=$(distrobox list 2>/dev/null) \
+        || return 1
+    while IFS='|' read -r _id name _rest; do
+        name="${name#"${name%%[![:space:]]*}"}"
+        name="${name%"${name##*[![:space:]]}"}"
+        [ "$name" = "$container" ] && return 0
+    done <<< "$listing"
+    return 1
+}
+
+resolve_dvbox_installed() {
+    local container="${1:-davincibox}" root="${2:-/opt/resolve}"
+    resolve_dvbox_exists "$container" || return 1
+    distrobox enter --no-tty "$container" -- test -f "$root/bin/resolve" >/dev/null 2>&1
+}
+
+# Deploy the crun wrapper needed for NVIDIA CDI containers on podman 6.2.0
+# (podman issue #30233). Sets _dvbox_wrapper for the caller to pass through
+# `--additional-flags "--runtime ..."`.
+dvbox_prepare_crun_wrapper() {
+    local _wrapper="$HOME/.local/linuxtoys/bin/crun-noidmap"
+    local _crun_path _body
+    _crun_path=$(command -v crun 2>/dev/null) || fatal "crun is not available for the container runtime wrapper."
+    _body=$(cat <<'EOF'
+#!/usr/bin/env bash
+# LinuxToys crun wrapper: podman 6.2.0's CDI library wrongly injects
+# "ridmap" mount options into CDI bind mounts whenever the container spec
+# carries a user namespace (podman issue #30233). Rootless containers cannot
+# create idmapped mounts of files owned by the initial user namespace, so crun
+# aborts at start with "mount_setattr ...: Operation not permitted".
+# Stripping the options restores plain bind mounts. The wrapper is a no-op
+# when the options are absent, and only affects the container that was
+# created with it.
+_crun_real="__CRUN_PATH__"
+_bundle=""
+_next=""
+for _arg in "$@"; do
+    if [[ -n "$_next" ]]; then
+        _bundle="$_arg"
+        _next=""
+    fi
+    case "$_arg" in
+        --bundle) _next=1 ;;
+        -b) _next=1 ;;
+        --bundle=*) _bundle="${_arg#--bundle=}" ;;
+    esac
+done
+if [[ -n "$_bundle" && -f "$_bundle/config.json" ]] &&
+    grep -q -e '"idmap"' -e '"ridmap"' "$_bundle/config.json"; then
+    sed -z -E \
+        -e 's/"idmap"[[:space:]]*,[[:space:]]*//g' \
+        -e 's/[[:space:]]*,[[:space:]]*"idmap"//g' \
+        -e 's/"ridmap"[[:space:]]*,[[:space:]]*//g' \
+        -e 's/[[:space:]]*,[[:space:]]*"ridmap"//g' \
+        -e 's/"ridmap"//g' \
+        -e 's/"idmap"//g' \
+        -i "$_bundle/config.json"
+fi
+exec "$_crun_real" "$@"
+EOF
+) || fatal "Failed to build the crun wrapper."
+    _body="${_body//__CRUN_PATH__/${_crun_path}}"
+    prep_dir "$(dirname "$_wrapper")"
+    prep_create "$_wrapper"
+    printf '%s\n' "$_body" > "$_wrapper" || fatal "Failed to write the crun wrapper."
+    chmod 755 "$_wrapper" || fatal "Failed to set permissions on the crun wrapper."
+    _dvbox_wrapper="$_wrapper"
+}
+
 clinfo_chk () {
     if ! command -v clinfo &>/dev/null; then
         _msg info "clinfo not found, installing..."

@@ -66,3 +66,11 @@
 - X is the major version, taken from the version currently stored in src/ver (7 at the time of writing).
 - if a script, repository listing or package overlay relies on functions that were changed or created from the bash libraries in that period, make them hidden so the user can't run scripts that rely on features or corrections their app doesn't yet have
 - YYYY.MMDD is the current date in UTC, so maintainers in different time zones always generate the same version.
+
+## 2026-12-06 15:27 — session ses_db44
+- Once public, edits don't erase issue history.
+- Server logs and 422 responses include raw input. jsonable_encoder(errors) includes input, so up to 512 KB of unredacted user text lands in your logs and is echoed back.
+- App tokens are server-signed, bound to the install hash, carry issue/expiry times and key version, and expire server-side.
+- Embed a timestamp and key version in the HMAC'd body.
+- Bind to localhost, and only honor proxy headers from the proxy (e.g. uvicorn --forwarded-allow-ips).
+- Lower priority App tokens never expire server-side (BOOTSTRAP_EXPIRY_DAYS only governs the client cache), and the only way to revoke is rotating TOKEN_SECRET, which invalidates everyone.

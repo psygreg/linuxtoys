@@ -11,7 +11,7 @@
 source "$SCRIPT_DIR/libs/helpers.lib"
 _lang_
 install_nobox () {
-    ls /opt/resolve &>/dev/null || fatal "$noresolve"
+    resolve_local_installed || fatal "$noresolve"
     prep_tmp_noram
     wget https://github.com/EdvinNilsson/ffmpeg_encoder_plugin/releases/latest/download/ffmpeg_encoder_plugin.dvcp.bundle.zip || fatal "Failed to download plugin bundle."
 
@@ -38,7 +38,7 @@ install_nobox () {
     fi
 }
 install_dvbox() {
-    distrobox enter davincibox -- ls /opt/resolve &>/dev/null || fatal "DaVinci Resolve is not currently installed in this computer."
+    resolve_dvbox_installed davincibox || fatal "DaVinci Resolve is not currently installed in DaVinciBox."
     prep_tmp_noram
     wget https://github.com/EdvinNilsson/ffmpeg_encoder_plugin/releases/latest/download/ffmpeg_encoder_plugin.dvcp.bundle.zip || fatal "Failed to download plugin bundle."
     rm -rf ffmpeg_encoder_plugin.dvcp.bundle
@@ -59,24 +59,56 @@ install_dvbox() {
     fi
 }
 
+run_target() {
+    case "$1" in
+        "DaVinciBox") install_dvbox ;;
+        "Local Installation") install_nobox ;;
+        *) fatal "Invalid DaVinci Resolve installation target: $1" ;;
+    esac
+}
+
 if [ "$AUTO_DVBOX" = "1" ]; then
     install_dvbox
 elif [ "$AUTO_DVNAT" = "1" ]; then
     install_nobox
 else
-    while true; do
-        CHOICE=$(radioselect --no-default --title "DaVinci Resolve FFMPEG Plugin" --text "$msg229" \
-            "DaVinciBox" \
-            "Local Installation" \
-            "Cancel") || exit 100
+    TARGETS=()
+    DVBOX_BROKEN=0
 
-        case $CHOICE in
-            "DaVinciBox" ) install_dvbox && break;;
-            "Local Installation") install_nobox && break;;
-            "Cancel") exit 100 ;;
-            *) echo "Invalid Option" ;;
-        esac
-    done
+    if resolve_local_installed; then
+        TARGETS+=("Local Installation")
+    fi
+    if resolve_dvbox_exists davincibox; then
+        if resolve_dvbox_installed davincibox; then
+            TARGETS+=("DaVinciBox")
+        else
+            DVBOX_BROKEN=1
+        fi
+    fi
+
+    if [ ${#TARGETS[@]} -eq 0 ]; then
+        if [ "$DVBOX_BROKEN" = "1" ]; then
+            fatal "The davincibox container exists but DaVinci Resolve was not found in it, or the container could not be started. Start it with 'distrobox enter davincibox' and try again."
+        fi
+        fatal "$noresolve"
+    elif [ ${#TARGETS[@]} -eq 1 ]; then
+        run_target "${TARGETS[0]}"
+    else
+        while true; do
+            CHOICE=$(radioselect --no-default --title "DaVinci Resolve FFMPEG Plugin" --text "$msg229" \
+                "${TARGETS[@]}" \
+                "Cancel") || exit 100
+
+            case "$CHOICE" in
+                "DaVinciBox"|"Local Installation")
+                    run_target "$CHOICE"
+                    break
+                    ;;
+                "Cancel") exit 100 ;;
+                *) echo "Invalid Option" ;;
+            esac
+        done
+    fi
 fi
 
 info "DaVinci Resolve FFmpeg Plugin installed successfully!"
