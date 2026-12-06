@@ -1,9 +1,8 @@
 # LinuxToys MCP Agent Server — systemd user service template.
 #
 # This file ships inside the application (p3/systemd/) and is installed as a
-# systemd --user unit by the app's "MCP Agent Server" header toggle (or by an
-# agent following the bundled skill). It is never enabled by default: installing
-# the app only makes the unit available.
+# systemd --user unit by the app's "MCP Agent Server" header toggle. It is never
+# enabled by default: installing the app only makes the unit available.
 #
 # At install time the app fills in the ExecStart placeholder with the launcher
 # for the current installation kind (package, AppImage or source tree) and
