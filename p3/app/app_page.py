@@ -156,6 +156,10 @@ class AppPageView(Gtk.Box):
         self._services_view = None
         self._hardware_view = None
         self.connect("destroy", self._on_destroy)
+        # Installs and removals run in the terminal/queue views, so the page's
+        # Available/Installed state can change while the page is hidden behind
+        # them. Re-derive it every time the page is mapped back on screen.
+        self.connect("map", self._on_page_mapped)
         self.header = InfosHead(self.translations, show_terminal_controls=False)
         self.header._update_header_labels(self._selected_install_info)
         app_icon = str(script_info.get("icon", "") or "").strip()
@@ -2255,6 +2259,13 @@ class AppPageView(Gtk.Box):
 
         button.show_all()
         self._refresh_rating_state()
+
+    def _on_page_mapped(self, *_args):
+        """Re-derive install state after the page was hidden behind a terminal."""
+        if self._destroyed:
+            return False
+        self.refresh_install_state()
+        return False
 
     def refresh_install_state(self):
         """Refresh Available/Queued/Installed from the window's session/registry state."""
