@@ -14,7 +14,7 @@ from . import official_index, new_index
 from .lang_utils import detect_system_language
 
 from . import _catalog_rs as _rs
-from . import architecture
+from . import api_compat, architecture
 
 
 # Repository metadata is consumed by several startup caches in parallel.  Keep
@@ -604,6 +604,8 @@ def load_appstream_overlays(scripts_dir, list_paths=None):
             appstream_id = _normalize_appstream_overlay_id(entry.get("appstream-name"))
             if not appstream_id:
                 continue
+            if api_compat.appstream_overlay_is_hidden(entry, scripts_dir):
+                continue
 
             overlay = {}
             snap_name = entry.get("snap-name")
@@ -795,6 +797,8 @@ def _build_repo_entries(scripts_dir, translations=None, list_paths=None, compat_
             "is_official": official_index.is_verified_name(name),
             "is_verified": official_index.is_verified_name(name),
         })
+        if api_compat.repo_entry_is_hidden(item, scripts_dir):
+            continue
         result.append(item)
 
     return result
@@ -815,6 +819,7 @@ def load_repo_entries(scripts_dir, translations=None):
         is_containerized(),
         is_wsl(),
         os.environ.get("DEV_MODE", ""),
+        api_compat.unsafe_functions(),
     )
 
     # Normal runtime source changes flow through parser.set_scripts_dir(), which

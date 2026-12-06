@@ -171,17 +171,23 @@ def library_flags(script_text, script_dir):
     return flags, referenced
 
 
-def script_preamble(script_text, script_dir, *, internal=False):
+def script_preamble(script_text, script_dir, *, internal=False, api_gate=True):
     """Set invocation-local flags and always load the core before script code."""
     if __package__:
+        from . import api_compat
         from .architecture import host, require_script, require_script_path
     else:
         import sys
         sys.path.insert(0, os.path.abspath(script_dir))
+        from app import api_compat
         from app.architecture import host, require_script, require_script_path
     host()
     if not internal:
         require_script(script_text)
+        if api_gate:
+            api_compat.require_compatible_script(
+                script_text, os.path.abspath(script_dir)
+            )
     for hook_path in _list_hook_paths(script_text, script_dir):
         require_script_path(hook_path)
     script_dir = os.path.abspath(script_dir)
@@ -325,6 +331,41 @@ def script_environment(script_info, base_env=None):
 
     return env
 
+
+def _is_catalog_script(script_path):
+    """Whether *script_path* belongs to the active or bundled script catalog.
+
+    Generated revert/install wrappers and local user scripts live outside the
+    managed trees. They must keep running even when their own helper calls use
+    functions that changed after release; only catalog entries are hidden by
+    the compatibility gate.
+    """
+    path = os.path.realpath(script_path)
+    try:
+        if __package__:
+            from . import git_scripts_manager
+        else:
+            from app import git_scripts_manager
+        roots = {
+            os.path.realpath(git_scripts_manager.get_available_scripts_dir()),
+            os.path.realpath(git_scripts_manager.get_bundled_scripts_dir()),
+        }
+    except Exception:
+        roots = {
+            os.path.realpath(
+                os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts")
+            )
+        }
+
+    for root in roots:
+        try:
+            if os.path.commonpath((path, root)) == root:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def script_command(script_path, script_dir):
     """Build argv without interpolating the script path into shell code.
 
@@ -340,8 +381,12 @@ def script_command(script_path, script_dir):
         from app.architecture import require_script_path
     require_script_path(script_path)
     text = Path(script_path).read_bytes().decode("utf-8")
-    return [bash_executable(), "-c", script_preamble(text, script_dir)
-            + 'source "$0" "$@"\n', script_path]
+    preamble = script_preamble(
+        text,
+        script_dir,
+        api_gate=_is_catalog_script(script_path),
+    )
+    return [bash_executable(), "-c", preamble + 'source "$0" "$@"\n', script_path]
 
 def script_info_from_path(script_path, script_dir, base_env=None):
     """Build canonical script metadata for nested call_script execution."""

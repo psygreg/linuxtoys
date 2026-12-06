@@ -253,3 +253,14 @@
 - This may mean that you have requested an impossible situation or if you are using the unstable distribution that some required packages have not yet been created or been moved out of Incoming.
 - Unpacking gcc-14-base:i386 (14.2.0-4ubuntu2~24.04.1) ...
 - Scripts executed: 1/1 | OS: linuxmint 22.3 (Zena) | linuxtoys 7.2026.1205.0 | Interface: GUI | Init: systemd | CPU: Intel(R) Celeron(R) N4020 CPU @ 1.10GHz | RAM: 3.6 GiB | GPU: Intel Corporation GeminiLake [UHD Graphics 600] (rev 06) | Desktop: XFCE | Compositor: Xfwm4 | Recent scripts: Auto-revert Android Studio → Android Studio → Claude Code
+
+## 2026-12-06 06:16 — session ses_db61
+- if new_content == content: if f'__version__ = "{new_version}"' in content: print("updater/__init__.py already at requested version") return True print("Warning: __version__ string not found or not changed in updater!") return False
+- X is the major version, taken from the version currently stored in src/ver (7 at the time of writing).
+- DEFAULT_MAJOR_VERSION = 7 VERSION_PATTERN = re.compile( r"^(?P<major>\d+)\.(?P<year>\d{4})\.(?P<month>\d{2})(?P<day>\d{2})\.(?P<build>\d+)$" )
+- def next_build_number(version: str | None, release_day: str) -> int: """Return the build number to use for *release_day* (YYYY.MMDD).""" match = VERSION_PATTERN.fullmatch((version or "").strip()) if not match: return 0 current_day = f"{match.group('year')}.{match.group('month')}{match.group('day')}" if current_day != release_day: return 0 return int(match.group("build")) + 1
+- VERSION_FILE_PATH = os.path.join(REPO_ROOT, "src", "ver") UPDATER_INIT_PATH = os.path.join(REPO_ROOT, "p3", "app", "updater", "__init__.py")
+- if a script, repository listing or package overlay relies on functions that were changed or created from the bash libraries in that period, make them hidden so the user can't run scripts that rely on features or corrections their app doesn't yet have
+- new_content = re.sub(pattern, replacement, content)
+- Here's how it should work:
+- YYYY.MMDD is the current date in UTC, so maintainers in different time zones always generate the same version.

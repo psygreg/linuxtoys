@@ -1377,9 +1377,25 @@ def _dependencies_compatible(script_path, compat_keys, scripts_root=None):
     else:
         _sys_path_for_cli()
         from app.architecture import host as _arch_host
-    # The result depends on the file content, the host ISA and the compat
-    # keys; all three belong in the cache key.
-    key = (path, signature, _arch_host().value, frozenset(compat_keys))
+    try:
+        if __package__:
+            from . import api_compat
+        else:
+            _sys_path_for_cli()
+            from app import api_compat
+        api_hidden = api_compat.unsafe_functions()
+    except Exception:  # noqa: BLE001
+        api_compat = None
+        api_hidden = frozenset()
+    # The result depends on the file content, the host ISA, the compat keys
+    # and the release-baseline library gate; all belong in the cache key.
+    key = (
+        path,
+        signature,
+        _arch_host().value,
+        frozenset(compat_keys),
+        api_hidden,
+    )
 
     with _DEPENDENCY_COMPAT_LOCK:
         cached = _DEPENDENCY_COMPAT_CACHE.get(key)
@@ -1407,13 +1423,20 @@ def _dependencies_compatible(script_path, compat_keys, scripts_root=None):
             else:
                 _sys_path_for_cli()
                 from app.architecture import require_script_path
+
             try:
                 active.add(key)
                 for name in sorted(needed):
                     target = _find_called_script(name, root)
                     if target is None:
                         continue
-                    if not script_is_compatible(target, compat_keys):
+                    if (
+                        not script_is_compatible(target, compat_keys)
+                        or (
+                            api_compat is not None
+                            and api_compat.script_is_hidden(target, root)
+                        )
+                    ):
                         result = False
                         break
                 if result:
@@ -1421,6 +1444,12 @@ def _dependencies_compatible(script_path, compat_keys, scripts_root=None):
                         target = _find_called_script(name, root)
                         if target is None:
                             continue
+                        if (
+                            api_compat is not None
+                            and api_compat.script_is_hidden(target, root)
+                        ):
+                            result = False
+                            break
                         require_script_path(target)  # ArchitectureError hides
             except ValueError:
                 result = False

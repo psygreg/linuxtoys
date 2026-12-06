@@ -7,6 +7,7 @@ Generates the next LinuxToys version with the X.YYYY.MMDD.Y scheme and writes
 it to:
 1. src/ver (single source of truth read by the build tooling)
 2. p3/app/updater/__init__.py (updater's __version__)
+3. p3/app/release_base.py (master commit this release was built on)
 
 X is the major version, taken from the version currently stored in src/ver
 (7 at the time of writing). YYYY.MMDD is the current date in UTC, so
@@ -14,7 +15,12 @@ maintainers in different time zones always generate the same version. Y is
 the build number: 0 for the first release of the day, incremented for each
 additional release made on the same UTC day.
 
-Both paths are resolved relative to this script, so it can be run from any
+The release baseline is HEAD *before* the generated version is committed. The
+running application uses it to compare its bundled Bash libraries with the
+current master tree whenever the live script catalog updates, hiding entries
+that require library functions the installed release does not ship yet.
+
+All paths are resolved relative to this script, so it can be run from any
 working directory. The updater reads __version__ from __init__.py, so
 updating that file keeps the application and the version file in sync.
 
@@ -24,6 +30,7 @@ Example generated version: 7.2026.1205.0
 
 import os
 import re
+import subprocess
 import sys
 from datetime import datetime, timezone
 
@@ -31,6 +38,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 VERSION_FILE_PATH = os.path.join(REPO_ROOT, "src", "ver")
 UPDATER_INIT_PATH = os.path.join(REPO_ROOT, "p3", "app", "updater", "__init__.py")
+RELEASE_BASE_PATH = os.path.join(REPO_ROOT, "p3", "app", "release_base.py")
 
 DEFAULT_MAJOR_VERSION = 7
 VERSION_PATTERN = re.compile(
@@ -143,11 +151,83 @@ def update_updater_version(
         return False
 
 
+def current_head_commit() -> str | None:
+    """Return the repository HEAD commit, or None outside a git checkout."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", REPO_ROOT, "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    commit = result.stdout.strip()
+    return commit if re.fullmatch(r"[0-9a-f]{40}", commit) else None
+
+
+def read_release_base_commit(file_path: str = RELEASE_BASE_PATH) -> str | None:
+    """Return the baseline commit stored in *file_path*, or None if unreadable."""
+    try:
+        with open(file_path, "r", encoding="utf-8") as f:
+            content = f.read()
+    except OSError:
+        return None
+    match = re.search(
+        r'(?m)^RELEASE_BASE_COMMIT\s*=\s*"([0-9a-f]{0,40})"\s*$', content
+    )
+    return match.group(1) if match else None
+
+
+def update_release_base_commit(
+    commit: str,
+    file_path: str = RELEASE_BASE_PATH,
+) -> bool:
+    """Record *commit* as the release baseline in the compatibility module."""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        print(f"Error: invalid release baseline commit: {commit!r}")
+        return False
+
+    try:
+        with open(file_path, "r", encoding="utf-8") as f:
+            content = f.read()
+    except OSError as e:
+        print(f"Error reading release baseline file: {e}")
+        return False
+
+    pattern = r'(?m)^RELEASE_BASE_COMMIT\s*=\s*"[0-9a-f]*"\s*$'
+    replacement = f'RELEASE_BASE_COMMIT = "{commit}"'
+    new_content, replacements = re.subn(pattern, replacement, content)
+
+    if replacements != 1:
+        print("Warning: RELEASE_BASE_COMMIT declaration not found or ambiguous")
+        return False
+
+    try:
+        with open(file_path, "w", encoding="utf-8") as f:
+            f.write(new_content)
+    except OSError as e:
+        print(f"Error updating release baseline: {e}")
+        return False
+
+    print(f"Successfully recorded release baseline {commit}")
+    return True
+
+
 def main() -> int:
     if len(sys.argv) != 1:
         print("Usage: python3 update_version.py")
         print("The version is generated automatically from the current UTC date.")
         return 1
+
+    # Capture HEAD before the version bump is written: that commit is the code
+    # tree this release actually ships.
+    base_commit = current_head_commit()
+    if base_commit is None:
+        print("Warning: could not resolve git HEAD; keeping the previous release baseline")
 
     current_version = read_version_file()
     new_version = generate_version(current_version=current_version)
@@ -159,6 +239,9 @@ def main() -> int:
         success = False
 
     if not update_updater_version(new_version):
+        success = False
+
+    if base_commit is not None and not update_release_base_commit(base_commit):
         success = False
 
     if success:

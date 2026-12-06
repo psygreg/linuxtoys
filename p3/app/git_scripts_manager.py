@@ -309,10 +309,23 @@ def get_available_scripts_dir():
     return get_bundled_scripts_dir()
 
 
+def _refresh_api_compat():
+    """Refresh the library/script compatibility state after a cache update."""
+    try:
+        from . import api_compat
+
+        return api_compat.refresh()
+    except Exception as exc:
+        logger.warning("Library API compatibility check failed: %s", exc)
+        return {"success": False, "changed": False, "reason": str(exc)}
+
+
 def _synchronize_scripts_unlocked(progress_callback=None, force=False):
     """Synchronize the remote repository and report whether usable data changed.
 
     This function may block and is intended for a worker thread in GUI mode.
+    An application update changes the release baseline, which forces both a
+    script cache update and the library API compatibility comparison.
     """
     if is_dev_mode_enabled():
         return {
@@ -322,12 +335,16 @@ def _synchronize_scripts_unlocked(progress_callback=None, force=False):
             "path": get_available_scripts_dir(),
         }
 
+    from . import api_compat
+
+    baseline_changed = api_compat.force_sync_needed()
+
     # One HEAD lookup both validates the cached repository and captures the
     # revision used for change detection. Avoid separate rev-parse probes.
     had_repo = _cached_scripts_are_readily_available()
     old_commit = _get_head_commit() if had_repo else None
 
-    performed = force or not had_repo or _should_update_scripts()
+    performed = force or baseline_changed or not had_repo or _should_update_scripts()
     if not performed:
         return {
             "success": True,
@@ -337,34 +354,44 @@ def _synchronize_scripts_unlocked(progress_callback=None, force=False):
         }
 
     if had_repo:
-        success = _pull_scripts_repo(progress_callback, force=force)
+        success = _pull_scripts_repo(
+            progress_callback, force=force or baseline_changed
+        )
     else:
         if progress_callback:
             progress_callback("scripts_init_first_run")
         success = _clone_scripts_repo(progress_callback)
 
+    # A baseline change must still reconcile the hidden set when the script
+    # clone/pull fails; the previous catalog remains active.
+    api_result = _refresh_api_compat()
+    api_changed = bool(api_result.get("changed"))
+
     if not success:
         return {
             "success": False,
-            "changed": False,
+            "changed": api_changed,
             "performed": True,
             "path": get_available_scripts_dir(),
+            "api_compat": api_result,
         }
 
     new_commit = _get_head_commit()
     if new_commit is None:
         return {
             "success": False,
-            "changed": False,
+            "changed": api_changed,
             "performed": True,
             "path": get_available_scripts_dir(),
+            "api_compat": api_result,
         }
 
     return {
         "success": True,
-        "changed": (not had_repo) or (old_commit != new_commit),
+        "changed": (not had_repo) or (old_commit != new_commit) or api_changed,
         "performed": True,
         "path": GIT_SCRIPTS_CACHE_DIR,
+        "api_compat": api_result,
     }
 
 
@@ -392,6 +419,13 @@ def will_perform_git_operation():
         return False
     if not _cached_scripts_are_readily_available():
         return True
+    try:
+        from . import api_compat
+
+        if api_compat.force_sync_needed():
+            return True
+    except Exception:
+        pass
     return _should_update_scripts()
 
 

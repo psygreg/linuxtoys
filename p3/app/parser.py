@@ -12,7 +12,7 @@ from .compat import (
     seed_script_file_cache,
 )
 from .lang_utils import detect_system_language
-from . import appstream_parser, aur_cache, git_scripts_manager, new_index, nix_extensions, official_index, repo_parser
+from . import api_compat, appstream_parser, aur_cache, git_scripts_manager, new_index, nix_extensions, official_index, repo_parser
 from . import _catalog_rs as _rs
 
 
@@ -353,6 +353,7 @@ def _get_resolved_script_catalog(translations=None):
         os.environ.get("COMPAT", ""),
         os.environ.get("CONTAINER", ""),
         os.environ.get("OPTIMIZER", ""),
+        api_compat.unsafe_functions(),
     )
 
     with _SCRIPT_TREE_LOCK:
@@ -362,8 +363,10 @@ def _get_resolved_script_catalog(translations=None):
 
     # Negation semantics only require the negating script itself to be host
     # compatible, matching _get_negated_scripts(). Compute that compatibility
-    # once and retain it for the final visibility pass.
+    # and the library-API visibility once, then retain both for the final pass:
+    # a hidden script must neither appear nor negate another visible script.
     host_compatible = {}
+    hidden_paths = set()
     negated_by_dir = {}
     for directory_path, directory in index["directories"].items():
         negated = set()
@@ -374,6 +377,9 @@ def _get_resolved_script_catalog(translations=None):
                 compatible = script_is_compatible(file_path, compat_keys)
                 host_compatible[file_path] = compatible
             if not compatible:
+                continue
+            if api_compat.script_is_hidden(file_path, root):
+                hidden_paths.add(file_path)
                 continue
             negates_value = get_script_file_data(file_path)["headers"].get("negates")
             if negates_value:
@@ -395,6 +401,8 @@ def _get_resolved_script_catalog(translations=None):
             if not script_is_localized(file_path, current_locale):
                 continue
             if containerized and not script_is_container_compatible(file_path):
+                continue
+            if file_path in hidden_paths:
                 continue
             defaults = {
                 "name": "No Name",
