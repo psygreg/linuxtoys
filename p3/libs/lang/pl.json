@@ -317,6 +317,7 @@
   "bug_report_failed": "Niepowodzenie wysyłania raportu o błędzie: ",
   "new_spec_key": "nowy",
   "auto_error_reports": "Automatyczne Raporty Błędów",
+  "auto_error_reports_tooltip": "Nieudane skrypty i awarie wysyłają oczyszczone dzienniki i informacje o systemie do publicznego trackera problemów LinuxToys. Awarie są wysyłane tylko wtedy, gdy ta opcja jest włączona.",
   "waylume_desc": "Minimalistyczny menedżer tapet dla GNOME/Wayland. Automatycznie ustawia codzienne tapety z Bing, Unsplash, NASA APOD i Wikimedia POTD.",
   "scripts_init_title": "Inicjowanie LinuxToys",
   "scripts_init_fetching": "Pobieranie repozytorium skryptów...",

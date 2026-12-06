@@ -148,6 +148,9 @@ class MenuButton(Gtk.MenuButton):
 		separator = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
 		# Add auto error reports checkbox
 		self.auto_error_reports = Gtk.CheckButton(label=_("auto_error_reports"))
+		self.auto_error_reports.set_tooltip_text(
+			_("auto_error_reports_tooltip")
+		)
 		# Persisted like automatic updates: the MCP server can also toggle it.
 		self.auto_error_reports.set_active(get_automatic_error_reports())
 		self.auto_error_reports.connect("toggled", self.__on_auto_error_reports_toggled)

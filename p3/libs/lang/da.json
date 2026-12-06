@@ -317,6 +317,7 @@
   "bug_report_failed": "Fejl ved indsendelse af fejlrapport: ",
   "new_spec_key": "ny",
   "auto_error_reports": "Automatiske Fejlrapporter",
+  "auto_error_reports_tooltip": "Mislykkede scripts og nedbrud uploader rensede logfiler og systemoplysninger til LinuxToys' offentlige problemtracker. Upload af nedbrud sker kun, når denne indstilling er aktiveret.",
   "waylume_desc": "Minimalistisk tapetkontrolør til GNOME/Wayland. Indstiller automatisk daglige tapet fra Bing, Unsplash, NASA APOD og Wikimedia POTD.",
   "scripts_init_title": "Initialisering af LinuxToys",
   "scripts_init_fetching": "Henter skriptarkiv...",

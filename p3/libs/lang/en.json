@@ -330,6 +330,7 @@
   "bug_report_failed": "Failed to submit bug report: ",
   "new_spec_key": "new",
   "auto_error_reports": "Automatic Error Reports",
+  "auto_error_reports_tooltip": "Failed scripts and crashes upload sanitized logs and system information to the public LinuxToys issue tracker. Crash uploads happen only when this option is enabled.",
   "mcp_agent_server": "MCP Agent Server",
   "mcp_agent_server_tooltip": "Let AI agents use LinuxToys (browse, install, remove, settings) through a local MCP server. Runs as a systemd user service; password prompts stay on your screen.",
   "mcp_service_failed_title": "MCP Agent Server",

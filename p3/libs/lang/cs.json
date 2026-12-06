@@ -317,6 +317,7 @@
   "bug_report_failed": "Odeslání bug reportu selhalo: ",
   "new_spec_key": "nový",
   "auto_error_reports": "Automatické Hlášení Chyb",
+  "auto_error_reports_tooltip": "Neúspěšné skripty a pády nahrávají vyčištěné protokoly a systémové informace do veřejného sledovače problémů LinuxToys. Nahrávání pádů probíhá pouze při zapnutí této možnosti.",
   "waylume_desc": "Minimalistický správce tapet pro GNOME/Wayland. Automaticky nastavuje denní tapety z Bing, Unsplash, NASA APOD a Wikimedia POTD.",
   "scripts_init_title": "Inicializace LinuxToys",
   "scripts_init_fetching": "Načítání požadavku skriptů...",

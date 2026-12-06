@@ -317,6 +317,7 @@
   "bug_report_failed": "ارسال گزارش خرابی ناموفق بود: ",
   "new_spec_key": "جدید",
   "auto_error_reports": "گزارش های خطای خودکار",
+  "auto_error_reports_tooltip": "اسکریپت‌های ناموفق و خرابی‌ها، گزارش‌های پاک‌سازی‌شده و اطلاعات سیستم را به ردیاب عمومی مشکلات LinuxToys بارگذاری می‌کنند. بارگذاری خرابی‌ها فقط زمانی انجام می‌شود که این گزینه فعال باشد.",
   "waylume_desc": "مدیر پس‌زمینه‌ی ساده برای GNOME/Wayland. بطور خودکار پس‌زمینه‌های روزانه را از Bing، Unsplash، NASA APOD و Wikimedia POTD تنظیم می‌کند.",
   "scripts_init_title": "اولیه‌سازی LinuxToys",
   "scripts_init_fetching": "دریافت مخزن اسکریپت‌ها...",

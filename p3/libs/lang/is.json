@@ -317,6 +317,7 @@
   "bug_report_failed": "Bilun við að senda villugrein: ",
   "new_spec_key": "nýtt",
   "auto_error_reports": "Sjálfvirkar Villuskýrslur",
+  "auto_error_reports_tooltip": "Misheppnuð skriftur og hrun hlaða upp hreinsuðum annálum og kerfisupplýsingum á opinberan vandamálarakki LinuxToys. Hrun eru aðeins hlaðin upp þegar þessi valkostur er virkur.",
   "waylume_desc": "Lágmarks bakgrunnskerfið fyrir GNOME/Wayland. Stillir sjálfkrafa dagleg bakgrunn frá Bing, Unsplash, NASA APOD og Wikimedia POTD.",
   "scripts_init_title": "Frumstilling LinuxToys",
   "scripts_init_fetching": "Sæki skriptageymsluna...",

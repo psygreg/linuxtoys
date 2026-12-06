@@ -317,6 +317,7 @@
   "bug_report_failed": "Theip ar sheoladh an tuarascáil docharadh: ",
   "new_spec_key": "nua",
   "auto_error_reports": "Tuairiscí Earráide Uathoibríoch",
+  "auto_error_reports_tooltip": "Uaslódálann scripteanna teipthe agus tuairteanna logaí glanta agus faisnéis chórais chuig rianaitheoir fadhbanna poiblí LinuxToys. Ní uaslódáiltear tuairteanna ach amháin nuair a bhíonn an rogha seo cumasaithe.",
   "waylume_desc": "Bainisteoir spréachta minimalist do GNOME/Wayland. Socrú spréachtaí laethúla ó Bing, Unsplash, NASA APOD agus Wikimedia POTD go huathoibríoch.",
   "scripts_init_title": "Tús a chur ar LinuxToys",
   "scripts_init_fetching": "Á fháil ar stór na script...",

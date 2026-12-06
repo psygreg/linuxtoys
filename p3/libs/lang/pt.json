@@ -325,6 +325,7 @@
   "bug_report_failed": "Falha ao enviar relatório de erro: ",
   "new_spec_key": "novo",
   "auto_error_reports": "Relatórios Automáticos de Erros",
+  "auto_error_reports_tooltip": "Scripts com falha e travamentos enviam logs higienizados e informações do sistema para o rastreador público de problemas do LinuxToys. Envios de travamentos só acontecem quando esta opção está ativada.",
   "waylume_desc": "Gerenciador de papéis de parede minimalista para GNOME/Wayland. Define automaticamente papéis de parede diários do Bing, Unsplash, NASA APOD e Wikimedia POTD.",
   "scripts_init_title": "Inicializando LinuxToys",
   "scripts_init_fetching": "Buscando repositório de scripts...",

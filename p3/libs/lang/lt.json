@@ -317,6 +317,7 @@
   "bug_report_failed": "Nepavyko nusiųsti klaidų ataskaitos: ",
   "new_spec_key": "naujas",
   "auto_error_reports": "Automatinės Klaidų Ataskaitos",
+  "auto_error_reports_tooltip": "Nepavykę scenarijai ir strigtys įkelia išvalytus žurnalus bei sistemos informaciją į viešą LinuxToys problemų sekiklį. Stritys įkeliamos tik įjungus šią parinktį.",
   "waylume_desc": "Minimalus pagrindo vadybininkas GNOME/Wayland. Automatiškai nustato kasdienius pagrindus iš Bing, Unsplash, NASA APOD ir Wikimedia POTD.",
   "scripts_init_title": "LinuxToys inicijalizacija",
   "scripts_init_fetching": "Ankas skriptų saugykla...",

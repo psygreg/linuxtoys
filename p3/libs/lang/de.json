@@ -317,6 +317,7 @@
   "bug_report_failed": "Fehler beim Senden des Fehlerberichts: ",
   "new_spec_key": "neu",
   "auto_error_reports": "Automatische Fehlerberichte",
+  "auto_error_reports_tooltip": "Fehlgeschlagene Skripte und Abstürze laden bereinigte Protokolle und Systeminformationen in den öffentlichen LinuxToys-Fehlerverfolger hoch. Absturzberichte werden nur hochgeladen, wenn diese Option aktiviert ist.",
   "waylume_desc": "Minimalistischer Hintergrund-Manager für GNOME/Wayland. Setzt automatisch tägliche Hintergründe von Bing, Unsplash, NASA APOD und Wikimedia POTD.",
   "scripts_init_title": "LinuxToys wird initialisiert",
   "scripts_init_fetching": "Skript-Repository wird abgerufen...",

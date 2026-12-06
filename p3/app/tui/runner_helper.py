@@ -1433,14 +1433,15 @@ class ScriptRunnerMixin:
         from app.antenna import antenna
 
         try:
-            context_parts = [f"Script: {script_name} | exit code: {exit_code}"]
+            # submit_issue appends the recent-script history as the final line.
+            context_parts = [
+                f"Script: {script_name}",
+                f"Exit code: {exit_code}",
+            ]
             system_context = antenna.get_system_context()
             if system_context:
                 context_parts.append(system_context)
-            history_context = antenna.get_history_context()
-            if history_context:
-                context_parts.append(history_context)
-            context = " | ".join(context_parts)
+            context = "\n".join(context_parts)
 
             result = antenna.submit_issue(
                 title="Bug Report from LinuxToys (TUI)",

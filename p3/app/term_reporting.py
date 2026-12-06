@@ -267,7 +267,8 @@ class BugReporting:
                 self._show_bug_report_empty_dialog()
                 return
 
-            # Gather system information
+            # Gather system information. submit_issue appends the recent-script
+            # history as the final context line.
             context_parts = []
             
             # Add script execution info
@@ -279,12 +280,7 @@ class BugReporting:
             if system_context:
                 context_parts.append(system_context)
             
-            # Add script execution history
-            history_context = antenna.get_history_context()
-            if history_context:
-                context_parts.append(history_context)
-            
-            context = " | ".join(context_parts)
+            context = "\n".join(context_parts)
             
             # Submit the issue using antenna
             title = self.translations.get(
@@ -366,7 +362,8 @@ class BugReporting:
             if not logs or logs.strip() == "":
                 return
 
-            # Gather system information
+            # Gather system information. submit_issue appends the recent-script
+            # history as the final context line.
             context_parts = []
             
             # Add script execution info
@@ -378,12 +375,7 @@ class BugReporting:
             if system_context:
                 context_parts.append(system_context)
             
-            # Add script execution history
-            history_context = antenna.get_history_context()
-            if history_context:
-                context_parts.append(history_context)
-            
-            context = " | ".join(context_parts)
+            context = "\n".join(context_parts)
             
             # Submit the issue using antenna (silently, without showing confirmation dialog)
             title = self.translations.get(

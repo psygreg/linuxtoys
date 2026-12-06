@@ -317,6 +317,7 @@
   "bug_report_failed": "버그 보고서 전송 실패: ",
   "new_spec_key": "새로운",
   "auto_error_reports": "자동 오류 보고",
+  "auto_error_reports_tooltip": "실패한 스크립트와 충돌은 정리된 로그와 시스템 정보를 LinuxToys 공개 이슈 트래커에 업로드합니다. 충돌 업로드는 이 옵션이 활성화된 경우에만 수행됩니다.",
   "waylume_desc": "GNOME/Wayland용 미니말리스트 배경화면 관리자. Bing, Unsplash, NASA APOD 및 Wikimedia POTD에서 자동으로 일일 배경화면을 설정합니다.",
   "scripts_init_title": "LinuxToys 초기화 중",
   "scripts_init_fetching": "스크립트 저장소 가져오는 중...",

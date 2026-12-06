@@ -317,6 +317,7 @@
   "bug_report_failed": "فشل في إرسال تقرير الخطأ: ",
   "new_spec_key": "جديد",
   "auto_error_reports": "تقارير الأخطاء التلقائية",
+  "auto_error_reports_tooltip": "تقوم البرامج النصية الفاشلة والأعطال برفع السجلات المنقّاة ومعلومات النظام إلى متتبع مشكلات LinuxToys العام. لا يتم رفع تقارير الأعطال إلا عند تفعيل هذا الخيار.",
   "waylume_desc": "مدير خلفيات بسيط لـ GNOME/Wayland. يقوم تلقائياً بتعيين خلفيات يومية من Bing و Unsplash و NASA APOD و Wikimedia POTD.",
   "scripts_init_title": "تهيئة LinuxToys",
   "scripts_init_fetching": "جلب مستودع السكريبتات...",

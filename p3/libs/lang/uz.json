@@ -317,6 +317,7 @@
   "bug_report_failed": "Xato hisobotini yuborish muvaffaq bo'lmadi: ",
   "new_spec_key": "yangi",
   "auto_error_reports": "Avtomatik Xato Hisobotlari",
+  "auto_error_reports_tooltip": "Muvaffaqiyatsiz skriptlar va avariyalar tozalangan jurnallar va tizim ma'lumotlarini LinuxToys'ning ommaviy muammolar kuzatuvchisiga yuklaydi. Avariya yuklamalari faqat ushbu parametr yoqilganda amalga oshiriladi.",
   "waylume_desc": "GNOME/Wayland uchun minimal fon menedjeri. Bing, Unsplash, NASA APOD va Wikimedia POTD dan kundalik fon rasimlarini avtomatik ravishda o'rnatilib.",
   "scripts_init_title": "LinuxToys boshlanyapti",
   "scripts_init_fetching": "Skript omboriga olinmoqda...",

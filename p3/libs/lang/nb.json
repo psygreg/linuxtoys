@@ -317,6 +317,7 @@
   "bug_report_failed": "Feil ved sending av feilrapport: ",
   "new_spec_key": "ny",
   "auto_error_reports": "Automatiske Feilrapporter",
+  "auto_error_reports_tooltip": "Mislykkede skript og krasj laster opp rensede logger og systeminformasjon til LinuxToys' offentlige problemsporer. Krasjopplastinger skjer bare når dette alternativet er aktivert.",
   "waylume_desc": "Minimalistisk bakgrunnsbehandler for GNOME/Wayland. Setter automatisk daglige bakgrunner fra Bing, Unsplash, NASA APOD og Wikimedia POTD.",
   "scripts_init_title": "Initialiserer LinuxToys",
   "scripts_init_fetching": "Henter skriptarkiv...",

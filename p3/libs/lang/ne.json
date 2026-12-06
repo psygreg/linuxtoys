@@ -317,6 +317,7 @@
   "bug_report_failed": "बग रिपोर्ट पठाउन असफल: ",
   "new_spec_key": "नयाँ",
   "auto_error_reports": "स्वचालित त्रुटि रिपोर्ट",
+  "auto_error_reports_tooltip": "असफल स्क्रिप्टहरू र क्र्यासहरूले सफा गरिएका लग र प्रणाली जानकारीलाई LinuxToys को सार्वजनिक समस्या ट्र्याकरमा अपलोड गर्छन्। क्र्यास अपलोडहरू यो विकल्प सक्षम भएको अवस्थामा मात्र हुन्छन्।",
   "waylume_desc": "GNOME/Wayland को लागि न्यूनतम वालपेपर प्रबन्धक। Bing, Unsplash, NASA APOD र Wikimedia POTD बाट स्वचालित रूपले दैनिक वालपेपर सेट गर्दछ।",
   "scripts_init_title": "LinuxToys शुरू गरिँदै छ",
   "scripts_init_fetching": "स्क्रिप्ट भण्डार प्राप्त गरिँदै छ...",

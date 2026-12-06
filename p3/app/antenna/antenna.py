@@ -6,26 +6,26 @@ from requests.exceptions import ConnectionError, Timeout
 import json
 from io import StringIO
 from pathlib import Path
-import base64
-import hashlib
-import hmac
+import ipaddress
+import os
+import re
+import socket
 import unicodedata
 from ..updater.update_helper import get_current_version
 from ..lang_utils import _
 from ..compat import TRANSMAP_PATH
 from ..atomic_io import atomic_write_json
 from . import reported_logs
-from urllib.parse import urlparse
  
 _REPORT_URL = "https://bug.linux.toys"
 
-# Keep the issue payload inside the antenna server's limits. The terminal
-# report path appends the full recent-script history, which can exceed the
-# server's original context budget on hosts with long CPU/GPU names or many
-# runs; the server then rejected the whole report with a 422 before this was
-# normalized. The current server accepts complete contexts above the old 500
-# character cap, so keep one that fits the system details plus a full
-# ten-script history.
+# Keep the issue payload inside the antenna server's limits. Every report
+# context ends with the recent-script history, which can exceed the server's
+# original context budget on hosts with long CPU/GPU names or many runs; the
+# server then rejected the whole report with a 422 before this was normalized.
+# The current server accepts complete contexts above the old 500 character cap
+# (its 2,000-character limit leaves headroom over this client budget), so keep
+# one that fits the system details plus a full ten-script history.
 MAX_TITLE_LENGTH = 200
 MAX_CONTEXT_LENGTH = 1000
 
@@ -350,7 +350,7 @@ def _get_interface_mode() -> str:
 
 
 def get_system_context() -> str:
-    """Build a system info context string for bug reports."""
+    """Build the system info context for bug reports, one fact per line."""
     os_info = _get_os_info()
     wsl_info = _get_wsl_info()
     cpu_model = _get_cpu_model()
@@ -388,84 +388,12 @@ def get_system_context() -> str:
     if desktop_info["desktop"] != "unknown":
         context_parts.append(f"Desktop: {desktop_info['desktop']}")
         if desktop_info["wm"] != "unknown":
-                context_parts.append(f"Compositor: {desktop_info['wm']}")
-    else:
-        if desktop_info["wm"] != "unknown":
-            context_parts.append(f"WM: {desktop_info['wm']}")
+            context_parts.append(f"Compositor: {desktop_info['wm']}")
+    elif desktop_info["wm"] != "unknown":
+        context_parts.append(f"WM: {desktop_info['wm']}")
 
-    return " | ".join(context_parts)
+    return "\n".join(context_parts)
 
-def _get_repo_owner_mention(script_name: str | None = None) -> str:
-    """
-    Return a GitHub @owner mention for an officially supported
-    repository-list application.
-
-    If script_name is omitted, infer it from execution history.
-    """
-    try:
-        if script_name is None:
-            history = _load_history()
-            if not history:
-                return ""
-
-            script_name = history[-1].get("name", "").strip()
-
-        if not script_name:
-            return ""
-
-        from .. import parser, official_index
-
-        if not official_index.is_verified_name(script_name):
-            return ""
-
-        normalized_name = script_name.casefold()
-
-        for entry in parser.get_repo_entries():
-            if (
-                entry.get("name", "").strip().casefold()
-                != normalized_name
-            ):
-                continue
-
-            repo = entry.get("repo", "").strip()
-            if not repo:
-                return ""
-
-            parsed = urlparse(repo)
-
-            if parsed.scheme not in ("http", "https"):
-                return ""
-
-            if parsed.hostname not in (
-                "github.com",
-                "www.github.com",
-            ):
-                return ""
-
-            parts = [
-                part
-                for part in parsed.path.split("/")
-                if part
-            ]
-
-            if len(parts) < 2:
-                return ""
-
-            owner = parts[0]
-
-            if not owner or not all(
-                char.isalnum() or char == "-"
-                for char in owner
-            ):
-                return ""
-
-            return f"@{owner}"
-
-    except Exception:
-        return ""
-
-    return ""
-    
 # --- Script History Management ---
 def _load_history() -> list:
     """Load script execution history from file."""
@@ -595,72 +523,246 @@ _antenna_initialized = False
  
 # --- Token management ---
 def _strip_control_characters(value: str) -> str:
-    """Preserve Unicode text while removing non-printing control characters."""
+    """Preserve printable Unicode while removing Cc/Cs/Cf format characters."""
     return "".join(
         char for char in unicodedata.normalize("NFC", value)
-        if char in "\n\r\t" or unicodedata.category(char) not in {"Cc", "Cs"}
+        if char in "\n\r\t"
+        or unicodedata.category(char) not in {"Cc", "Cs", "Cf"}
     )
+
+
+# Common credential shapes are removed from every uploaded field. The server
+# repeats this redaction, but doing it here keeps secrets off the wire.
+_PEM_BLOCK = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+    re.DOTALL | re.IGNORECASE,
+)
+_BEARER_TOKEN = re.compile(r"(?i)(\bBearer\s+)([A-Za-z0-9._~+/=-]{12,})")
+_BASIC_AUTH = re.compile(r"(?i)(\bBasic\s+)([A-Za-z0-9+/=]{8,})")
+_URL_USERINFO = re.compile(r"(https?://)[^\s/@:]+:[^\s/@]+@")
+_QUOTED_SECRET = re.compile(
+    r"""(?i)(["'][\w.-]*(?:token|secret|passw(?:or)?d|api[_-]?key|authorization|authentication)[\w.-]*["']\s*:\s*)(["'])(.*?)\2"""
+)
+_SECRET_KEY_QUOTED_VALUE = re.compile(
+    r"""(?i)([\w.-]*(?:token|secret|passw(?:or)?d|api[_-]?key|authorization|authentication)[\w.-]*\s*[:=]\s*)(["'])(.*?)\2"""
+)
+_SECRET_KEY_VALUE = re.compile(
+    r"""(?i)(["']?[\w.-]*(?:token|secret|passw(?:or)?d|api[_-]?key|authorization|authentication)[\w.-]*["']?\s*[:=]\s*["']?)(?!Bearer\s|Basic\s)([^"'\s,;}]+)"""
+)
+_CLI_QUOTED_SECRET = re.compile(
+    r"""(?i)((?:^|\s)--(?:password|passwd|token|secret|api-key|apikey|auth)(?:\s+|=))(["'])(.*?)\2"""
+)
+_CLI_SECRET = re.compile(
+    r"(?i)((?:^|\s)--(?:password|passwd|token|secret|api-key|apikey|auth)(?:\s+|=))(\S+)"
+)
+_BARE_SECRET = re.compile(
+    r"""(?ix)
+    \b(?:
+        gh[pousr]_[A-Za-z0-9]{20,}
+        | github_pat_[A-Za-z0-9_]{20,}
+        | AKIA[0-9A-Z]{16}
+        | ASIA[0-9A-Z]{16}
+        | sk-[A-Za-z0-9]{20,}
+        | xox[baprs]-[A-Za-z0-9-]{10,}
+    )\b
+    | \beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b
+    """
+)
+_IPV4_CANDIDATE = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
+_IPV6_CANDIDATE = re.compile(
+    r"(?i)(?<![0-9a-f:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-f:])"
+)
+_HOSTNAME_SKIP = {
+    "localhost",
+    "arch",
+    "bazzite",
+    "debian",
+    "ubuntu",
+    "fedora",
+    "linux",
+    "host",
+}
+MAX_DESCRIPTION_LENGTH = 3_000
+MAX_FEATURE_LENGTH = 100
+
+
+def _redact_sensitive(value: str) -> str:
+    value = _PEM_BLOCK.sub("[REDACTED]", value)
+    value = _BEARER_TOKEN.sub(lambda match: f"{match.group(1)}[REDACTED]", value)
+    value = _BASIC_AUTH.sub(lambda match: f"{match.group(1)}[REDACTED]", value)
+    value = _URL_USERINFO.sub(r"\1[REDACTED]@", value)
+    value = _QUOTED_SECRET.sub(
+        lambda match: f"{match.group(1)}{match.group(2)}[REDACTED]{match.group(2)}",
+        value,
+    )
+    value = _SECRET_KEY_QUOTED_VALUE.sub(
+        lambda match: f"{match.group(1)}{match.group(2)}[REDACTED]{match.group(2)}",
+        value,
+    )
+    value = _SECRET_KEY_VALUE.sub(
+        lambda match: f"{match.group(1)}[REDACTED]", value
+    )
+    value = _CLI_QUOTED_SECRET.sub(
+        lambda match: f"{match.group(1)}{match.group(2)}[REDACTED]{match.group(2)}",
+        value,
+    )
+    value = _CLI_SECRET.sub(lambda match: f"{match.group(1)}[REDACTED]", value)
+    return _BARE_SECRET.sub("[REDACTED]", value)
+
+
+def _replace_ip(match: re.Match) -> str:
+    candidate = match.group(0)
+    try:
+        ipaddress.ip_address(candidate)
+    except ValueError:
+        return candidate
+    return "<ip>"
+
+
+def _scrub_personal_data(value: str) -> str:
+    try:
+        home = str(Path.home())
+    except Exception:
+        home = ""
+    if home and home != "/":
+        value = value.replace(home, "~")
+
+    try:
+        hostname = socket.gethostname().strip()
+    except Exception:
+        hostname = ""
+    hostname_key = hostname.casefold()
+    try:
+        os_id = str(_get_os_info().get("id", "")).casefold()
+    except Exception:
+        os_id = ""
+    if (
+        len(hostname) >= 4
+        and hostname_key not in _HOSTNAME_SKIP
+        and not (os_id and hostname_key in {os_id, f"{os_id}-linux"})
+    ):
+        value = re.sub(
+            rf"(?<![\w.-]){re.escape(hostname)}(?![\w.-])",
+            "<hostname>",
+            value,
+            flags=re.IGNORECASE,
+        )
+
+    value = _IPV4_CANDIDATE.sub(_replace_ip, value)
+    return _IPV6_CANDIDATE.sub(_replace_ip, value)
+
+
+def _sanitize_upload_text(value: str) -> str:
+    """Strip controls, scrub local identifiers, then redact credentials."""
+    return _redact_sensitive(
+        _scrub_personal_data(_strip_control_characters(str(value)))
+    )
+
+
+def _fit_description(description: str) -> str:
+    if len(description) <= MAX_DESCRIPTION_LENGTH:
+        return description
+    return description[: MAX_DESCRIPTION_LENGTH - 1].rstrip() + "\u2026"
 
 
 _jwt_token: str | None = None
 _jwt_expires_at: float = 0
 _app_token: str | None = None
- 
-def _get_cached_app_token() -> str | None:
-    """Load the app token from cache if it exists and is valid."""
+
+
+def _load_secret_cache() -> dict:
     if not _SECRET_CACHE.exists():
-        return None
+        return {}
     try:
-        with open(_SECRET_CACHE, "r") as f:
-            data = json.load(f)
-        # Verify cache is not too old (e.g., older than 7 days)
-        cache_time = data.get("timestamp", 0)
-        if time.time() - cache_time > 604800:  # 7 days
-            return None
-        return data.get("token")
+        with open(_SECRET_CACHE, "r") as cache_file:
+            data = json.load(cache_file)
+        return data if isinstance(data, dict) else {}
     except Exception:
-        return None
- 
-def _cache_app_token(token: str) -> None:
-    """Save the app token to cache."""
+        return {}
+
+
+def _save_secret_cache(data: dict) -> None:
     try:
         _CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        # Set restrictive permissions (owner read/write only)
-        _SECRET_CACHE.parent.chmod(0o700)
-        with open(_SECRET_CACHE, "w") as f:
-            json.dump({
-                "token": token,
-                "timestamp": time.time()
-            }, f)
-        _SECRET_CACHE.chmod(0o600)
-    except Exception as e:
-        print(f"[IssueReporter] Warning: Could not cache bootstrap token: {e}", file=sys.stderr)
- 
+        _CACHE_DIR.chmod(0o700)
+        atomic_write_json(_SECRET_CACHE, data, mode=0o600)
+    except Exception as exc:
+        print(
+            f"[IssueReporter] Warning: Could not cache bootstrap token: {exc}",
+            file=sys.stderr,
+        )
+
+
+def _get_install_id() -> str:
+    """Return a stable random installation ID, creating it once."""
+    data = _load_secret_cache()
+    install_id = data.get("install_id")
+    if isinstance(install_id, str) and re.fullmatch(r"[a-f0-9]{64}", install_id):
+        return install_id
+
+    install_id = os.urandom(32).hex()
+    data["install_id"] = install_id
+    data.pop("machine_id_obf", None)
+    data.pop("creation_day", None)
+    _save_secret_cache(data)
+    return install_id
+
+
+def _get_cached_app_token() -> str | None:
+    """Load the app token from cache while its server-issued lifetime lasts."""
+    data = _load_secret_cache()
+    token = data.get("token")
+    if not isinstance(token, str) or not token:
+        return None
+
+    expires_at = data.get("expires_at")
+    if isinstance(expires_at, (int, float)):
+        return token if time.time() < float(expires_at) else None
+
+    # Legacy cache entry: the old client only stored a timestamp.
+    timestamp = data.get("timestamp", 0)
+    if isinstance(timestamp, (int, float)) and time.time() - timestamp <= 604800:
+        return token
+    return None
+
+
+def _cache_app_token(token: str, expires_in: int | None = None) -> None:
+    data = _load_secret_cache()
+    try:
+        ttl = int(expires_in) if expires_in else 604800
+    except (TypeError, ValueError):
+        ttl = 604800
+    data["token"] = token
+    data["expires_at"] = time.time() + max(60, ttl - 60)
+    data.pop("timestamp", None)
+    _save_secret_cache(data)
+
+
+def _clear_cached_app_token() -> None:
+    data = _load_secret_cache()
+    for key in ("token", "expires_at", "timestamp"):
+        data.pop(key, None)
+    _save_secret_cache(data)
+
+
 def _bootstrap_app_token() -> str:
-    """
-    Fetch the app token from the server without needing a pre-shared secret.
-    Uses machine ID + buildinfo for first-time identification.
-    """
-    # Try cached token first
+    """Fetch an expiring app token bound to this installation ID."""
     cached = _get_cached_app_token()
     if cached:
         return cached
-    
-    # Generate a machine identifier (can be customized)
-    machine_id = _get_machine_id()
-    _cd = _get_creation_day()
-    _sig, _st = _sign_machine_id(machine_id)
-    
+
+    install_id = _get_install_id()
     try:
         resp = requests.post(
             f"{_REPORT_URL}/bootstrap",
-            json={"machine_id": machine_id, "signature": _sig, "signature_time": _st, "creation_day": _cd},
+            json={"install_id": install_id},
             timeout=10,
+            allow_redirects=False,
         )
         resp.raise_for_status()
         data = resp.json()
         token = data["app_token"]
-        _cache_app_token(token)
+        _cache_app_token(token, data.get("expires_in"))
         return token
     except ConnectionError:
         print("[IssueReporter] Bootstrap failed: No internet connection", file=sys.stderr)
@@ -674,139 +776,35 @@ def _bootstrap_app_token() -> str:
     except Exception as e:
         print(f"[IssueReporter] Bootstrap failed: {e}", file=sys.stderr)
         raise
- 
- 
-def _get_machine_id() -> str:
-    """
-    Return a stable, random machine identifier for this installation.
-    Generated once on first bootstrap and persisted in the cache file
-    alongside the app token — stored in obfuscated form.
-    """
-    # Try to load an existing machine ID from the cache file
-    if _SECRET_CACHE.exists():
-        try:
-            with open(_SECRET_CACHE, "r") as f:
-                data = json.load(f)
-            obfuscated_mid = data.get("machine_id_obf")
-            if obfuscated_mid:
-                return obfuscated_mid
-        except Exception:
-            pass
-
-    # Generate a new obfuscated machine identifier
-    mid = _generate_obfuscated_machine_id()
-    obfuscated_mid = _encode_machine_id(mid)
-    
-    try:
-        _CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        _SECRET_CACHE.parent.chmod(0o700)
-        # Merge into existing cache data if present, else start fresh
-        existing: dict = {}
-        if _SECRET_CACHE.exists():
-            try:
-                with open(_SECRET_CACHE, "r") as f:
-                    existing = json.load(f)
-            except Exception:
-                pass
-        existing["machine_id_obf"] = obfuscated_mid
-        with open(_SECRET_CACHE, "w") as f:
-            json.dump(existing, f)
-        _SECRET_CACHE.chmod(0o600)
-    except Exception:
-        pass  # Non-fatal — caller will still get a valid (ephemeral) ID
-    return obfuscated_mid
-
-def _generate_obfuscated_machine_id() -> str:
-    """Proprietary entropy generation."""
-    import os
-    _a = os.urandom(8)
-    _b = int(time.time() * 1000000).to_bytes(8, byteorder='big')
-    try:
-        _c = hashlib.sha256(__import__('socket').gethostname().encode()).digest()[:4]
-    except:
-        _c = os.urandom(4)
-    _d = os.urandom(8)
-    _e = b"".join([_a, _b, _c, _d])
-    return hashlib.sha256(hashlib.sha256(_e).digest() + _e).digest().hex()
 
 
-def _encode_machine_id(mid: str) -> str:
-    """Entropy encoding."""
-    _s = hashlib.sha256(mid.encode()).digest()[:8]
-    _m = bytes.fromhex(mid)
-    return f"{base64.b64encode(_s).decode('ascii')[:8]}:{base64.b64encode(_m).decode('ascii')}"
-
-
-def _decode_machine_id(obfuscated: str) -> str:
-    """Entropy decoding."""
-    _p = obfuscated.split(":", 1)
-    if len(_p) != 2:
-        raise ValueError("Invalid format")
-    return base64.b64decode(_p[1]).hex()
-
-
-def _get_creation_day() -> int:
-    """Get or create the installation creation day offset."""
-    if _SECRET_CACHE.exists():
-        try:
-            with open(_SECRET_CACHE, "r") as f:
-                data = json.load(f)
-            _cd = data.get("creation_day")
-            if _cd is not None and isinstance(_cd, int) and _cd >= 0:
-                return _cd
-        except Exception:
-            pass
-    
-    # Create new creation_day
-    _cd = int(time.time() // 86400)
-    try:
-        _CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        _SECRET_CACHE.parent.chmod(0o700)
-        existing: dict = {}
-        if _SECRET_CACHE.exists():
-            try:
-                with open(_SECRET_CACHE, "r") as f:
-                    existing = json.load(f)
-            except Exception:
-                pass
-        existing["creation_day"] = _cd
-        with open(_SECRET_CACHE, "w") as f:
-            json.dump(existing, f)
-        _SECRET_CACHE.chmod(0o600)
-    except Exception:
-        pass
-    return _cd
-
-
-def _sign_machine_id(_m: str) -> tuple[str, int]:
-    """Generate HMAC signature for machine_id with day offset."""
-    try:
-        _decoded = _decode_machine_id(_m)
-    except Exception:
-        raise ValueError("Cannot sign invalid machine_id")
-    _d = int(time.time() // 86400)
-    _k = b"linuxtoys-antenna-v1"
-    _v = f"{_decoded}:{_d}".encode()
-    return hmac.new(_k, _v, hashlib.sha256).hexdigest(), _d
-
- 
 def _authenticate() -> tuple[str, float]:
     global _app_token
-    
-    # Get or bootstrap the app token
-    if _app_token is None:
-        _app_token = _bootstrap_app_token()
-    
+
     try:
-        resp = requests.post(
-            f"{_REPORT_URL}/auth",
-            headers={"X-App-Token": _app_token},
-            timeout=10,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        expires_at = time.time() + data["expires_in"] - 60  # 60s early refresh buffer
-        return data["token"], expires_at
+        for attempt in range(2):
+            if _app_token is None:
+                _app_token = _bootstrap_app_token()
+
+            resp = requests.post(
+                f"{_REPORT_URL}/auth",
+                headers={"X-App-Token": _app_token},
+                timeout=10,
+                allow_redirects=False,
+            )
+            if resp.status_code in (401, 403) and attempt == 0:
+                # The server may have expired or revoked the app token.
+                _app_token = None
+                _clear_cached_app_token()
+                continue
+
+            resp.raise_for_status()
+            data = resp.json()
+            expires_in = float(data.get("expires_in", 1800))
+            expires_at = time.time() + max(60, expires_in - 60)
+            return data["token"], expires_at
+
+        raise RuntimeError("Authentication token refresh failed")
     except ConnectionError:
         print("[IssueReporter] Authentication failed: No internet connection", file=sys.stderr)
         raise
@@ -816,7 +814,8 @@ def _authenticate() -> tuple[str, float]:
     except requests.exceptions.HTTPError as e:
         print(f"[IssueReporter] Authentication failed: Server error ({e.response.status_code})", file=sys.stderr)
         raise
- 
+
+
 def _get_token() -> str:
     global _jwt_token, _jwt_expires_at
     if _jwt_token is None or time.time() >= _jwt_expires_at:
@@ -896,12 +895,12 @@ def _fit_history_tail(history: str, limit: int) -> str:
 def _fit_context(context: str, limit: int = MAX_CONTEXT_LENGTH) -> str:
     """Trim a report context to the server budget without losing its head.
 
-    Context parts are joined with ``" | "`` and the most expendable part (the
-    recent-script history) is appended last. When the earlier parts fit, the
+    Context facts are one per line and the most expendable line (the
+    recent-script history) is appended last. When the earlier lines fit, the
     history is shortened to the remaining space rather than discarded: even a
     partial list identifies the most recent scripts, which is often the only
-    clue to which feature produced the report. Otherwise whole trailing parts
-    are dropped, and a single oversized part is hard-truncated as a last
+    clue to which feature produced the report. Otherwise whole trailing lines
+    are dropped, and a single oversized line is hard-truncated as a last
     resort.
     """
     text = context.strip()
@@ -910,7 +909,7 @@ def _fit_context(context: str, limit: int = MAX_CONTEXT_LENGTH) -> str:
     if len(text) <= limit:
         return text
 
-    head, separator, tail = text.rpartition(" | ")
+    head, separator, tail = text.rpartition("\n")
     if separator and tail.startswith("Recent scripts: "):
         clipped = _fit_history_tail(
             tail, limit - len(head) - len(separator)
@@ -919,13 +918,44 @@ def _fit_context(context: str, limit: int = MAX_CONTEXT_LENGTH) -> str:
             return f"{head}{separator}{clipped}"
 
     while len(text) > limit:
-        separator = text.rfind(" | ")
+        separator = text.rfind("\n")
         if separator <= 0:
             break
         text = text[:separator].rstrip()
     if len(text) > limit:
         text = text[: max(0, limit - 1)].rstrip() + "\u2026"
     return text
+
+
+def _compose_report_context(
+    context: str,
+    extras: list[str] | None = None,
+    history: str = "",
+    limit: int = MAX_CONTEXT_LENGTH,
+) -> str:
+    """Compose a report context as lines, ending with the script history.
+
+    Routing metadata in *extras* is kept ahead of the history so the context
+    trimmer shortens the expendable history before it can drop an application
+    identity.
+    """
+    context = context.strip()
+    extras_text = "\n".join(
+        extra.strip() for extra in (extras or []) if extra.strip()
+    )
+    history = history.strip()
+    if history and context.endswith(history):
+        context = context[:-len(history)].rstrip()
+
+    if extras_text:
+        context = _fit_context(
+            context, max(0, limit - len(extras_text) - 1)
+        ).rstrip()
+
+    parts = [context, extras_text, history]
+    return _fit_context(
+        "\n".join(part for part in parts if part), limit
+    )
 
 
 def _fit_title(title: str, limit: int = MAX_TITLE_LENGTH) -> str:
@@ -940,13 +970,14 @@ def _fit_appstream_history(
     history: str,
     *,
     max_lines: int = 480,
-    max_bytes: int = 60_000,
+    max_bytes: int = 54_000,
 ) -> str:
     """Keep the current run's log intact and fit history below it.
 
-    The antenna server trims an oversized report from the front, so history
-    must never push the current run's output out of the payload. Keep the
-    newest history blocks and mark the cut when the budget is exhausted.
+    The antenna server trims an oversized report from the front (56,000 bytes
+    of a 65,536-character issue body), so history must never push the current
+    run's output out of the payload. Keep the newest history blocks and mark
+    the cut when the budget is exhausted.
     """
     current_lines = len(current_logs.splitlines())
     current_bytes = len(current_logs.encode("utf-8"))
@@ -974,19 +1005,20 @@ def _fit_appstream_history(
 def submit_issue(
     title: str,
     logs: str = "",
+    description: str = "",
     context: str = "",
     is_footer_triggered: bool = False,
     related_app: str | None = None,
-    infer_related_app: bool = True,
     feature: str | None = None,
 ) -> dict | None:
     """Submit a GitHub issue. Logs default to current captured output (last 20 lines).
 
-    Raises EmptyReportError when the server has no log text left to file.
-    
+    Raises EmptyReportError when the server has no report text left to file.
+
     Args:
         title: Issue title
         logs: Issue logs (defaults to captured output)
+        description: User-written report text, rendered outside the log block
         context: System context
         is_footer_triggered: If True, include recent registry entries (for manual reports from footer)
         feature: Stable script/feature identity. When set, an identical
@@ -1020,7 +1052,11 @@ def submit_issue(
         return None
 
     _initialize_antenna()
-    
+
+    description = _fit_description(
+        _sanitize_upload_text(description).strip()
+    )
+
     # Track if logs were explicitly provided (vs captured from stdout)
     logs_explicitly_provided = bool(logs)
     
@@ -1091,35 +1127,29 @@ def submit_issue(
             pass
     context_extra = []
     if validated_app:
-        context_extra.append(f"Official application: {validated_app}")
-        repo_owner = _get_repo_owner_mention(validated_app)
-    elif infer_related_app:
-        repo_owner = _get_repo_owner_mention()
-    else:
-        repo_owner = ""
-    if repo_owner:
-        context_extra.append(f"Upstream repository maintainer: {repo_owner}")
+        context_extra.append(
+            "Official application: "
+            + _strip_control_characters(str(validated_app))[:MAX_FEATURE_LENGTH]
+        )
 
-    # Preserve user language characters while dropping terminal control sequences.
-    logs    = _strip_control_characters(logs)
-    title   = _fit_title(_strip_control_characters(title))
+    # Scrub local identifiers and credentials from every uploaded field. The
+    # server repeats the credential redaction as defense in depth.
+    logs    = _sanitize_upload_text(logs)
+    title   = _fit_title(_sanitize_upload_text(title))
     if not title:
         title = "Bug Report from LinuxToys"
-    context = _strip_control_characters(context).strip()
 
-    # Routing metadata must survive the context cap, so reserve its space
-    # before trimming the (larger, mostly historical) system context.
-    if context_extra:
-        suffix = "\n\n" + "\n\n".join(context_extra)
-        context = _fit_context(
-            context, max(0, MAX_CONTEXT_LENGTH - len(suffix))
-        ).rstrip()
-        context = f"{context}{suffix}".strip()
-    else:
-        context = _fit_context(context)
+    # One fact per line, with the recent-script history always last. Routing
+    # metadata sits ahead of the history so the context trimmer shortens the
+    # expendable history before it can drop the application identity.
+    context = _compose_report_context(
+        _sanitize_upload_text(context),
+        context_extra,
+        _sanitize_upload_text(get_history_context()),
+    )
 
-    # Never submit a bug report without logs.
-    if not logs.strip():
+    # A description-only report is valid; never submit one with neither text.
+    if not logs.strip() and not description:
         return None
 
     # Block an identical current-run log this feature already reported. The
@@ -1127,9 +1157,14 @@ def submit_issue(
     # application version changes, so an update makes old reports applicable
     # again.
     dedupe_feature = feature or related_app
+    # Manual reports carry their prose in a separate field; include it in the
+    # fingerprint so two descriptions of the same issue are still recognised.
+    dedupe_logs = "\n".join(
+        part for part in (description, logs) if part
+    )
     try:
         duplicate = reported_logs.find_duplicate(
-            current_version, dedupe_feature, logs
+            current_version, dedupe_feature, dedupe_logs
         )
     except Exception:
         duplicate = None
@@ -1156,18 +1191,22 @@ def submit_issue(
             },
             json={
                 "title": title,
+                "description": description,
                 "logs": logs,
                 "context": context,
-                "upstream_notified": bool(repo_owner),
+                "feature": _strip_control_characters(
+                    str(dedupe_feature or "")
+                )[:MAX_FEATURE_LENGTH],
             },
             timeout=10,
+            allow_redirects=False,
         )
         resp.raise_for_status()
         data = resp.json()
         print(f"[IssueReporter] Issue #{data['issue_number']} filed: {data['issue_url']}")
         try:
             reported_logs.remember_report(
-                current_version, dedupe_feature, logs, data
+                current_version, dedupe_feature, dedupe_logs, data
             )
         except Exception:
             pass
@@ -1200,9 +1239,28 @@ def _exception_hook(exc_type, exc_value, exc_tb):
     tb_str = "".join(traceback.format_exception(exc_type, exc_value, exc_tb))
     print(tb_str)
 
+    # Crash uploads are opt-in through the existing settings checkbox. Never
+    # send captured output unless the user enabled automatic error reports.
+    try:
+        from ..lang_utils import get_automatic_error_reports
+
+        auto_reports_enabled = get_automatic_error_reports()
+    except Exception:
+        auto_reports_enabled = False
+
+    if not auto_reports_enabled:
+        print(
+            "[IssueReporter] Automatic error reporting is disabled; "
+            "crash details were not uploaded.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     # Unhandled exceptions bypass the manual-report dialogs, so assemble the
     # standard report shape here as well: crash output goes into logs and the
-    # system context (including the interface label) into context.
+    # system context (including the interface label) into context. Keep the
+    # exception message out of the title because it often contains local paths
+    # or URLs; submit_issue scrubs the traceback itself.
     try:
         system_context = get_system_context()
     except Exception:
@@ -1210,7 +1268,7 @@ def _exception_hook(exc_type, exc_value, exc_tb):
 
     try:
         submit_issue(
-            title=f"Unhandled Exception: {exc_type.__name__}: {exc_value}",
+            title=f"Unhandled Exception: {exc_type.__name__}",
             logs=tb_str,
             context=system_context,
         )

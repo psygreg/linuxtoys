@@ -317,6 +317,7 @@
   "bug_report_failed": "Gagal menghantar laporan bug: ",
   "new_spec_key": "baru",
   "auto_error_reports": "Laporan Kesalahan Otomatis",
+  "auto_error_reports_tooltip": "Skrip yang gagal dan ranap memuat naik log yang telah dibersihkan serta maklumat sistem ke penjejak isu awam LinuxToys. Muat naik ranap hanya berlaku apabila pilihan ini didayakan.",
   "waylume_desc": "Pengurus kertas dinding minimalis untuk GNOME/Wayland. Secara automatik menetapkan kertas dinding harian dari Bing, Unsplash, NASA APOD dan Wikimedia POTD.",
   "scripts_init_title": "Memulai LinuxToys",
   "scripts_init_fetching": "Mengambil repositori skrip...",

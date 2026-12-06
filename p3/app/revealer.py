@@ -265,11 +265,10 @@ class SupportFooter(Gtk.Box):
                 system_context = antenna.get_system_context()
                 result = antenna.submit_issue(
                     title="User Report: Bug from GUI",
-                    logs=comment,
+                    description=comment,
                     context=system_context,
                     is_footer_triggered=True,
                     related_app=selected_app,
-                    infer_related_app=False,
                     feature=selected_app,
                 )
 

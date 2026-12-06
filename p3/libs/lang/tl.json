@@ -317,6 +317,7 @@
   "bug_report_failed": "Nabigo ang pagpapadala ng ulat ng bug: ",
   "new_spec_key": "bago",
   "auto_error_reports": "Mga Awtomatikong Ulat ng Pagkakamali",
+  "auto_error_reports_tooltip": "Ang mga nabigong script at pag-crash ay nag-a-upload ng nilinis na mga log at impormasyon ng system sa pampublikong issue tracker ng LinuxToys. Nag-a-upload lamang ng mga crash kapag naka-enable ang opsyong ito.",
   "waylume_desc": "Minimalistang tagapamahala ng wallpaper para sa GNOME/Wayland. Awtomatikong nagtatatag ng araw-araw na wallpaper mula sa Bing, Unsplash, NASA APOD at Wikimedia POTD.",
   "scripts_init_title": "Sinisimulan ang LinuxToys",
   "scripts_init_fetching": "Kinukuha ang script repository...",

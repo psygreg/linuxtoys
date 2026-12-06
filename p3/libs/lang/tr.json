@@ -317,6 +317,7 @@
   "bug_report_failed": "Hata raporunu gönderme başarısız oldu: ",
   "new_spec_key": "yeni",
   "auto_error_reports": "Otomatik Hata Raporları",
+  "auto_error_reports_tooltip": "Başarısız betikler ve çökmeler, temizlenmiş günlükleri ve sistem bilgilerini LinuxToys'un genel sorun izleyicisine yükler. Çökme yüklemeleri yalnızca bu seçenek etkinleştirildiğinde gerçekleşir.",
   "waylume_desc": "GNOME/Wayland için minimalist duvar kağıdı yöneticisi. Bing, Unsplash, NASA APOD ve Wikimedia POTD'den otomatik olarak günlük duvar kağıtlarını ayarlar.",
   "scripts_init_title": "LinuxToys Başlatılıyor",
   "scripts_init_fetching": "Komut dosyası depositoriyumu alıyor...",

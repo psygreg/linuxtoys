@@ -317,6 +317,7 @@
   "bug_report_failed": "バグレポートの送信に失敗しました: ",
   "new_spec_key": "新規",
   "auto_error_reports": "自動エラーレポート",
+  "auto_error_reports_tooltip": "失敗したスクリプトとクラッシュは、サニタイズされたログとシステム情報を LinuxToys の公開イシュートラッカーにアップロードします。クラッシュのアップロードは、このオプションが有効な場合にのみ行われます。",
   "waylume_desc": "GNOME/Wayland 用のミニマリスト壁紙マネージャー。Bing、Unsplash、NASA APOD、Wikimedia POTD から自動的に毎日の壁紙を設定します。",
   "scripts_init_title": "LinuxToys を初期化中",
   "scripts_init_fetching": "スクリプトリポジトリを取得中...",

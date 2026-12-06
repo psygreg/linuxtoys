@@ -317,6 +317,7 @@
   "bug_report_failed": "Neuspešno pošiljanje poročila o napaki: ",
   "new_spec_key": "novo",
   "auto_error_reports": "Samodejni Poročila o Napakah",
+  "auto_error_reports_tooltip": "Neuspešne skripte in sesutja naložijo očiščene dnevnike in sistemske informacije v javni sledilnik težav LinuxToys. Nalaganje sesutij se izvede le, ko je ta možnost omogočena.",
   "waylume_desc": "Minimalistični upravitelj ozadij za GNOME/Wayland. Samodejno nastavi dnevna ozadja iz Bing-a, Unsplash-a, NASA APOD-a in Wikimedia POTD-a.",
   "scripts_init_title": "Inicializacija LinuxToys",
   "scripts_init_fetching": "Pridobivanje shrambnika skript...",

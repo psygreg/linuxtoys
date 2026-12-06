@@ -317,6 +317,7 @@
   "bug_report_failed": "Xəta hesabatını göndərmə uğursuz oldu: ",
   "new_spec_key": "yeni",
   "auto_error_reports": "Avtomatik Xəta Hesabatları",
+  "auto_error_reports_tooltip": "Uğursuz skriptlər və çökmələr təmizlənmiş jurnalları və sistem məlumatlarını LinuxToys-un ictimai problem izləyicisinə yükləyir. Çökmə yükləmələri yalnız bu seçim aktiv olduqda baş verir.",
   "waylume_desc": "GNOME/Wayland üçün minimalist divar kağızı meneceri. Avtomatik olaraq Bing, Unsplash, NASA APOD və Wikimedia POTD-dən gündəlik divar kağızları təyin edir.",
   "scripts_init_title": "LinuxToys Başlatılıyor",
   "scripts_init_fetching": "Skript depositoriyası alınır...",

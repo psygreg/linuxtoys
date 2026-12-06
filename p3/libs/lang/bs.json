@@ -317,6 +317,7 @@
   "bug_report_failed": "Slanje izveštaja o grešci nije uspelo: ",
   "new_spec_key": "novo",
   "auto_error_reports": "Automatski Изvještaji o Greškama",
+  "auto_error_reports_tooltip": "Neuspjeli skriptovi i rušenja učitavaju očišćene dnevnike i sistemske informacije na javni LinuxToys tracker problema. Učitavanje rušenja se dešava samo kada je ova opcija omogućena.",
   "waylume_desc": "Minimalistički upravitelj pozadina za GNOME/Wayland. Automatski postavlja dnevne pozadine sa Bing-a, Unsplash-a, NASA APOD-a i Wikimedia POTD-a.",
   "scripts_init_title": "Inicijalizacija LinuxToys",
   "scripts_init_fetching": "Preuzimanje spremišta skripti...",

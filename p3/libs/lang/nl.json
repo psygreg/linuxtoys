@@ -317,6 +317,7 @@
   "bug_report_failed": "Fout bij verzending van bugrapport: ",
   "new_spec_key": "nieuw",
   "auto_error_reports": "Automatische Foutrapporten",
+  "auto_error_reports_tooltip": "Mislukte scripts en crashes uploaden opgeschoonde logboeken en systeeminformatie naar de openbare LinuxToys-probleemtracker. Crashuploads vinden alleen plaats als deze optie is ingeschakeld.",
   "waylume_desc": "Minimalistische beheerder van achtergronden voor GNOME/Wayland. Stelt automatisch dagelijkse achtergronden in van Bing, Unsplash, NASA APOD en Wikimedia POTD.",
   "scripts_init_title": "LinuxToys wordt geïnitialiseerd",
   "scripts_init_fetching": "Scriptrepository wordt opgehaald...",

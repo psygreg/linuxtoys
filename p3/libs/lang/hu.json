@@ -317,6 +317,7 @@
   "bug_report_failed": "A hibajelentés küldése sikertelen: ",
   "new_spec_key": "új",
   "auto_error_reports": "Automatikus Hibajelentések",
+  "auto_error_reports_tooltip": "A sikertelen szkriptek és összeomlások tisztított naplókat és rendszerinformációkat töltenek fel a LinuxToys nyilvános hibakövetőjébe. Az összeomlások feltöltése csak akkor történik meg, ha ez a beállítás engedélyezve van.",
   "waylume_desc": "Minimaliszt háttérkép kezelő GNOME/Wayland-hez. Automatikusan állítja be a napi háttérképeket a Bing, Unsplash, NASA APOD és Wikimedia POTD forrásokból.",
   "scripts_init_title": "LinuxToys inicializálása",
   "scripts_init_fetching": "Szkript adattár letöltése...",

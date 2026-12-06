@@ -317,6 +317,7 @@
   "bug_report_failed": "Gagal mengirim laporan bug: ",
   "new_spec_key": "baru",
   "auto_error_reports": "Laporan Kesalahan Otomatis",
+  "auto_error_reports_tooltip": "Skrip yang gagal dan crash mengunggah log yang telah dibersihkan serta informasi sistem ke pelacak masalah publik LinuxToys. Unggahan crash hanya terjadi jika opsi ini diaktifkan.",
   "waylume_desc": "Pengelola wallpaper minimalis untuk GNOME/Wayland. Secara otomatis mengatur wallpaper harian dari Bing, Unsplash, NASA APOD, dan Wikimedia POTD.",
   "scripts_init_title": "Menginisialisasi LinuxToys",
   "scripts_init_fetching": "Mengambil repositori skrip...",

@@ -317,6 +317,7 @@
   "bug_report_failed": "Veasea saatmine ebaõnnestus: ",
   "new_spec_key": "uus",
   "auto_error_reports": "Automaatsed Vigade Aruanded",
+  "auto_error_reports_tooltip": "Ebaõnnestunud skriptid ja krahhid laadivad puhastatud logid ja süsteemiteabe LinuxToysi avalikku probleemihaldurisse. Krahhe laaditakse üles ainult siis, kui see valik on lubatud.",
   "waylume_desc": "Minimalistlik ja taust haldur GNOME/Wayland jaoks. Määrab automaatselt päevaseid taustpilte Bing-ist, Unsplash-ist, NASA APOD-st ja Wikimedia POTD-st.",
   "scripts_init_title": "LinuxToys initialiseerimine",
   "scripts_init_fetching": "Skriptide hoidla tõmbamine...",

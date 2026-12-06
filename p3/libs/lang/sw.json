@@ -317,6 +317,7 @@
   "bug_report_failed": "Kushindwa kutuma ripoti ya kosa: ",
   "new_spec_key": "mpya",
   "auto_error_reports": "Ripoti za Hitilafu za Kiotomatiki",
+  "auto_error_reports_tooltip": "Skripti zilizoshindwa na kuanguka hupakia kumbukumbu zilizosafishwa na taarifa za mfumo kwenye kifuatilia matatizo cha umma cha LinuxToys. Upakiaji wa kuanguka hufanyika tu wakati chaguo hili limewashwa.",
   "waylume_desc": "Msimamizi wa minimalist wa mandhari ya GNOME/Wayland. Kuamua mandhari ya kila siku kiotomatiki kutoka kwa Bing, Unsplash, NASA APOD na Wikimedia POTD.",
   "scripts_init_title": "Kuanza LinuxToys",
   "scripts_init_fetching": "Kunukuu jamii ya hati...",

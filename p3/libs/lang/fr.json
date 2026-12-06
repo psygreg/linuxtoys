@@ -317,6 +317,7 @@
   "bug_report_failed": "Échec de l'envoi du rapport de bogue: ",
   "new_spec_key": "nouveau",
   "auto_error_reports": "Rapports d'Erreurs Automatiques",
+  "auto_error_reports_tooltip": "Les scripts en échec et les plantages envoient des journaux nettoyés et des informations système au suivi public des problèmes de LinuxToys. Les plantages ne sont envoyés que lorsque cette option est activée.",
   "waylume_desc": "Gestionnaire de fond d'écran minimaliste pour GNOME/Wayland. Configure automatiquement les fonds d'écran quotidiens de Bing, Unsplash, NASA APOD et Wikimedia POTD.",
   "scripts_init_title": "Initialisation de LinuxToys",
   "scripts_init_fetching": "Récupération du dépôt de scripts...",

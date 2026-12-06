@@ -317,6 +317,7 @@
   "bug_report_failed": "Kļūdu ziņojuma nosūtīšana neizdevās: ",
   "new_spec_key": "jauns",
   "auto_error_reports": "Automātiskas Kļūdu Atskaites",
+  "auto_error_reports_tooltip": "Neveiksmīgie skripti un avārijas augšupielādē attīrītus žurnālus un sistēmas informāciju LinuxToys publiskajā problēmu sekotājā. Avāriju augšupielāde notiek tikai tad, kad šī opcija ir iespējota.",
   "waylume_desc": "Minimālistisks fona pārvaldnieks GNOME/Wayland. Automātiski iestata ikdienas fonus no Bing, Unsplash, NASA APOD un Wikimedia POTD.",
   "scripts_init_title": "LinuxToys inicializācija",
   "scripts_init_fetching": "Iegūst skriptu repozitoriju...",

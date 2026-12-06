@@ -317,6 +317,7 @@
   "bug_report_failed": "Не удалось отправить отчет об ошибке: ",
   "new_spec_key": "новый",
   "auto_error_reports": "Автоматические Oтчеты об Oшибках",
+  "auto_error_reports_tooltip": "Неудачные скрипты и сбои загружают очищенные журналы и системную информацию в публичный трекер проблем LinuxToys. Загрузка сбоев происходит только при включении этой опции.",
   "waylume_desc": "Минималистический менеджер обоев для GNOME/Wayland. Автоматически устанавливает ежедневные обои из Bing, Unsplash, NASA APOD и Wikimedia POTD.",
   "scripts_init_title": "Инициализация LinuxToys",
   "scripts_init_fetching": "Получение репозитория скриптов...",

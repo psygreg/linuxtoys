@@ -317,6 +317,7 @@
   "bug_report_failed": "Errore nell'invio della segnalazione di bug: ",
   "new_spec_key": "nuovo",
   "auto_error_reports": "Rapporti Errori Automatici",
+  "auto_error_reports_tooltip": "Gli script non riusciti e gli arresti anomali caricano log ripuliti e informazioni di sistema sul tracker pubblico dei problemi di LinuxToys. I report degli arresti anomali vengono caricati solo quando questa opzione è attiva.",
   "waylume_desc": "Gestore di sfondi minimalista per GNOME/Wayland. Imposta automaticamente gli sfondi quotidiani da Bing, Unsplash, NASA APOD e Wikimedia POTD.",
   "scripts_init_title": "Inizializzazione di LinuxToys",
   "scripts_init_fetching": "Recupero del repository di script...",

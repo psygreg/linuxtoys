@@ -317,6 +317,7 @@
   "bug_report_failed": "ባግ ሪፖርት ለላክ አልተቻለም: ",
   "new_spec_key": "ጤዛ",
   "auto_error_reports": "ራስ ሰር ስህተት ሪፖርቶች",
+  "auto_error_reports_tooltip": "ያልተሳኩ ስክሪፕቶች እና ብልሽቶች የጸዱ ምዝገባዎችን እና የስርዓት መረጃን ወደ ይፋዊው የLinuxToys ችግር መከታተያ ይሰቀላሉ። የብልሽት ስቀላ የሚከናወነው ይህ አማራጭ ሲነቃ ብቻ ነው።",
   "waylume_desc": "ለኖም/Wayland አነስተኛ ጭቅ ስታይል ሙጃሚ። በራስ ሰር ከBing፣ Unsplash፣ NASA APOD እና Wikimedia POTD ስታይሎችን ያስተካክላል።",
   "scripts_init_title": "LinuxToys እየ መጀመር",
   "scripts_init_fetching": "የስክሪፕቶችን ማከማቻ ስልስል ይመድቡ...",

@@ -317,6 +317,7 @@
   "bug_report_failed": "बग रिपोर्ट भेजने में विफल: ",
   "new_spec_key": "नया",
   "auto_error_reports": "स्वचालित त्रुटि रिपोर्ट",
+  "auto_error_reports_tooltip": "विफल स्क्रिप्ट और क्रैश साफ़ किए गए लॉग और सिस्टम जानकारी को LinuxToys के सार्वजनिक इश्यू ट्रैकर पर अपलोड करते हैं। क्रैश अपलोड केवल तब होते हैं जब यह विकल्प सक्षम होता है।",
   "waylume_desc": "GNOME/Wayland के लिए न्यूनतम वॉलपेपर प्रबंधक। Bing, Unsplash, NASA APOD और Wikimedia POTD से स्वचालित रूप से दैनिक वॉलपेपर सेट करता है।",
   "scripts_init_title": "LinuxToys शुरू हो रहा है",
   "scripts_init_fetching": "स्क्रिप्ट रिपोजिटरी प्राप्त की जा रही है...",

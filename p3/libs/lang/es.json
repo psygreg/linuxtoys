@@ -317,6 +317,7 @@
   "bug_report_failed": "Error al enviar el informe de error: ",
   "new_spec_key": "nuevo",
   "auto_error_reports": "Reportes Automáticos de Errores",
+  "auto_error_reports_tooltip": "Los scripts fallidos y los fallos suben registros depurados e información del sistema al rastreador público de problemas de LinuxToys. Los fallos solo se suben cuando esta opción está activada.",
   "waylume_desc": "Gestor minimalista de fondos de pantalla para GNOME/Wayland. Establece automáticamente fondos de pantalla diarios de Bing, Unsplash, NASA APOD y Wikimedia POTD.",
   "scripts_init_title": "Inicializando LinuxToys",
   "scripts_init_fetching": "Obteniendo repositorio de scripts...",

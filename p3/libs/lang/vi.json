@@ -317,6 +317,7 @@
   "bug_report_failed": "Không thể gửi báo cáo lỗi: ",
   "new_spec_key": "mới",
   "auto_error_reports": "Báo Cáo Lỗi Tự Động",
+  "auto_error_reports_tooltip": "Các tập lệnh thất bại và sự cố sẽ tải nhật ký đã làm sạch và thông tin hệ thống lên trình theo dõi vấn đề công khai của LinuxToys. Việc tải lên sự cố chỉ xảy ra khi tùy chọn này được bật.",
   "waylume_desc": "Trình quản lý hình nền tối giản cho GNOME/Wayland. Tự động đặt hình nền hàng ngày từ Bing, Unsplash, NASA APOD và Wikimedia POTD.",
   "scripts_init_title": "Đang khởi tạo LinuxToys",
   "scripts_init_fetching": "Đang lấy kho lưu trữ tập lệnh...",
