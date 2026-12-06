@@ -285,3 +285,4 @@ _biometry_enroll_failed="Az ujjlenyomat regisztrációja nem fejeződött be. Fu
 _biometry_verify_help="Érintse meg az ujjlenyomat-érzékelőt a regisztrált ujj ellenőrzéséhez."
 _biometry_verify_failed="Az ujjlenyomat ellenőrzése sikertelen volt. Futtassa újra ezt a funkciót az újrapróbálkozáshoz vagy egy másik ujj regisztrálásához."
 _biometry_success="Az ujjlenyomat sikeresen regisztrálva és ellenőrizve."
+_cachykrn_cpu_v3_required="A CachyOS kernel x86-64-v3-kompatibilis processzort igényel, de ez a számítógép nem támogatja ezt az utasításkészletet. Telepítése megakadályozhatja az alapértelmezett rendszerbetöltési bejegyzés elindulását, ezért a telepítés módosítások nélkül leállt."

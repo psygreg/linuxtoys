@@ -285,3 +285,4 @@ _biometry_enroll_failed="Registracija prstnega odtisa ni bila dokončana. Znova 
 _biometry_verify_help="Dotaknite se bralnika prstnih odtisov, da preverite registrirani prst."
 _biometry_verify_failed="Preverjanje prstnega odtisa ni uspelo. Znova zaženite to funkcijo, da poskusite znova ali registrirate drug prst."
 _biometry_success="Prstni odtis je bil uspešno registriran in preverjen."
+_cachykrn_cpu_v3_required="Jedro CachyOS zahteva procesor, združljiv z x86-64-v3, vendar ta računalnik ne podpira tega nabora ukazov. Namestitev bi lahko preprečila zagon privzetega zagonskega vnosa, zato je bila namestitev ustavljena brez sprememb."

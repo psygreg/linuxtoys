@@ -285,3 +285,4 @@ _biometry_enroll_failed="Regjistrimi i gjurmës së gishtit nuk përfundoi. Ekze
 _biometry_verify_help="Prekni sensorin e gjurmëve të gishtërinjve për të verifikuar gishtin e regjistruar."
 _biometry_verify_failed="Verifikimi i gjurmës së gishtit dështoi. Ekzekutoni përsëri këtë veçori për të provuar përsëri ose për të regjistruar një gisht tjetër."
 _biometry_success="Gjurma e gishtit u regjistrua dhe u verifikua me sukses."
+_cachykrn_cpu_v3_required="Bërthama CachyOS kërkon një CPU të përputhshme me x86-64-v3, por ky kompjuter nuk e mbështet atë grup udhëzimesh. Instalimi i saj mund të pengojë nisjen e hyrjes së parazgjedhur të nisjes, prandaj instalimi u ndal pa bërë ndryshime."

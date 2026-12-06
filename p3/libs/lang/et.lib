@@ -285,3 +285,4 @@ _biometry_enroll_failed="Sõrmejälje registreerimine ei lõppenud. Käivitage s
 _biometry_verify_help="Registreeritud sõrme kontrollimiseks puudutage sõrmejäljeandurit."
 _biometry_verify_failed="Sõrmejälje kontrollimine ebaõnnestus. Käivitage see funktsioon uuesti, et uuesti proovida või teine sõrm registreerida."
 _biometry_success="Sõrmejälg registreeriti ja kontrolliti edukalt."
+_cachykrn_cpu_v3_required="CachyOS-i tuum nõuab x86-64-v3-ga ühilduvat protsessorit, kuid see arvuti ei toeta seda käsustikku. Selle paigaldamine võib takistada vaikimisi alglaadimiskirje käivitumist, seetõttu peatati paigaldus ilma muudatusteta."

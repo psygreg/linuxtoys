@@ -285,3 +285,4 @@ _biometry_enroll_failed="Registreringen af fingeraftryk blev ikke fuldført. Kø
 _biometry_verify_help="Rør fingeraftrykssensoren for at bekræfte den registrerede finger."
 _biometry_verify_failed="Bekræftelsen af fingeraftryk mislykkedes. Kør denne funktion igen for at prøve igen eller registrere en anden finger."
 _biometry_success="Fingeraftrykket blev registreret og bekræftet."
+_cachykrn_cpu_v3_required="CachyOS-kernen kræver en x86-64-v3-kompatibel CPU, men denne computer understøtter ikke det instruktionssæt. Installationen kan forhindre standardstartposten i at starte, så installationen blev stoppet uden ændringer."

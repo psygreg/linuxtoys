@@ -285,3 +285,4 @@ _biometry_enroll_failed="Pendaftaran sidik jari tidak selesai. Jalankan fitur in
 _biometry_verify_help="Sentuh sensor sidik jari untuk memverifikasi jari yang terdaftar."
 _biometry_verify_failed="Verifikasi sidik jari gagal. Jalankan fitur ini lagi untuk mencoba lagi atau mendaftarkan jari lain."
 _biometry_success="Sidik jari berhasil didaftarkan dan diverifikasi."
+_cachykrn_cpu_v3_required="Kernel CachyOS memerlukan CPU yang kompatibel dengan x86-64-v3, tetapi komputer ini tidak mendukung kumpulan instruksi tersebut. Memasangnya dapat membuat entri boot default gagal dimulai, jadi instalasi dihentikan tanpa perubahan."

@@ -283,3 +283,4 @@ _biometry_enroll_failed="La registrazione dell'impronta digitale non è stata co
 _biometry_verify_help="Tocca il sensore di impronte digitali per verificare il dito registrato."
 _biometry_verify_failed="La verifica dell'impronta digitale non è riuscita. Esegui di nuovo questa funzione per riprovare o registrare un altro dito."
 _biometry_success="Impronta digitale registrata e verificata correttamente."
+_cachykrn_cpu_v3_required="Il kernel CachyOS richiede una CPU compatibile con x86-64-v3, ma questo computer non supporta quel set di istruzioni. Installarlo potrebbe impedire l'avvio della voce di avvio predefinita, quindi l'installazione è stata interrotta senza modifiche."

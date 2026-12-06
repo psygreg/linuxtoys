@@ -285,3 +285,4 @@ _biometry_enroll_failed="Pendaftaran cap jari tidak selesai. Jalankan ciri ini s
 _biometry_verify_help="Sentuh penderia cap jari untuk mengesahkan jari yang didaftarkan."
 _biometry_verify_failed="Pengesahan cap jari gagal. Jalankan ciri ini sekali lagi untuk mencuba semula atau mendaftarkan jari lain."
 _biometry_success="Cap jari berjaya didaftarkan dan disahkan."
+_cachykrn_cpu_v3_required="Kernel CachyOS memerlukan CPU yang serasi dengan x86-64-v3, tetapi komputer ini tidak menyokong set arahan tersebut. Memasangnya boleh menyebabkan entri but lalai gagal dimulakan, jadi pemasangan dihentikan tanpa sebarang perubahan."

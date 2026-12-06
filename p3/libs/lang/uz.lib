@@ -284,3 +284,4 @@ _biometry_enroll_failed="Barmoq izini ro'yxatdan o'tkazish tugallanmadi. Qayta u
 _biometry_verify_help="Ro'yxatdan o'tgan barmoqni tekshirish uchun barmoq izi skaneriga teging."
 _biometry_verify_failed="Barmoq izini tekshirish muvaffaqiyatsiz bo'ldi. Qayta urinish yoki boshqa barmoqni ro'yxatdan o'tkazish uchun ushbu funksiyani qayta ishga tushiring."
 _biometry_success="Barmoq izi muvaffaqiyatli ro'yxatdan o'tkazildi va tekshirildi."
+_cachykrn_cpu_v3_required="CachyOS yadrosi x86-64-v3 bilan mos protsessor talab qiladi, ammo bu kompyuter ushbu ko'rsatmalar to'plamini qo'llab-quvvatlamaydi. Uni o'rnatish standart yuklash yozuvining ishga tushishiga to'sqinlik qilishi mumkin, shuning uchun o'rnatish hech qanday o'zgartirishsiz to'xtatildi."

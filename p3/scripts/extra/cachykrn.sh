@@ -9,6 +9,15 @@
 source "$SCRIPT_DIR/libs/linuxtoys.lib"
 _lang_
 
+# The COPR kernels are built for x86-64-v3. On an older CPU the installed
+# kernel cannot boot, so making it the default GRUB entry would break normal
+# startup. Refuse before enabling the repository or changing anything else.
+: "${_cachykrn_cpu_v3_required:=The CachyOS kernel requires an x86-64-v3 compatible CPU, but this computer does not support that instruction set. Installing it could make the default boot entry fail to start, so the installation was stopped without changes.}"
+if ! is_x86_64_v3; then
+    warn "$_cachykrn_cpu_v3_required"
+    exit 100
+fi
+
 sudo_rq
 sudo dnf copr enable bieszczaders/kernel-cachyos
 if is_rhel; then

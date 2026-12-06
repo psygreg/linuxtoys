@@ -284,3 +284,4 @@ _biometry_enroll_failed="Hindi nakumpleto ang pagpaparehistro ng fingerprint. Pa
 _biometry_verify_help="Hawakan ang fingerprint sensor upang i-verify ang nakarehistrong daliri."
 _biometry_verify_failed="Nabigo ang pag-verify ng fingerprint. Patakbuhin muli ang feature na ito upang subukan muli o magrehistro ng ibang daliri."
 _biometry_success="Matagumpay na nairehistro at na-verify ang fingerprint."
+_cachykrn_cpu_v3_required="Ang CachyOS kernel ay nangangailangan ng CPU na compatible sa x86-64-v3, ngunit hindi sinusuportahan ng computer na ito ang instruction set na iyon. Maaaring hindi umandar ang default na boot entry kapag ito ay na-install, kaya hininto ang pag-install nang walang anumang pagbabago."

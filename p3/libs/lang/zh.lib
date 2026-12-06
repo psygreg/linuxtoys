@@ -284,3 +284,4 @@ _biometry_enroll_failed="指纹登记未完成。请再次运行此功能以重�
 _biometry_verify_help="触摸指纹传感器以验证已登记的手指。"
 _biometry_verify_failed="指纹验证失败。请再次运行此功能以重试或登记其他手指。"
 _biometry_success="指纹已成功登记并验证。"
+_cachykrn_cpu_v3_required="CachyOS 内核需要兼容 x86-64-v3 的 CPU，但此计算机不支持该指令集。安装它可能导致默认启动项无法启动，因此安装已停止，未进行任何更改。"

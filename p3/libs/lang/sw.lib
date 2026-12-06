@@ -286,3 +286,4 @@ _biometry_enroll_failed="Usajili wa alama za vidole haukukamilika. Endesha kipen
 _biometry_verify_help="Gusa kihisi cha alama za vidole ili kuthibitisha kidole kilichosajiliwa."
 _biometry_verify_failed="Uthibitishaji wa alama za vidole umeshindikana. Endesha kipengele hiki tena ili kujaribu tena au kusajili kidole kingine."
 _biometry_success="Alama za vidole zimesajiliwa na kuthibitishwa kwa mafanikio."
+_cachykrn_cpu_v3_required="Kiini cha CachyOS kinahitaji CPU inayooana na x86-64-v3, lakini kompyuta hii haitumii seti hiyo ya maagizo. Kuisakinisha kunaweza kuzuia kiingilio cha kawaida cha kuwasha kuanza, kwa hivyo usakinishaji ulisimamishwa bila mabadiliko yoyote."

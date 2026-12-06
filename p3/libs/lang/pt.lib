@@ -286,3 +286,4 @@ _biometry_enroll_failed="O registro da impressão digital não foi concluído. E
 _biometry_verify_help="Toque no sensor de impressões digitais para verificar o dedo registrado."
 _biometry_verify_failed="A verificação da impressão digital falhou. Execute este recurso novamente para tentar de novo ou registrar outro dedo."
 _biometry_success="Impressão digital registrada e verificada com sucesso."
+_cachykrn_cpu_v3_required="O kernel CachyOS requer uma CPU compatível com x86-64-v3, mas este computador não suporta esse conjunto de instruções. Instalá-lo poderia impedir que a entrada de boot padrão iniciasse, então a instalação foi interrompida sem alterações."

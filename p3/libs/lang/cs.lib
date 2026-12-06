@@ -285,3 +285,4 @@ _biometry_enroll_failed="Registrace otisku prstu nebyla dokončena. Spusťte tut
 _biometry_verify_help="Dotkněte se snímače otisků prstů pro ověření registrovaného prstu."
 _biometry_verify_failed="Ověření otisku prstu selhalo. Spusťte tuto funkci znovu a zkuste to znovu nebo zaregistrujte jiný prst."
 _biometry_success="Otisk prstu byl úspěšně zaregistrován a ověřen."
+_cachykrn_cpu_v3_required="Jádro CachyOS vyžaduje procesor kompatibilní s x86-64-v3, ale tento počítač tento soubor instrukcí nepodporuje. Jeho instalace by mohla zabránit spuštění výchozí položky pro spuštění systému, proto byla instalace zastavena bez změn."

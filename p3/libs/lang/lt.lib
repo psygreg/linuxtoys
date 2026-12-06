@@ -285,3 +285,4 @@ _biometry_enroll_failed="Piršto atspaudo registracija nebaigta. Paleiskite ši�
 _biometry_verify_help="Palieskite pirštų atspaudų jutiklį, kad patvirtintumėte užregistruotą pirštą."
 _biometry_verify_failed="Piršto atspaudo patvirtinimas nepavyko. Paleiskite šią funkciją dar kartą, kad bandytumėte dar kartą arba užregistruotumėte kitą pirštą."
 _biometry_success="Piršto atspaudas sėkmingai užregistruotas ir patvirtintas."
+_cachykrn_cpu_v3_required="CachyOS branduoliui reikia su x86-64-v3 suderinamo procesoriaus, tačiau šis kompiuteris nepalaiko šio instrukcijų rinkinio. Jo įdiegimas galėtų sutrukdyti įkelti numatytąjį paleidimo įrašą, todėl diegimas buvo sustabdytas nieko nekeičiant."

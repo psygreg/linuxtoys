@@ -289,3 +289,4 @@ _biometry_enroll_failed="Fingerprint enrollment did not complete. Run this featu
 _biometry_verify_help="Touch the fingerprint sensor to verify the enrolled finger."
 _biometry_verify_failed="Fingerprint verification failed. Run this feature again to retry or enroll another finger."
 _biometry_success="Fingerprint enrolled and verified successfully."
+_cachykrn_cpu_v3_required="The CachyOS kernel requires an x86-64-v3 compatible CPU, but this computer does not support that instruction set. Installing it could make the default boot entry fail to start, so the installation was stopped without changes."

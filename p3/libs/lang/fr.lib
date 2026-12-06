@@ -285,3 +285,4 @@ _biometry_enroll_failed="L'enregistrement de l'empreinte digitale n'a pas abouti
 _biometry_verify_help="Touchez le capteur d'empreintes digitales pour vérifier le doigt enregistré."
 _biometry_verify_failed="La vérification de l'empreinte digitale a échoué. Relancez cette fonction pour réessayer ou enregistrer un autre doigt."
 _biometry_success="Empreinte digitale enregistrée et vérifiée avec succès."
+_cachykrn_cpu_v3_required="Le noyau CachyOS nécessite un processeur compatible x86-64-v3, mais cet ordinateur ne prend pas en charge ce jeu d'instructions. Son installation pourrait empêcher l'entrée de démarrage par défaut de se lancer, l'installation a donc été arrêtée sans modification."

@@ -285,3 +285,4 @@ _biometry_enroll_failed="Rejestracja linii papilarnych nie została ukończona. 
 _biometry_verify_help="Dotknij czujnika linii papilarnych, aby zweryfikować zarejestrowany palec."
 _biometry_verify_failed="Weryfikacja linii papilarnych nie powiodła się. Uruchom tę funkcję ponownie, aby spróbować jeszcze raz lub zarejestrować inny palec."
 _biometry_success="Linie papilarne zostały pomyślnie zarejestrowane i zweryfikowane."
+_cachykrn_cpu_v3_required="Jądro CachyOS wymaga procesora zgodnego z x86-64-v3, ale ten komputer nie obsługuje tego zestawu instrukcji. Jego instalacja mogłaby uniemożliwić uruchomienie domyślnego wpisu rozruchowego, więc instalacja została zatrzymana bez zmian."

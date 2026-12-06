@@ -285,3 +285,4 @@ _biometry_enroll_failed="Pirksta nospieduma reģistrācija netika pabeigta. Pala
 _biometry_verify_help="Pieskarieties pirksta nospiedumu sensoram, lai pārbaudītu reģistrēto pirkstu."
 _biometry_verify_failed="Pirksta nospieduma pārbaude neizdevās. Palaidiet šo funkciju vēlreiz, lai mēģinātu vēlreiz vai reģistrētu citu pirkstu."
 _biometry_success="Pirksta nospiedums tika veiksmīgi reģistrēts un pārbaudīts."
+_cachykrn_cpu_v3_required="CachyOS kodolam ir nepieciešams ar x86-64-v3 saderīgs procesors, taču šis dators neatbalsta šo instrukciju kopu. Tā instalēšana varētu neļaut startēt noklusējuma sāknēšanas ierakstam, tāpēc instalēšana tika pārtraukta bez izmaiņām."

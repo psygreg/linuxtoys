@@ -284,3 +284,4 @@ _biometry_enroll_failed="Đăng ký vân tay chưa hoàn tất. Chạy lại tí
 _biometry_verify_help="Chạm vào cảm biến vân tay để xác minh ngón đã đăng ký."
 _biometry_verify_failed="Xác minh vân tay thất bại. Chạy lại tính năng này để thử lại hoặc đăng ký ngón khác."
 _biometry_success="Đã đăng ký và xác minh vân tay thành công."
+_cachykrn_cpu_v3_required="Nhân CachyOS yêu cầu CPU tương thích x86-64-v3, nhưng máy tính này không hỗ trợ tập lệnh đó. Việc cài đặt có thể khiến mục khởi động mặc định không khởi động được, vì vậy quá trình cài đặt đã dừng lại mà không thực hiện thay đổi nào."

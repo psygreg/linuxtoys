@@ -285,3 +285,4 @@ _biometry_enroll_failed="Sormenjäljen rekisteröinti ei valmistunut. Suorita t�
 _biometry_verify_help="Kosketa sormenjälkitunnistinta vahvistaaksesi rekisteröidyn sormen."
 _biometry_verify_failed="Sormenjäljen vahvistus epäonnistui. Suorita tämä toiminto uudelleen yrittääksesi uudelleen tai rekisteröidäksesi toisen sormen."
 _biometry_success="Sormenjälki rekisteröitiin ja vahvistettiin onnistuneesti."
+_cachykrn_cpu_v3_required="CachyOS-ydin vaatii x86-64-v3-yhteensopivan suorittimen, mutta tämä tietokone ei tue kyseistä käskykantaa. Sen asentaminen voisi estää oletusarvoisen käynnistysmerkinnän käynnistymisen, joten asennus keskeytettiin ilman muutoksia."

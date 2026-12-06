@@ -284,3 +284,4 @@ _biometry_enroll_failed="지문 등록이 완료되지 않았습니다. 다시 �
 _biometry_verify_help="등록된 손가락을 확인하려면 지문 센서를 터치하세요."
 _biometry_verify_failed="지문 확인에 실패했습니다. 다시 시도하거나 다른 손가락을 등록하려면 이 기능을 다시 실행하세요."
 _biometry_success="지문이 성공적으로 등록되고 확인되었습니다."
+_cachykrn_cpu_v3_required="CachyOS 커널에는 x86-64-v3 호환 CPU가 필요하지만, 이 컴퓨터는 해당 명령어 집합을 지원하지 않습니다. 설치하면 기본 부팅 항목이 시작되지 않을 수 있으므로 변경 없이 설치를 중단했습니다."

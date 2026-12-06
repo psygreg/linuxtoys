@@ -103,6 +103,22 @@ is_nixos() {
 
 is_systemd() { [[ $(ps -p 1 -o comm= || readlink /sbin/init) =~ "systemd" ]]; }
 
+# x86-64-v3 baseline (Haswell and newer): AVX2, BMI1/2, F16C, FMA, LZCNT,
+# MOVBE, XSAVE plus the x86-64-v2 features. The kernel only exposes AVX/AVX2
+# after enabling the required XSAVE state, so /proc/cpuinfo is authoritative
+# for software built with -march=x86-64-v3. $1 optionally names another
+# cpuinfo file so the probe can be tested without a matching CPU.
+is_x86_64_v3() {
+    [[ "$(uname -m)" == "x86_64" ]] || return 1
+    local cpuinfo="${1:-/proc/cpuinfo}" flags feature
+    flags=$(awk -F ':' '/^[[:space:]]*flags[[:space:]]*:/ { print $2; exit }' "$cpuinfo" 2>/dev/null)
+    [[ -n "$flags" ]] || return 1
+    for feature in cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3 \
+        avx avx2 bmi1 bmi2 f16c fma abm movbe xsave; do
+        [[ " $flags " == *" $feature "* ]] || return 1
+    done
+}
+
 # GPU and compute feature detection
 is_nvidia() {
     local nvidiaGPU=$(lspci | grep -i 'nvidia')

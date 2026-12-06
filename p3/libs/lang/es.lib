@@ -286,3 +286,4 @@ _biometry_enroll_failed="El registro de la huella dactilar no se completó. Ejec
 _biometry_verify_help="Toca el sensor de huellas para verificar el dedo registrado."
 _biometry_verify_failed="La verificación de la huella dactilar falló. Ejecuta esta función de nuevo para reintentarlo o registrar otro dedo."
 _biometry_success="Huella dactilar registrada y verificada correctamente."
+_cachykrn_cpu_v3_required="El kernel de CachyOS requiere una CPU compatible con x86-64-v3, pero este equipo no admite ese conjunto de instrucciones. Instalarlo podría impedir que la entrada de arranque predeterminada se inicie, así que la instalación se detuvo sin realizar cambios."

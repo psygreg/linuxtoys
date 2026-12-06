@@ -285,3 +285,4 @@ _biometry_enroll_failed="De vingerafdrukregistratie is niet voltooid. Voer deze 
 _biometry_verify_help="Raak de vingerafdruksensor aan om de geregistreerde vinger te verifiëren."
 _biometry_verify_failed="De vingerafdrukverificatie is mislukt. Voer deze functie opnieuw uit om het nog een keer te proberen of een andere vinger te registreren."
 _biometry_success="Vingerafdruk geregistreerd en geverifieerd."
+_cachykrn_cpu_v3_required="De CachyOS-kernel vereist een x86-64-v3-compatibele CPU, maar deze computer ondersteunt die instructieset niet. Installatie kan ertoe leiden dat de standaard opstartvermelding niet start, dus de installatie is gestopt zonder wijzigingen."
