@@ -15,6 +15,7 @@ import io
 import gzip
 import lzma
 import os
+import re
 import selectors
 import subprocess
 import tarfile
@@ -79,6 +80,10 @@ _NATIVE_SUFFIXES = (
     ".obj",
     ".pyd",
 )
+# ELF SONAME version components start with a digit (libfoo.so.1,
+# libc.so.6.0.0, libcrypto.so.1.1.1w). Checksum/signature sidecars such as
+# libskiko-linux-x64.so.sha256 only share the ".so." infix and must stay data.
+_VERSIONED_SHARED_OBJECT = re.compile(r"\.so(?:\.\d[A-Za-z0-9]*)+$")
 
 
 @dataclass
@@ -467,8 +472,18 @@ def _member(
 
 
 def re_shared_object(name: str) -> bool:
-    """Recognize versioned shared objects as well as an exact .so suffix."""
-    return ".so." in PurePosixPath(name).name
+    """Recognize versioned shared objects, not their data sidecars.
+
+    A versioned library ends in ``.so.<version components>`` whose components
+    start with a digit (``libfoo.so.1``, ``libc.so.6.0.0``, OpenSSL-style
+    ``libcrypto.so.1.1.1w``). Checksum/signature files such as
+    ``libskiko-linux-x64.so.sha256`` or ``libcrypt.so.2.hmac`` merely contain
+    ``.so.`` and are payload data, so they must not be refused as native code.
+    """
+    return (
+        _VERSIONED_SHARED_OBJECT.search(PurePosixPath(name).name.lower())
+        is not None
+    )
 
 
 def _ar_text_name(raw: bytes) -> str:
