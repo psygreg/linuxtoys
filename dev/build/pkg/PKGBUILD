@@ -1,8 +1,11 @@
 pkgname='linuxtoys'
 pkgver='1.0'
 pkgrel=1
+pkgdesc='A collection of tools for Linux in a user-friendly way.'
+url='https://github.com/psygreg/linuxtoys'
+license=('LGPL-2.1-or-later')
 arch=('x86_64' 'aarch64')
-depends=(bash git jq curl wget appstream archlinux-appstream-data python python-gobject python-requests gtk3 vte3 polkit util-linux adwaita-icon-theme xapp-symbolic-icons webp-pixbuf-loader shared-mime-info)
+depends=(bash git jq curl wget appstream base-devel archlinux-appstream-data python python-gobject python-requests gtk3 vte3 polkit util-linux adwaita-icon-theme xapp-symbolic-icons webp-pixbuf-loader shared-mime-info)
 optdepends=('sudo: legacy password fallback')
 makedepends=(rust cargo maturin python pkgconf patchelf gtk3)
 conflicts=(linuxtoys-bin)

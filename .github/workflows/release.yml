@@ -13,16 +13,30 @@
 #                the required secrets are absent); the arm64 leg runs
 #                build.sh --binary-only and never touches the PPA.
 #   rpm        - dev/build/copr/build.sh     -> .rpm for x86_64 and aarch64
-#                (the .src.rpm is built once, on the x86_64 leg, and is fed
-#                into COPR by hand, as before).
+#                (the .src.rpm is built once, on the x86_64 leg, and is
+#                submitted to COPR by the copr job).
 #   arch-pkg   - dev/build/pkg/build.sh      -> linuxtoys-<v>.tar.xz (AUR
 #                release source), an updated PKGBUILD with the tarball hash,
 #                and linuxtoys-<v>-1-<arch>.pkg.tar.zst for x86_64 and
-#                aarch64. AUR push stays manual.
+#                aarch64. The linuxtoys-bin AUR push happens in the aur job.
 #   appimage   - dev/build/appimage/build.sh -> LinuxToys-<v>-<arch>.AppImage
 #                for x86_64 and aarch64.
 #   release    - creates the git tag (plain version, e.g. "7.9"), a GitHub
 #                release with the notes file and a sha256sums.txt asset.
+#   aur        - clones linuxtoys-bin from the AUR, derives its PKGBUILD
+#                from the canonical dev/build/pkg/PKGBUILD (dependency and
+#                build changes follow the repository), sets the release
+#                version and the .tar.xz sha256, regenerates .SRCINFO with
+#                makepkg and pushes. Runs only after the GitHub release
+#                exists, because the PKGBUILD source URL points at the
+#                release asset; test runs never push.
+#   copr       - submits the x86_64 leg's .src.rpm to the psygreg/linuxtoys
+#                COPR project with copr-cli. The source RPM is self-contained,
+#                so COPR rebuilds it for every enabled chroot independently
+#                and the submission starts as soon as the rpm job produced
+#                it (it does not need the GitHub release asset). Submissions
+#                are asynchronous by default; skipped in test mode or when
+#                COPR_CONFIG_6M is not configured.
 #
 # Notes and divergences from the local flow:
 #   * Every packaging job runs twice through a native-architecture matrix:
@@ -75,7 +89,22 @@
 #     Launchpad already holds (a duplicate re-upload gets rejected
 #     asynchronously; a probe on an unknown version would be published live
 #     and is skipped instead). Artifacts stay uploaded to the run page for
-#     inspection.
+#     inspection. The AUR and COPR updates never run in test mode.
+#   * The AUR update runs after the GitHub release exists: the
+#     linuxtoys-bin PKGBUILD downloads linuxtoys-<v>.tar.xz from that
+#     release. Missing AUR_KEY/AUR_KNOWN_HOSTS secrets only warn and skip
+#     the push (the release itself must not depend on AUR write access); a
+#     failed push fails the job so it is visible, and re-running the failed
+#     job is enough to retry it. AUR_COMMIT_NAME/AUR_COMMIT_EMAIL are
+#     optional identity overrides for the AUR commit.
+#   * The COPR update is asynchronous: the copr job uploads the self-contained
+#     .src.rpm and exits once COPR accepts it (--nowait), so a COPR-side build
+#     failure shows on the project page instead of holding this run. It starts
+#     as soon as the x86_64 rpm leg has produced the source RPM, alongside the
+#     remaining packaging jobs. Missing COPR_CONFIG_6M only warns and skips;
+#     an expired or invalid token fails the job, and re-running the failed job
+#     resubmits the same source RPM. The secret holds the ~/.config/copr
+#     contents (raw or base64).
 #   * Push trigger: a push to master that touches src/ver IS the release
 #     signal - the pipeline runs in full release mode against the committed
 #     version string with both the PPA upload and the GitHub release armed.
@@ -829,3 +858,127 @@ jobs:
               --title "$LT_VERSION" \
               --notes-file notes/release-notes.txt \
               dist/*
+
+  aur:
+    name: Publish linuxtoys-bin to the AUR
+    # The AUR PKGBUILD's source URL points at the GitHub release asset, so
+    # this must run after `release` created it. Test runs never touch the
+    # AUR; missing credentials only warn and skip the push.
+    runs-on: ubuntu-24.04
+    needs: [prepare, release]
+    if: needs.prepare.outputs.proceed == 'true' && needs.prepare.outputs.test_mode != 'true'
+    timeout-minutes: 30
+    env:
+      LT_VERSION: ${{ needs.prepare.outputs.version }}
+    container:
+      image: archlinux:base-devel
+    steps:
+      # git must exist before the checkout step can run. openssh provides
+      # ssh-keygen for the credential validation and the ssh client for the
+      # AUR push; makepkg is shipped with pacman/base-devel.
+      - name: Install git and OpenSSH
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm --needed git openssh
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download the AUR source tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: release-assets-arch-x86_64
+          path: .aur-input
+
+      - name: Prepare the AUR publisher and credentials
+        env:
+          AUR_KEY: ${{ secrets.AUR_KEY }}
+          AUR_KNOWN_HOSTS: ${{ secrets.AUR_KNOWN_HOSTS }}
+          AUR_COMMIT_NAME: ${{ secrets.AUR_COMMIT_NAME }}
+          AUR_COMMIT_EMAIL: ${{ secrets.AUR_COMMIT_EMAIL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$AUR_KEY" ] || [ -z "$AUR_KNOWN_HOSTS" ]; then
+              echo "::warning::AUR_KEY/AUR_KNOWN_HOSTS are not configured - skipping the AUR update."
+              echo "AUR_SKIP=1" >> "$GITHUB_ENV"
+              exit 0
+          fi
+
+          # makepkg refuses to run as root, so the publisher runs as builder.
+          useradd -m -s /bin/bash builder
+
+          # Stage the secrets for builder without putting them on a command
+          # line; aur-publish.sh validates them and builds a private
+          # ssh_config that only offers the key to aur.archlinux.org.
+          install -d -m 700 -o builder -g builder /home/builder/.aur-credentials
+          printf '%s' "$AUR_KEY" > /home/builder/.aur-credentials/key
+          printf '%s' "$AUR_KNOWN_HOSTS" > /home/builder/.aur-credentials/known_hosts
+          chmod 600 /home/builder/.aur-credentials/key
+          chmod 644 /home/builder/.aur-credentials/known_hosts
+          chown -R builder:builder /home/builder/.aur-credentials
+
+          # Optional identity overrides; the defaults keep the AUR history
+          # attributable to LinuxToys' release automation.
+          git config --file /home/builder/.gitconfig user.name \
+              "${AUR_COMMIT_NAME:-LinuxToys release automation}"
+          git config --file /home/builder/.gitconfig user.email \
+              "${AUR_COMMIT_EMAIL:-linuxtoys@users.noreply.github.com}"
+          chown builder:builder /home/builder/.gitconfig
+
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+
+      - name: Update and push linuxtoys-bin
+        if: env.AUR_SKIP != '1'
+        run: |
+          su builder -s /bin/bash -c "cd \"$GITHUB_WORKSPACE\" && exec env HOME=/home/builder AUR_KEY_FILE=\"/home/builder/.aur-credentials/key\" AUR_KNOWN_HOSTS_FILE=\"/home/builder/.aur-credentials/known_hosts\" GIT_TERMINAL_PROMPT=0 bash dev/build/pkg/aur-publish.sh \"$LT_VERSION\" \"$GITHUB_WORKSPACE/.aur-input/linuxtoys-$LT_VERSION.tar.xz\""
+
+      - name: Remove the staged AUR credentials
+        if: always() && env.AUR_SKIP != '1'
+        run: rm -rf /home/builder/.aur-credentials
+
+  copr:
+    name: Submit the source RPM to COPR
+    # The .src.rpm embeds the vendored source tarball, so COPR can rebuild it
+    # without the GitHub release: this starts as soon as the rpm job produced
+    # the artifact, in parallel with the remaining packaging jobs, and never
+    # delays `release`. Test runs never submit; missing credentials only warn
+    # and skip.
+    runs-on: ubuntu-24.04
+    needs: [prepare, rpm]
+    if: needs.prepare.outputs.proceed == 'true' && needs.prepare.outputs.test_mode != 'true'
+    timeout-minutes: 45
+    env:
+      LT_VERSION: ${{ needs.prepare.outputs.version }}
+      COPR_PROJECT: psygreg/linuxtoys
+    container:
+      image: fedora:latest
+    steps:
+      # git is required by actions/checkout; copr-cli talks to the COPR API.
+      # rpm is used to verify the source RPM's name/version before upload.
+      - name: Install git, copr-cli and rpm
+        run: dnf -y install git copr-cli rpm
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download the RPM artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-assets-rpm-x86_64
+          path: .copr-input
+
+      - name: Submit the .src.rpm to COPR
+        env:
+          COPR_CONFIG_6M: ${{ secrets.COPR_CONFIG_6M }}
+        run: |
+          set -euo pipefail
+          if [ -z "$COPR_CONFIG_6M" ]; then
+              echo "::warning::COPR_CONFIG_6M is not configured - skipping the COPR build."
+              exit 0
+          fi
+          srpm="$(find .copr-input -type f -name '*.src.rpm' -print -quit)"
+          if [ -z "$srpm" ]; then
+              echo "::error::The RPM artifact did not contain a .src.rpm."
+              exit 1
+          fi
+          bash dev/build/copr/submit.sh "$LT_VERSION" "$srpm"

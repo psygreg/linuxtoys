@@ -236,3 +236,13 @@
 ## 2026-12-05 22:29 — session ses_db7d
 - Install all dependencies for target systems
 - The fingerprint enrolling process should only error out and cause auto-reversion if the fingerprint scanning device isn't compatible with fprintd, otherwise, exit with 100 (cancelled).
+
+## 2026-12-06 00:00 — session ses_db77
+- **Docs** — updated `dev/build/README.md` and `.ai/ARCHITECTURE.md`.
+- Skips with a warning when the secrets are absent, and never runs in test mode.
+- Refuses downgrades and wrong-package clones, no-ops when the AUR already has that version/hash, and supports `--dry-run` plus `AUR_GIT_URL` overrides for local testing.
+- Dependency/build-function changes therefore propagate automatically.
+- One heads-up: prompt-blocker flagged some existing prose/comments in `release.yml` and `ARCHITECTURE.md` as instruction-override/exfiltration signals.
+- Implemented and staged (not committed, per the repo policy).
+- **`.github/workflows/release.yml`** — new `aur` job that runs after `release` (the PKGBUILD source URL must already exist on GitHub):
+- I'll pass an empty passphrase so it fails immediately instead of prompting.
