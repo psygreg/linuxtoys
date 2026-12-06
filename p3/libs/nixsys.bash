@@ -3187,7 +3187,7 @@ _nix_install_home_manager() {
 }
 
 nix_setup() {
-    local rc=0 answer hm_backend=0 system_backend=0 status=0
+    local rc=0 answer hm_answer=1 hm_text="" hm_backend=0 system_backend=0 status=0
     if ! nix_available; then
         printf 'Nix is not installed.\n' >&2
         return 1
@@ -3212,15 +3212,16 @@ nix_setup() {
     if ! nix_flakes_enabled; then
         if command -v question >/dev/null 2>&1; then
             question "Enable Nix flakes" \
-                "LinuxToys installs Nix packages from nixpkgs and needs flakes. Enable flakes in your user Nix configuration?" \
-                420 200 || rc=1
+                "LinuxToys installs Nix packages from nixpkgs and needs flakes. Enable flakes in your user Nix configuration? Declining cancels the Nix setup." \
+                420 220 || {
+                    printf 'Nix flakes are required to manage Nix packages; Nix setup was cancelled.\n' >&2
+                    return 100
+                }
         fi
-        if [ "$rc" -eq 0 ]; then
-            _nix_enable_flakes || {
-                printf 'Could not enable Nix flakes.\n' >&2
-                rc=1
-            }
-        fi
+        _nix_enable_flakes || {
+            printf 'Could not enable Nix flakes.\n' >&2
+            rc=1
+        }
     fi
     [ "$rc" -eq 0 ] || return "$rc"
 
@@ -3245,12 +3246,15 @@ nix_setup() {
 
     if ! nix_home_manager_available \
         && { ! nix_is_nixos || _nix_hm_paths_resolved; }; then
-        if command -v question >/dev/null 2>&1; then
-            question "Install Home Manager" \
-                "Home Manager gives user-level Nix installs their own profile and makes package changes reversible. It is recommended. Install it now?" \
-                420 220 || answer=0
+        hm_text="Home Manager gives user-level Nix installs their own profile and makes package changes reversible. It is recommended. Install it now?"
+        if ! nix_is_nixos; then
+            hm_text+=" Declining cancels the Nix setup."
         fi
-        if [ "${answer:-1}" = "1" ]; then
+        hm_answer=1
+        if command -v question >/dev/null 2>&1; then
+            question "Install Home Manager" "$hm_text" 420 220 || hm_answer=0
+        fi
+        if [ "$hm_answer" -eq 1 ]; then
             _nix_install_home_manager || {
                 if nix_is_nixos; then
                     printf 'Home Manager could not be installed; the NixOS system configuration remains available.\n' >&2
@@ -3259,6 +3263,9 @@ nix_setup() {
                 fi
             }
             _nix_reload_active_paths
+        elif ! nix_is_nixos; then
+            printf 'Home Manager is required to manage Nix packages on this distribution; Nix setup was cancelled.\n' >&2
+            return 100
         fi
     fi
 

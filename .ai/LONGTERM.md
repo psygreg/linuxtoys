@@ -74,3 +74,6 @@
 - Embed a timestamp and key version in the HMAC'd body.
 - Bind to localhost, and only honor proxy headers from the proxy (e.g. uvicorn --forwarded-allow-ips).
 - Lower priority App tokens never expire server-side (BOOTSTRAP_EXPIRY_DAYS only governs the client cache), and the only way to revoke is rotating TOKEN_SECRET, which invalidates everyone.
+
+## 2026-12-06 21:22 — session ses_db2d
+- **`p3/libs/nixsys.bash`**: added `_nix_ensure_daemon_running`, called from `_nix_ensure_daemon_access`, so existing installations and every Nix entry point repair a disabled daemon before running Nix.
