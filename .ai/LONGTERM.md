@@ -264,3 +264,6 @@
 - new_content = re.sub(pattern, replacement, content)
 - Here's how it should work:
 - YYYY.MMDD is the current date in UTC, so maintainers in different time zones always generate the same version.
+
+## 2026-12-06 07:04 — session ses_db5e
+- A user bug report has a problem - the system context is incomplete:

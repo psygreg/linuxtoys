@@ -21,10 +21,13 @@ _REPORT_URL = "https://bug.linux.toys"
 
 # Keep the issue payload inside the antenna server's limits. The terminal
 # report path appends the full recent-script history, which can exceed the
-# server's context budget on hosts with long CPU/GPU names or many runs; the
-# server then rejected the whole report with a 422 before this was normalized.
+# server's original context budget on hosts with long CPU/GPU names or many
+# runs; the server then rejected the whole report with a 422 before this was
+# normalized. The current server accepts complete contexts above the old 500
+# character cap, so keep one that fits the system details plus a full
+# ten-script history.
 MAX_TITLE_LENGTH = 200
-MAX_CONTEXT_LENGTH = 500
+MAX_CONTEXT_LENGTH = 1000
 
 
 class EmptyReportError(Exception):
@@ -870,18 +873,51 @@ def _validation_error_fields(response) -> list[str]:
     return fields
 
 
+def _fit_history_tail(history: str, limit: int) -> str:
+    """Keep the newest whole script names that fit in *limit* characters."""
+    prefix = "Recent scripts: "
+    if limit <= len(prefix) + 1 or not history.startswith(prefix):
+        return ""
+
+    names = history.removeprefix(prefix).split(" \u2192 ")
+    kept: list[str] = []
+    for name in names:
+        candidate = prefix + " \u2192 ".join(kept + [name])
+        # Reserve one character for the truncation marker.
+        if len(candidate) + 1 > limit:
+            break
+        kept.append(name)
+
+    if not kept:
+        return ""
+    return prefix + " \u2192 ".join(kept) + "\u2026"
+
+
 def _fit_context(context: str, limit: int = MAX_CONTEXT_LENGTH) -> str:
     """Trim a report context to the server budget without losing its head.
 
     Context parts are joined with ``" | "`` and the most expendable part (the
-    recent-script history) is appended last, so drop whole trailing parts
-    first. A single oversized part is hard-truncated as a last resort.
+    recent-script history) is appended last. When the earlier parts fit, the
+    history is shortened to the remaining space rather than discarded: even a
+    partial list identifies the most recent scripts, which is often the only
+    clue to which feature produced the report. Otherwise whole trailing parts
+    are dropped, and a single oversized part is hard-truncated as a last
+    resort.
     """
     text = context.strip()
     if limit <= 0:
         return ""
     if len(text) <= limit:
         return text
+
+    head, separator, tail = text.rpartition(" | ")
+    if separator and tail.startswith("Recent scripts: "):
+        clipped = _fit_history_tail(
+            tail, limit - len(head) - len(separator)
+        )
+        if clipped:
+            return f"{head}{separator}{clipped}"
+
     while len(text) > limit:
         separator = text.rfind(" | ")
         if separator <= 0:
