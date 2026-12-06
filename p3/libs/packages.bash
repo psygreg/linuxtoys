@@ -550,6 +550,130 @@ _refresh_native_metadata () {
     esac
 }
 
+# APT preference files the manager actually reads: the main preferences file
+# and the entries of the preferences directory. APT ignores backup, dpkg
+# remnant and non-conforming filenames, so they are skipped here as well.
+_apt_preference_files () {
+    local file name
+    [[ -f /etc/apt/preferences && -r /etc/apt/preferences ]] && printf '%s\n' /etc/apt/preferences
+    [[ -d /etc/apt/preferences.d ]] || return 0
+    for file in /etc/apt/preferences.d/*; do
+        [[ -f "$file" && -r "$file" ]] || continue
+        name="${file##*/}"
+        # APT only reads names made of alphanumerics, hyphen and underscore,
+        # with no extension or the .pref one (apt_preferences(5)).
+        [[ "$name" =~ ^[A-Za-z0-9_-]+(\.pref)?$ ]] || continue
+        printf '%s\n' "$file"
+    done
+}
+
+# Whether one preference stanza pins PACKAGE below zero. The Package field
+# carries one or more shell-style patterns (a bare '*' matches everything);
+# the Pin-Priority field is the signed number that decides installation.
+_apt_pref_stanza_blocks () {
+    local package="$1" packages="$2" priority="$3" pattern
+    local -a patterns=()
+    [[ -n "$packages" && -n "$priority" ]] || return 1
+    [[ "$priority" =~ ^[+-]?[0-9]+$ ]] || return 1
+    (( priority < 0 )) || return 1
+    # read -a splits the Package field without pathname expansion, so a '*'
+    # wildcard stays a pattern instead of expanding to the working directory.
+    read -r -a patterns <<< "$packages"
+    for pattern in "${patterns[@]}"; do
+        # shellcheck disable=SC2053 # apt documents glob patterns here.
+        [[ "$package" == $pattern ]] && return 0
+    done
+    return 1
+}
+
+# Whether one preference file contains a stanza that pins PACKAGE below zero.
+# Stanzas are blank-line separated Debian control paragraphs; continuation
+# lines extend the previous field.
+_apt_pref_file_blocks () {
+    local file="$1" package="$2"
+    local line key value packages="" priority="" last_key="" stanza=0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        # Comment-only lines are ignored without ending the stanza; a trailing
+        # comment after a field value is stripped below.
+        [[ "$line" =~ ^[[:space:]]*# ]] && continue
+        line="${line%%#*}"
+        if [[ -z "${line//[[:space:]]/}" ]]; then
+            if (( stanza )) && _apt_pref_stanza_blocks "$package" "$packages" "$priority"; then
+                return 0
+            fi
+            packages="" priority="" last_key="" stanza=0
+            continue
+        fi
+        if [[ "$line" =~ ^[[:space:]] && -n "$last_key" ]]; then
+            value="${line#"${line%%[![:space:]]*}"}"
+            case "$last_key" in
+                package) packages="${packages:+$packages }$value" ;;
+                priority) priority="${priority:+$priority }$value" ;;
+            esac
+            continue
+        fi
+        [[ "$line" == *:* ]] || { last_key=""; continue; }
+        key="${line%%:*}"
+        value="${line#*:}"
+        value="${value#"${value%%[![:space:]]*}"}"
+        value="${value%"${value##*[![:space:]]}"}"
+        last_key=""
+        case "${key,,}" in
+            package)
+                packages="${packages:+$packages }$value"
+                last_key="package"
+                ;;
+            pin-priority)
+                priority="$value"
+                last_key="priority"
+                ;;
+        esac
+        stanza=1
+    done < "$file"
+    (( stanza )) && _apt_pref_stanza_blocks "$package" "$packages" "$priority"
+}
+
+# Whether APT currently has no installation candidate for PACKAGE. A negative
+# pin stanza alone does not prove a block: another preference can outrank it.
+# The refusal this helper repairs is exactly the no-candidate state, so the
+# scan is only acted on when APT confirms it.
+_apt_has_no_candidate () {
+    local package="$1" policy
+    policy=$(LC_ALL=C apt-cache policy "$package" 2>/dev/null) || return 1
+    grep -Eq '^[[:space:]]*Candidate:[[:space:]]*\(none\)[[:space:]]*$' <<< "$policy"
+}
+
+# Lift negative APT preference pins that make PACKAGE uninstallable.
+#
+# Ubuntu derivatives occasionally forbid a package through APT preferences
+# instead of omitting it from the repositories: Linux Mint ships
+# /etc/apt/preferences.d/nosnap.pref with "Pin-Priority: -10" for snapd, so
+# apt-cache hides the candidate and apt-get refuses with "Package 'snapd' has
+# no installation candidate" although every version is in the configured
+# lists. Only a script that intentionally installs the blocked feature calls
+# this, so the distro policy is overridden solely for the user's explicit
+# request. Files are moved through prep_rm: the original stays beside them as
+# .bak and the transaction records the removal, so a later revert restores the
+# pin. The file is the unit APT reads, so a combined preference such as
+# Modicia OS's noflatpak-nosnap.pref is removed whole, like the Flatpak
+# bootstrap already does for that file.
+apt_unblock_package () {
+    local package="$1" file
+    local -a blocked=()
+    [[ -n "$package" ]] || return 0
+    while IFS= read -r file; do
+        [[ -n "$file" ]] || continue
+        _apt_pref_file_blocks "$file" "$package" && blocked+=("$file")
+    done < <(_apt_preference_files)
+    (( ${#blocked[@]} )) || return 0
+    _apt_has_no_candidate "$package" || return 0
+    for file in "${blocked[@]}"; do
+        info "Removing the APT preferences entry that blocks $package: $file"
+        prep_rm "$file"
+    done
+    return 0
+}
+
 # Packages-preflight with the root-owned-cache recovery path, shared by every
 # manager whose cache lives under root (apt, pacman, zypper, eopkg). The
 # first preflight stays unprivileged — a refusal still exits before any

@@ -361,14 +361,57 @@ def _apt_lists_state() -> str:
     return "absent"
 
 
+# One version-table line of `apt-cache policy`: a version label followed by a
+# negative pin priority, e.g. "     2.78+ubuntu24.04 -10".
+_APT_POLICY_NEGATIVE_VERSION = re.compile(r"^\s+\S+\s+-\d+\s*$")
+
+
+def _apt_pinned_packages(packages: Iterable[str]) -> list[str]:
+    """Requested names APT lists only under a negative preference pin.
+
+    The pin keeps every listed version ineligible, so APT has no installation
+    candidate. Linux Mint ships /etc/apt/preferences.d/nosnap.pref with
+    ``Pin-Priority: -10`` for snapd. APT then reports the package as having no
+    installation candidate although every version is in the downloaded lists;
+    ``apt-cache show --no-all-versions`` hides the candidate, so the listing
+    stage classifies the name as absent. ``apt-cache policy`` still prints the
+    versions with their negative priority, which distinguishes that deliberate
+    pin from a genuinely missing package (empty version table) and from a
+    configuration that merely lacks a repository component.
+    """
+    pinned: list[str] = []
+    for package in packages:
+        try:
+            result = subprocess.run(
+                ["apt-cache", "policy", package],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                env={**os.environ, "LC_ALL": "C"},
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if result.returncode != 0:
+            continue
+        lines = (result.stdout or "").splitlines()
+        if not any(
+            line.strip().lower() == "candidate: (none)" for line in lines
+        ):
+            continue
+        if any(_APT_POLICY_NEGATIVE_VERSION.match(line) for line in lines):
+            pinned.append(package)
+    return pinned
+
+
 def _apt_unavailable_note(error: ArchitectureError, unlisted: list[str]) -> str:
     """Append the actionable cause to a plan refusal over invisible names.
 
     The candidate listing cannot see these names at all, so the refusal must
     not claim a native-candidate verdict that was never made: say why the
-    plan could not resolve them instead — no downloaded metadata at all, or
+    plan could not resolve them instead — no downloaded metadata at all,
     metadata that simply does not carry the package (repository components
-    such as Debian's contrib are not enabled by default).
+    such as Debian's contrib are not enabled by default), or a negative pin
+    that keeps an available package ineligible (Linux Mint's no-snap policy).
     """
     message = str(error)
     if not unlisted:
@@ -378,6 +421,21 @@ def _apt_unavailable_note(error: ArchitectureError, unlisted: list[str]) -> str:
             message
             + " APT package lists are absent on this host: refresh the repository"
             " metadata (apt-get update) and retry."
+        )
+    pinned = _apt_pinned_packages(unlisted)
+    if pinned:
+        hint = (
+            " (Linux Mint ships /etc/apt/preferences.d/nosnap.pref for snapd)"
+            if "snapd" in pinned
+            else ""
+        )
+        return (
+            message
+            + " APT preferences pin these names below zero, so no version is"
+            " eligible for installation: "
+            + ", ".join(pinned)
+            + hint
+            + ". Remove or adjust the blocking preference file and retry."
         )
     return (
         message
@@ -447,8 +505,10 @@ def native_packages(packages: list[str], manager: str) -> None:
     silently, apt 3.x reports "No packages found") defers to the simulated
     installation plan, which names the unresolvable target with apt's own
     words — the same verdict the install command would produce — and the
-    refusal gains an actionable cause note (no package lists at all, or a
-    repository component such as Debian's contrib that is not enabled).
+    refusal gains an actionable cause note (no package lists at all, a
+    repository component such as Debian's contrib that is not enabled, or a
+    negative APT preference pin that keeps an available package ineligible,
+    as Linux Mint does for snapd).
 
     Exit-code contract for the install path's metadata-recovery wrappers
     (packages.bash): policy refusals (package options, explicit foreign-ISA

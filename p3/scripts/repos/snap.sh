@@ -16,6 +16,16 @@ snap_packages=("snapd")
 is_fedora && snap_packages+=("snapd-selinux")
 askpass
 
+# Some Ubuntu derivatives pin snapd out of APT instead of omitting it: Linux
+# Mint ships /etc/apt/preferences.d/nosnap.pref with "Pin-Priority: -10", so
+# the package preflight sees no candidate while snapd sits in the configured
+# repositories. This script exists to install and enable Snap support, so lift
+# the blocking preference before the preflight; prep_rm keeps a .bak and
+# records the removal, so reverting the transaction restores the distro pin.
+if is_debian || is_ubuntu; then
+    apt_unblock_package snapd
+fi
+
 if is_suse; then
     if grep -qi tumbleweed /etc/os-release; then
         snap_repo="openSUSE_Tumbleweed"
