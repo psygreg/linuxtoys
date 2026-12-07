@@ -14,7 +14,9 @@
 # --- Start of the script code ---
 source "$SCRIPT_DIR/libs/helpers.lib"
 
-if [ "$XDG_SESSION_TYPE" = "wayland" ]; then
+# Some Wayland sessions leave XDG_SESSION_TYPE unset; WAYLAND_DISPLAY is the
+# same fallback the app uses when it advertises Wayland-only entries.
+if [ "${XDG_SESSION_TYPE:-}" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
     askpass
     if is_debian || is_ubuntu; then
         sudo apt install -y ca-certificates # not declaring because removal may break OS
