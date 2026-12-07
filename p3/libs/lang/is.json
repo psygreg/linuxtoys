@@ -264,6 +264,7 @@
   "kisak_desc": "PPA sem veitir nýjustu stöðugu útgáfu af Mesa auk valinna óágengs snemma backporta fyrir betri frammistöðu og samhæfni við nýrri skjákort.",
   "nala_desc": "Viðmót fyrir libapt-pkg með betri úttaksformi og stuðning við samhliða niðurhal.",
   "tacw_desc": "Nútímafræði akademísk skrifaðstoð hönnuð til að hjálpa nemendum og rannsóknarmönnum að skapa skipulagða akademíska texta með því að nota Tækni samfelldrar röksemdar (TAC).",
+  "porai_desc": "Chat client for OpenRouter and Maritaca AI models, running locally with GTK4/Adwaita.",
   "resolvehw": "DaVinci Resolve FFmpeg viðbót",
   "resolvehw_desc": "Virkjar vélbúnaðarhröðun myndskeiðakóðun fyrir afhendingu í DaVinci Resolve á Linux í gegnum ffmpeg, óháð GPU framleiðanda.",
   "next_label": "Næsta",
