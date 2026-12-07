@@ -47,6 +47,10 @@ _AUR_HEADERS = {"User-Agent": "LinuxToys-Architecture-preflight"}
 _AUR_REQUEST_TIMEOUT = 30
 _AUR_NAME = re.compile(r"[A-Za-z0-9@._+:-]+")
 
+# Arch's official package metadata, the authoritative multilib-residence
+# source for the repository-disabled recovery marker below.
+_ARCH_PACKAGES_API_URL = "https://archlinux.org/packages/search/json/"
+
 # Deadline for the one metadata-fetching retry of the cache-only package
 # preflights: repo metadata for a freshly added repository can be slow on
 # metered or distant mirrors, so this is deliberately longer than the cache
@@ -319,6 +323,111 @@ class _AptPlanDiagnostic(ArchitectureError):
     """
 
 
+# An apt plan failure curable only by enabling dpkg's i386 architecture: the
+# report either names the foreign package by its bare name (Debian's contrib
+# steam-installer depends on Valve's steam-libs-i386) or lists an unresolvable
+# dependency/capability qualified with the :i386 multiarch suffix. The
+# lookarounds keep substring matches off names that merely contain the label
+# (steam-libs-i386-new, foo:i386-bar) and off whole-word suffixes that are no
+# architecture qualifier at all; the lookahead requires a letter inside the
+# name so epoch-like fragments (1:i386) — never package names, which must be
+# at least two characters — stay off the marker.
+_APT_FOREIGN_I386_NAME = re.compile(
+    r"(?<![\w.+-])steam-libs-i386(?![\w.+-])"
+    r"|(?<![\w.+-])(?=[\w.+-]*[a-z])[\w.+-]+:i386(?![\w.+-])"
+)
+
+
+def _apt_plan_missing_foreign_i386(diagnostic: str) -> bool:
+    """Whether apt's failed plan is cured by dpkg's i386 architecture alone.
+
+    Matches apt's unmet-dependency report against the i386-shaped failures
+    above and verifies the host state (x86_64, i386 not yet among dpkg's
+    foreign architectures), so the machine-readable recovery marker the
+    metadata-recovery wrapper acts on is only emitted when enabling the
+    architecture is actually the cure — refreshed metadata can never resolve
+    such a plan, because the candidate exists solely in a foreign-architecture
+    index dpkg has not been told to read.
+    """
+    if host().value != "x86_64" or not _APT_FOREIGN_I386_NAME.search(diagnostic):
+        return False
+    try:
+        enabled = subprocess.run(
+            ["dpkg", "--print-foreign-architectures"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env={**os.environ, "LC_ALL": "C"},
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if enabled.returncode != 0:
+        return False
+    return "i386" not in enabled.stdout.split()
+
+
+# Arch's multilib repository hosts the remaining official 32-bit companion
+# packages (steam among them). The lib32-* family has been merging into the
+# core and extra repositories (lib32-glibc now serves from core, wine from
+# extra), so multilib residence is a small, shrinking set best judged against
+# Arch's own package metadata instead of a hardcoded list: names that migrate
+# out stop earning the recovery marker automatically, and a typo in a
+# requested name fails the membership lookup exactly like a genuine
+# non-multilib name.
+def _multilib_plan_disabled(package: str) -> bool:
+    """Whether pacman's missing candidate is cured by multilib alone.
+
+    Mirrors the apt marker: verifies the host state (x86_64, no multilib
+    repository among pacman-conf's listed repositories) and the package's
+    official residence in the multilib repository against Arch's package
+    metadata, so the machine-readable recovery marker the metadata-recovery
+    wrapper acts on is only emitted when enabling the repository is actually
+    the cure — refreshed metadata can never resolve such a plan, because the
+    candidate exists solely in a repository pacman.conf has not been told to
+    read. Any probe or metadata failure keeps the plain refusal and the AUR
+    fallback.
+    """
+    if host().value != "x86_64":
+        return False
+    try:
+        configured = subprocess.run(
+            ["pacman-conf", "--repo-list"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env={**os.environ, "LC_ALL": "C"},
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if configured.returncode != 0:
+        return False
+    if "multilib" in configured.stdout.split():
+        return False
+    # The API's repo= query filter is case-sensitive and expects "Multilib",
+    # while the returned objects' repo field is lowercase "multilib".
+    url = (
+        f"{_ARCH_PACKAGES_API_URL}?name="
+        f"{urllib.parse.quote(package, safe='')}&repo=Multilib"
+    )
+    try:
+        with urllib.request.urlopen(
+            urllib.request.Request(url, headers=_AUR_HEADERS),
+            timeout=_AUR_REQUEST_TIMEOUT,
+        ) as response:
+            payload = json.loads(response.read().decode("utf-8", "replace"))
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return False
+    results = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(results, list):
+        return False
+    return any(
+        isinstance(item, dict)
+        and item.get("pkgname") == package
+        and item.get("repo") == "multilib"
+        for item in results
+    )
+
+
 def _apt_lists_state() -> str:
     """Classify APT's package-list state for unavailable-package reports.
 
@@ -584,9 +693,15 @@ def native_packages(packages: list[str], manager: str) -> None:
         try:
             apt_plan(packages)
         except _AptPlanDiagnostic as error:
-            raise ArchitectureError(
-                _apt_unavailable_note(error, unlisted)
-            ) from error
+            refusal = _apt_unavailable_note(error, unlisted)
+            # A plan curable only by dpkg's i386 architecture carries a
+            # machine-readable marker for the metadata-recovery wrapper, which
+            # may enable the architecture (the one cure apt's refreshed
+            # metadata can never provide) before judging the preflight again.
+            # Every other refusal keeps its exact wording.
+            if _apt_plan_missing_foreign_i386(str(error)):
+                refusal = "foreign-architecture-required:i386 " + refusal
+            raise ArchitectureError(refusal) from error
     elif manager in {"dnf", "zypper", "pacman", "eopkg"}:
         commands = {
             # dnf5 concatenates the queryformat output of all matching
@@ -629,10 +744,20 @@ def native_packages(packages: list[str], manager: str) -> None:
                 ).stdout
             except subprocess.CalledProcessError as error:
                 if manager == "pacman":
-                    # pacman's sync databases exclude the AUR: a missing target is
-                    # an AUR-only candidate on the pacman-driven hosts whose
-                    # pkg_install routes it to a paru/pamac build. Verify its AUR
+                    # A target missing from pacman's sync databases either
+                    # lives in the disabled multilib repository — a
+                    # machine-readable marker lets the metadata-recovery
+                    # wrapper enable it (the one cure pacman's refreshed
+                    # metadata can never provide) — or is an AUR-only
+                    # candidate on the pacman-driven hosts whose pkg_install
+                    # routes it to a paru/pamac build: verify that AUR
                     # existence and PKGBUILD ISA before the helper runs.
+                    if _multilib_plan_disabled(package):
+                        raise ArchitectureError(
+                            "repository-disabled:multilib "
+                            f"{package} is published in Arch's multilib "
+                            "repository, which is not enabled on this host"
+                        )
                     _aur_candidate(package, arch.value)
                     continue
                 if manager not in fetches:

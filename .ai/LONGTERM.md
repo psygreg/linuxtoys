@@ -77,3 +77,6 @@
 
 ## 2026-12-06 21:22 — session ses_db2d
 - **`p3/libs/nixsys.bash`**: added `_nix_ensure_daemon_running`, called from `_nix_ensure_daemon_access`, so existing installations and every Nix entry point repair a disabled daemon before running Nix.
+
+## 2026-12-07 15:22 — session ses_daef
+- Debian's contrib steam-installer unconditionally Depends: steam-libs-i386 (= 1:1.0.0.83~ds-3), an i386-architecture package; on x86_64 hosts without dpkg's i386 foreign architecture the apt plan can never resolve. Cure: dpkg --add-architecture i386 + apt-get update — no Valve repo entry is needed (contrib's steam-libs/steam-libs-i386 ship in Debian's own archive once i386 is readable); repos.json's Steam overlay only adds the steam-devices native dep.

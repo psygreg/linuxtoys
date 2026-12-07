@@ -524,10 +524,35 @@ _refresh_native_metadata () {
     local manager="$1"
     case "$manager" in
         apt)
+            case "$_refusal" in
+                # The preflight's machine-readable marker: this plan is curable
+                # only by dpkg's i386 architecture — no amount of refreshed
+                # metadata can resolve it, since the missing candidate exists
+                # solely in a foreign-architecture index dpkg has not been told
+                # to read (Debian's contrib steam-installer depends on Valve's
+                # steam-libs-i386). Enabling the architecture BEFORE the update
+                # is what lets this single refresh download the i386 index the
+                # re-run preflight needs.
+                "foreign-architecture-required:i386 "*)
+                    _enable_dpkg_i386_if_refused
+                    ;;
+            esac
             info "Refreshing APT repository metadata"
             apt_transaction sudo_ apt-get update
             ;;
         pacman)
+            case "$_refusal" in
+                # The preflight's machine-readable marker: this plan is
+                # curable only by pacman's multilib repository — no amount of
+                # refreshed metadata can resolve it, since the candidate
+                # exists solely in a repository pacman.conf has not been told
+                # to read (Arch's steam lives there). Enabling the repository
+                # BEFORE the synchronization is what lets this single refresh
+                # download the database the re-run preflight needs.
+                "repository-disabled:multilib "*)
+                    _enable_pacman_multilib_if_refused
+                    ;;
+            esac
             info "Synchronizing pacman package databases"
             if ! is_manjaro && ! pacman-conf --repo-list 2>/dev/null | grep -qx 'extra'; then
                 # Repair a missing [extra] repository entry (fix #1255 hosts):
@@ -548,6 +573,32 @@ _refresh_native_metadata () {
             eopkg_transaction sudo_ eopkg update-repo
             ;;
     esac
+}
+
+# Enable dpkg's i386 multiarch architecture on the preflight's
+# foreign-architecture-required:i386 marker. The preflight verified the host
+# state itself (x86_64, i386 not among dpkg's foreign architectures) before
+# emitting it, so this only acts on the marker; adding an already-enabled
+# architecture is a dpkg no-op. The subsequent refresh downloads the newly
+# readable i386 index before the preflight is judged again.
+_enable_dpkg_i386_if_refused () {
+    info "Enabling the i386 architecture for 32-bit package support"
+    sudo_ dpkg --add-architecture i386
+}
+
+# Append pacman's multilib repository on the preflight's
+# repository-disabled:multilib marker. The preflight verified the host state
+# itself (x86_64, no multilib repository among pacman-conf's listed repos)
+# and the package's official multilib residence against Arch's package
+# metadata before emitting it, so this only acts on the marker; the stanza
+# mirrors scripts/repos/multilib.sh, and current arch pacman.conf ships no
+# multilib block at all — commented or otherwise — so appending is correct on
+# both old and new layouts. The subsequent refresh downloads the newly
+# readable multilib database before the preflight is judged again.
+_enable_pacman_multilib_if_refused () {
+    info "Enabling the multilib repository for 32-bit package support"
+    printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' |
+        sudo_ tee -a /etc/pacman.conf >/dev/null
 }
 
 # APT preference files the manager actually reads: the main preferences file
@@ -698,7 +749,18 @@ _metadata_recovered_preflight () {
     LINUXTOYS_METADATA_BOOTSTRAPPED=1
     askpass
     _refresh_native_metadata "$manager" || true
-    _architecture_check packages "$manager" "$@"
+    # The recovery may still leave the plan refusing (a dead mirror, a disabled
+    # repository component). Judge again with the first pass's capture idiom —
+    # `var=$(cmd) || status=$?` keeps the real exit status under set -e — and
+    # print the stripped refusal: the machine-readable marker the recovery
+    # consumed must not leak into user-facing output.
+    _refusal= _status=0
+    _refusal=$(python3 "$SCRIPT_DIR/app/architecture_cli.py" packages "$manager" "$@" 2>&1) || _status=$?
+    (( _status == 0 )) && return 0
+    _refusal=${_refusal#foreign-architecture-required:i386 }
+    _refusal=${_refusal#repository-disabled:multilib }
+    printf '%s\n' "$_refusal" >&2
+    die "$arch_preflight_refused"
 }
 
 # dnf parses every configured repository before resolving the requested name,
