@@ -9,8 +9,9 @@ storage. The GUI offers a "Remove data" action on such an app's page
 safety rules — both callers import it so their behavior never drifts apart:
 
 - Identity: AppStream IDs for Flatpak applications are normally the Flatpak
-  app ID; candidates are regex-gated to a reference-style ID shape, and a
-  trailing .desktop suffix is dropped.
+  app ID, taken from the bundle ref when present; candidates are regex-gated
+  to a reference-style ID shape, and a legacy trailing .desktop suffix is
+  dropped only from AppStream component IDs.
 - Boundary: the only removable path is ~/.var/app/<AppID>, where <AppID> is a
   validated identity. The path is built, not resolved, and an explicit
   direct-child containment guard keeps that boundary honest even if the ID
@@ -37,17 +38,17 @@ def flatpak_data_identity(info):
     if str(info.get("appstream_source", "") or "").strip() != "flatpak":
         return ""
 
-    # AppStream IDs for Flatpak applications are normally the Flatpak app ID.
-    # Prefer an explicit package/app ID if the catalog supplies one.
-    candidates = (
-        info.get("flatpak_id"),
-        info.get("package-name"),
-        info.get("appstream_id"),
-        info.get("id"),
-    )
-    for value in candidates:
-        value = str(value or "").strip()
-        if value.endswith(".desktop"):
+    # The bundle ref (app/<ID>/<arch>/<branch>) is the authoritative app ID;
+    # an ID such as org.telegram.desktop legitimately ends in ".desktop".
+    ref_parts = str(info.get("flatpak_ref", "") or "").strip().split("/")
+    if len(ref_parts) >= 2 and ref_parts[0] == "app" and FLATPAK_APP_ID_RE.fullmatch(ref_parts[1]):
+        return ref_parts[1]
+
+    # Without a ref, explicit app IDs are used verbatim; only the AppStream
+    # component IDs may carry a legacy trailing ".desktop" suffix.
+    for key in ("flatpak_id", "package-name", "appstream_id", "id"):
+        value = str(info.get(key, "") or "").strip()
+        if key in ("appstream_id", "id") and value.endswith(".desktop"):
             value = value[:-8]
         if FLATPAK_APP_ID_RE.fullmatch(value):
             return value

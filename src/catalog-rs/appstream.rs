@@ -1451,8 +1451,21 @@ fn flatpak_is_verified_rs(origin: &str, verified: bool) -> bool {
     verified && origin.eq_ignore_ascii_case("flathub")
 }
 
+/// Flatpak application id that ``flatpak install`` must receive. The bundle
+/// ref (``app/<id>/<arch>/<branch>``) is authoritative: a component id may be
+/// the real app id even when it ends in ``.desktop`` (``org.telegram.desktop``),
+/// so the suffix is stripped only when no bundle ref is available.
+fn flatpak_app_id_rs(component:&XmlNode,id:&str)->String{
+    let bundle=flatpak_bundle_ref_rs(component);
+    let mut parts=bundle.split('/');
+    if let (Some("app"),Some(app_id))=(parts.next(),parts.next()){
+        if !app_id.is_empty(){return app_id.to_string()}
+    }
+    id.strip_suffix(".desktop").unwrap_or(id).to_string()
+}
+
 fn normalize_flatpak_component_rs(component:&XmlNode, source:&serde_json::Map<String,Value>, eol:&std::collections::HashSet<String>, _now:i64)->Option<serde_json::Map<String,Value>>{
-    let id=default_localized_text_rs(component,"id"); let app_id=id.strip_suffix(".desktop").unwrap_or(&id).to_string(); if eol.contains(&id)||eol.contains(&app_id){return None}
+    let id=default_localized_text_rs(component,"id"); let app_id=flatpak_app_id_rs(component,&id); if eol.contains(&id)||eol.contains(&app_id){return None}
     let name=default_localized_text_rs(component,"name");let summary=default_localized_text_rs(component,"summary");
     let categories:Vec<Value>=component.child("categories").into_iter().flat_map(|n|n.children_named("category")).map(|n|n.text_trimmed()).filter(|s|!s.is_empty()).map(Value::String).collect();if id.is_empty()||name.is_empty()||summary.is_empty()||categories.is_empty(){return None}
     let mut developer=default_localized_text_rs(component,"developer_name");if developer.is_empty(){if let Some(d)=component.child("developer"){developer=default_localized_text_rs(d,"name")}}
@@ -4725,6 +4738,23 @@ mod appimage_source_tests {
         assert!(!flatpak_is_verified_rs("flatpark", true));
         assert!(!flatpak_is_verified_rs("vendor-hub", true));
         assert!(!flatpak_is_verified_rs("flathub", false));
+    }
+
+    #[test]
+    fn flatpak_app_id_keeps_desktop_suffix_from_bundle_ref() {
+        let xml = br#"<components>
+            <component><id>org.telegram.desktop</id><name>Telegram</name><summary>S</summary><categories><category>Network</category></categories><bundle type="flatpak">app/org.telegram.desktop/x86_64/stable</bundle></component>
+            <component><id>org.legacy.App.desktop</id><name>Legacy</name><summary>S</summary><categories><category>Utility</category></categories><bundle type="flatpak">app/org.legacy.App/x86_64/stable</bundle></component>
+            <component><id>org.nobundle.App.desktop</id><name>NoBundle</name><summary>S</summary><categories><category>Utility</category></categories></component>
+        </components>"#;
+        let root = parse_xml_tree(xml).unwrap();
+        let source = serde_json::json!({"scope":"user","installation":"user","remote":"flathub"})
+            .as_object().unwrap().clone();
+        let packages: Vec<String> = root.children_named("component").map(|component| {
+            let app = normalize_flatpak_component_rs(component, &source, &std::collections::HashSet::new(), 0).unwrap();
+            app["packages"][0].as_str().unwrap().to_string()
+        }).collect();
+        assert_eq!(packages, ["org.telegram.desktop", "org.legacy.App", "org.nobundle.App"]);
     }
 
     #[test]
