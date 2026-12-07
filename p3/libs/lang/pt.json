@@ -813,5 +813,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "Configuração de biometria",
-  "biometry_setup_desc": "Configure dispositivos de leitura de impressões digitais e registre impressões digitais."
+  "biometry_setup_desc": "Configure dispositivos de leitura de impressões digitais e registre impressões digitais.",
+  "grub_themes_desc": "Personalização e gerenciamento de temas do bootloader GRUB.",
+  "cbmpa_grub_desc": "Instala ou restaura o tema GRUB CBMPA."
 }
