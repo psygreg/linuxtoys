@@ -2602,12 +2602,14 @@ pkg_fromrelease () {
     fi
 
     package_url=$(python3 - "$1" "${2:-*}" "$native_type" "$(python3 "$SCRIPT_DIR/app/architecture_cli.py" label host)" "$_tarball" "$_binary" "$_snap" "$snap_release_allowed" "$_make" <<'PY'
-import fnmatch
-import json
-import re
-import subprocess
+import os
 import sys
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import urlsplit
+
+sys.path.insert(0, os.environ["SCRIPT_DIR"])
+# The same policy serves Python catalogs, Rust indexing and this shell path.
+from app.architecture import select_asset, ArchitectureError
+from app.release_lookup import ReleaseLookupError, latest_release
 
 
 def fail(message):
@@ -2615,94 +2617,19 @@ def fail(message):
     sys.exit(1)
 
 
-def repository_api(repository):
-    try:
-        parsed = urlsplit(repository)
-    except ValueError:
-        fail("Invalid repository URL")
-
-    if parsed.scheme != "https" or parsed.query or parsed.fragment or parsed.username or parsed.password or parsed.port:
-        fail("Repository URL must be a plain HTTPS GitHub, Codeberg, or GitLab project URL")
-
-    host = (parsed.hostname or "").lower()
-    path = unquote(parsed.path).strip("/")
-    if path.endswith(".git"):
-        path = path[:-4]
-    parts = path.split("/") if path else []
-
-    if any(not part or part in (".", "..") for part in parts):
-        fail("Invalid repository name")
-
-    if host in ("github.com", "codeberg.org"):
-        if len(parts) != 2:
-            fail(f"Expected https://{host}/OWNER/REPO")
-        owner, repo = parts
-        base = "https://api.github.com" if host == "github.com" else "https://codeberg.org/api/v1"
-        return host, f"{base}/repos/{quote(owner, safe='')}/{quote(repo, safe='')}/releases/latest"
-
-    if host == "gitlab.com":
-        if len(parts) < 2:
-            fail("Expected https://gitlab.com/NAMESPACE/PROJECT")
-        project = quote("/".join(parts), safe="")
-        return host, f"https://gitlab.com/api/v4/projects/{project}/releases/permalink/latest"
-
-    fail("Expected a github.com, codeberg.org, or gitlab.com repository URL")
-
-
-def normalize_release(host, release):
-    if not isinstance(release, dict):
-        fail("Release API returned invalid data")
-
-    if host != "gitlab.com":
-        if not isinstance(release.get("assets"), list):
-            fail("Release API returned no asset list")
-        if release.get("draft") or release.get("prerelease"):
-            fail("Latest release is not a stable published release")
-        return release
-
-    gitlab_assets = release.get("assets", {})
-    links = gitlab_assets.get("links", []) if isinstance(gitlab_assets, dict) else []
-    if not isinstance(links, list):
-        fail("Release API returned no asset list")
-
-    assets = []
-    for link in links:
-        if not isinstance(link, dict):
-            continue
-        name = link.get("name", "")
-        url = link.get("direct_asset_url") or link.get("url", "")
-        if isinstance(name, str) and isinstance(url, str):
-            assets.append({"name": name, "browser_download_url": url})
-
-    normalized = dict(release)
-    normalized["assets"] = assets
-    return normalized
-
-
 repository, pattern, native, machine, tarball_mode, binary_mode, snap_mode, snap_allowed, source_mode = sys.argv[1:]
 tarball_mode = tarball_mode == "1"
 binary_mode = binary_mode == "1"
 snap_mode = snap_mode == "1"
 snap_allowed = snap_allowed == "1"
-host, api = repository_api(repository)
 try:
-    response = subprocess.run(
-        ["curl", "-fsSL", "--retry", "3", "--connect-timeout", "15",
-         "--max-time", "60", "-H", "Accept: application/json", "--", api],
-        check=True, capture_output=True, text=True,
-    )
-    release = normalize_release(host, json.loads(response.stdout))
-except (OSError, subprocess.CalledProcessError, ValueError) as error:
-    fail(f"Failed to fetch latest release from {repository}: {error}")
+    release = latest_release(repository)
+except ReleaseLookupError as error:
+    fail(str(error))
 version = release.get("tag_name", "")
 if not isinstance(version, str) or not version:
     fail("Latest release has no tag name")
 pattern = pattern.replace("$APP_GIT_VERSION", version)
-
-# The same policy serves Python catalogs, Rust indexing and this shell path.
-import os
-sys.path.insert(0, os.environ["SCRIPT_DIR"])
-from app.architecture import select_asset, ArchitectureError
 
 native_extensions = {"arch": (".pacman", ".pkg.tar.zst"), "rpm": (".rpm",),
                      "deb": (".deb",), "eopkg": (".eopkg",)}
@@ -2776,64 +2703,7 @@ PY
 latest_release_version () {
     [[ $# -eq 1 ]] || { echo "Usage: latest_release_version REPOSITORY_URL" >&2; return 2; }
 
-    python3 - "$1" <<'PY'
-import json
-import subprocess
-import sys
-from urllib.parse import quote, unquote, urlsplit
-
-repository = sys.argv[1]
-try:
-    parsed = urlsplit(repository)
-except ValueError:
-    sys.exit(2)
-
-if parsed.scheme != "https" or parsed.query or parsed.fragment or parsed.username or parsed.password or parsed.port:
-    sys.exit(2)
-
-host = (parsed.hostname or "").lower()
-path = unquote(parsed.path).strip("/")
-if path.endswith(".git"):
-    path = path[:-4]
-parts = path.split("/") if path else []
-if any(not part or part in (".", "..") for part in parts):
-    sys.exit(2)
-
-if host in ("github.com", "codeberg.org"):
-    if len(parts) != 2:
-        sys.exit(2)
-    owner, repo = parts
-    base = "https://api.github.com" if host == "github.com" else "https://codeberg.org/api/v1"
-    api = f"{base}/repos/{quote(owner, safe='')}/{quote(repo, safe='')}/releases/latest"
-elif host == "gitlab.com":
-    if len(parts) < 2:
-        sys.exit(2)
-    project = quote("/".join(parts), safe="")
-    api = f"https://gitlab.com/api/v4/projects/{project}/releases/permalink/latest"
-else:
-    sys.exit(2)
-
-try:
-    response = subprocess.run(
-        ["curl", "-fsSL", "--retry", "3", "--connect-timeout", "15",
-         "--max-time", "60", "-H", "Accept: application/json", "--", api],
-        check=True, capture_output=True, text=True,
-    )
-    release = json.loads(response.stdout)
-except (OSError, subprocess.CalledProcessError, ValueError):
-    sys.exit(1)
-
-if not isinstance(release, dict):
-    sys.exit(1)
-if host != "gitlab.com" and (release.get("draft") or release.get("prerelease")):
-    sys.exit(1)
-
-version = release.get("tag_name", "")
-if not isinstance(version, str) or not version:
-    sys.exit(1)
-
-print(version)
-PY
+    python3 "$SCRIPT_DIR/app/release_lookup.py" "$1"
 }
 
 pkg_remove () {
