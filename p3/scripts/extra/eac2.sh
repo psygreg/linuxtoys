@@ -2,7 +2,7 @@
 # name: eac2
 # version: 1.0
 # description: eac2_desc
-# icon: gaming.svg
+# icon: eac.svg
 # gregOS already ships the EAC2 kernel configuration, so only the Flatpak
 # helper service is installed there. CachyOS uses its own signed EAC kernel
 # and eac-setup procedure. SteamOS has its own signed-kernel/secure-boot
