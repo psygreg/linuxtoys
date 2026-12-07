@@ -5,7 +5,7 @@
 # icon: grubtrfs.svg
 # compat: ubuntu, debian, arch, fedora, suse, !cachy, !ostree
 # nocontainer
-# repo: https://github.com/Jeiel0rbit/cbmpa
+# repo: https://github.com/Miranda3000-CPU/cbmpa
 
 # --- Start of the script code ---
 source "$SCRIPT_DIR/libs/linuxtoys.lib"
@@ -15,7 +15,7 @@ _lang_
 GRUB_DEFAULT="/etc/default/grub"
 GRUB_BACKUP="/etc/default/grub.linuxtoys.bak"
 THEME_NAME="CBMPA"
-REPO_URL="https://github.com/Jeiel0rbit/cbmpa.git"
+REPO_URL="https://github.com/Miranda3000-CPU/cbmpa.git"
 
 # Detect GRUB directory (/boot/grub2 on Fedora/RHEL/SUSE, /boot/grub elsewhere)
 detect_grub_dir() {
