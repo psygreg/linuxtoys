@@ -22,7 +22,7 @@ git clone \
 
 cd "$builddir" || die "Failed to reach builddir"
 
-makepkg -s --noconfirm || die "Failed to build package paru"
+_lt_priv_with_shim makepkg -s --noconfirm || die "Failed to build package paru"
 mapfile -t packages < <(makepkg --packagelist)
 pkg_fromfile "${packages[@]}" || die "Failed to install package paru"
 

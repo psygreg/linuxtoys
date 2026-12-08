@@ -14,6 +14,6 @@ sudo_rq
 
 pkg_install base-devel
 git clone --branch yay-bin --single-branch https://github.com/archlinux/aur.git /tmp/yay-bin
-cd /tmp/yay-bin && makepkg -s && {
+cd /tmp/yay-bin && _lt_priv_with_shim makepkg -s && {
 	pkg_fromfile /tmp/yay-bin/yay-bin-*.tar.zst && { zeninf "$msg018"; };
 } || { fatal "$msg077"; }

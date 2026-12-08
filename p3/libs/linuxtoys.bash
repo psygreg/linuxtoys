@@ -331,10 +331,10 @@ SHIM
 }
 
 # Run a package-helper invocation with the broker sudo shim on PATH. Used only
-# for user-space tools that call the sudo binary themselves (paru/pamac/make);
-# the global PATH is never altered. Creating the shim does not authenticate or
-# prompt: the wrapper only falls back to the real sudo ticket, or opens a
-# polkit session when a tool actually invokes sudo.
+# for user-space tools that call the sudo binary themselves
+# (paru/pamac/make/makepkg); the global PATH is never altered. Creating the
+# shim does not authenticate or prompt: the wrapper only falls back to the real
+# sudo ticket, or opens a polkit session when a tool actually invokes sudo.
 _lt_priv_with_shim() {
     local dir
     if dir=$(_lt_priv_sudo_shim) && [[ -n "$dir" ]]; then

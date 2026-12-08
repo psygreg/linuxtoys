@@ -455,6 +455,7 @@ def sudo_command(arguments: list[str]) -> int:
     scripts use, so the same broker serves them without a sudo ticket.
     """
     noninteractive = False
+    reset_requested = False
     user = ""
     command: list[str] = []
     index = 0
@@ -484,7 +485,20 @@ def sudo_command(arguments: list[str]) -> int:
                 # socket still means the authorization is held.
                 return 0 if session_available() else 3
             return ensure_session()
-        if argument in ("-k", "--reset-timestamp", "-K", "--remove-timestamp"):
+        if argument in ("-k", "--reset-timestamp"):
+            # sudo accepts -k either alone (invalidate and exit) or before a
+            # command (ignore cached credentials, authenticate, run). The
+            # broker has no timestamp ticket, so with a command the flag is
+            # deliberately a no-op: the run already carries the authorization
+            # obtained for this LinuxToys session. Without a command it keeps
+            # its standalone meaning and stops the broker session.
+            reset_requested = True
+            index += 1
+            continue
+        if argument in ("-K", "--remove-timestamp"):
+            # sudo refuses to combine -K with a command; it only removes
+            # cached credentials, which is exactly what stopping the broker
+            # does here.
             return 0 if os.geteuid() == 0 else stop_session()
         if argument in ("-l", "--list", "-ll"):
             # The broker authorizes arbitrary root commands, so its sudoers
@@ -549,6 +563,8 @@ def sudo_command(arguments: list[str]) -> int:
         break
 
     if not command:
+        if reset_requested:
+            return 0 if os.geteuid() == 0 else stop_session()
         return 2
     if user and user not in ("root", "0"):
         command = ["runuser", "-u", user, "--", *command]
