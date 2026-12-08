@@ -541,6 +541,21 @@ eac2_apply_grub_dropin() {
 # eac-setup helper owns the Secure Boot key enrollment, the matching module
 # packages, the separate EAC boot entry and its kernel command line, so
 # LinuxToys delegates to it instead of adding the generic kernel arguments.
+#
+# eac-setup installs linux-cachyos-eac only after the Secure Boot key
+# enrollment succeeds, which requires the firmware to be in Setup Mode. Keep
+# the kernel installed up front so a pending enrollment does not leave the
+# system without it; eac-setup's pacman --needed call then skips it. Never add
+# linux-cachyos-eac-headers: CachyOS advises against headers for this kernel.
+eac2_install_cachyos_eac_kernel() {
+    pkg_exists linux-cachyos-eac
+    if [[ ${#pkg_found[@]} -gt 0 ]]; then
+        return 0
+    fi
+    pkg_install linux-cachyos-eac || return 1
+    EAC2_CHANGED=1
+}
+
 eac2_apply_cachyos() {
     local setup
 
@@ -554,6 +569,11 @@ eac2_apply_cachyos() {
             EAC2_CACHYOS_SETUP_ERROR="$_eac2_err_cachyos_settings"
             return 1
         fi
+    fi
+
+    if ! eac2_install_cachyos_eac_kernel; then
+        EAC2_CACHYOS_SETUP_ERROR="$_eac2_err_cachyos_setup"
+        return 1
     fi
 
     if ! sudo_ "$setup" -y; then
