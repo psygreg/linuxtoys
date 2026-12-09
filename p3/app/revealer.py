@@ -1,6 +1,6 @@
 from . import get_icon_path
 from .gtk_dialogs import run_message_dialog
-from .gtk_common import Gtk, GLib
+from .gtk_common import Gtk, GLib, get_toplevel_window
 import threading
 from .antenna import antenna
 
@@ -219,10 +219,8 @@ class SupportFooter(Gtk.Box):
 
     def _on_bug_report_clicked(self, button):
         """Handle bug report button click."""
-        # Find the parent window
-        parent = self.parent_window
-        if not parent:
-            parent = self.get_toplevel()
+        # Find the parent window (None when this widget is detached)
+        parent = get_toplevel_window(self.parent_window or self)
         
         dialog = BugReportDialog(parent, self.translations)
         response = dialog.run()
@@ -395,7 +393,7 @@ class RevealerFooter(Gtk.Revealer):
 
         self.support = SupportFooter(
             self.parent.translations,
-            parent_window=self.parent.get_toplevel()
+            parent_window=get_toplevel_window(self.parent)
         )
 
         container.pack_start(self.support, False, False, 0)

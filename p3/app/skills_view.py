@@ -2,7 +2,7 @@ import os
 import subprocess
 import threading
 
-from .gtk_common import GdkPixbuf, GLib, Gdk, Gtk, Pango
+from .gtk_common import GdkPixbuf, GLib, Gdk, Gtk, Pango, get_toplevel_window
 from . import get_icon_path
 from . import skills_guard
 from .dev_mode import is_dev_mode_enabled
@@ -501,7 +501,7 @@ class SkillsSeekerView(Gtk.Box):
     def _show_action_dialog(self, skill):
         dialog = Gtk.Dialog(
             title=self.translations.get("skills_action_title", "Action"),
-            transient_for=self.get_toplevel(),
+            transient_for=get_toplevel_window(self),
             flags=0,
         )
         dialog.set_default_size(400, 200)
@@ -628,7 +628,7 @@ class SkillsSeekerView(Gtk.Box):
     def _show_agent_choice_dialog(self, agents):
         dialog = Gtk.Dialog(
             title=self.translations.get("skills_choose_agent_title", "Choose Agent"),
-            transient_for=self.get_toplevel(),
+            transient_for=get_toplevel_window(self),
             flags=0,
         )
         dialog.set_default_size(300, 300)
@@ -682,7 +682,7 @@ class SkillsSeekerView(Gtk.Box):
 
     def _show_error(self, message):
         dialog = Gtk.MessageDialog(
-            transient_for=self.get_toplevel(),
+            transient_for=get_toplevel_window(self),
             flags=0,
             message_type=Gtk.MessageType.ERROR,
             buttons=Gtk.ButtonsType.OK,
@@ -829,7 +829,7 @@ class SkillsSeekerView(Gtk.Box):
         agents = skill.get("agents", [])
 
         dialog = Gtk.MessageDialog(
-            transient_for=self.get_toplevel(),
+            transient_for=get_toplevel_window(self),
             flags=0,
             message_type=Gtk.MessageType.QUESTION,
             buttons=Gtk.ButtonsType.NONE,

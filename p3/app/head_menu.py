@@ -1,4 +1,4 @@
-from .gtk_common import Gdk, Gtk, GLib, resolve_symbolic_icon
+from .gtk_common import Gdk, Gtk, GLib, resolve_symbolic_icon, get_toplevel_window
 from .gtk_dialogs import run_message_dialog
 from . import manifest_helper
 from . import nix_catalog
@@ -362,7 +362,7 @@ class MenuButton(Gtk.MenuButton):
 		"""Force an immediate update of the cached scripts repository."""
 		_ = create_translator()
 		self.update_scripts_item.set_sensitive(False)
-		self.dlg = WaitDialog(self.get_toplevel(), _("scripts_init_updating"))
+		self.dlg = WaitDialog(get_toplevel_window(self), _("scripts_init_updating"))
 		self.dlg.start()
 		threading.Thread(target=self.__update_scripts_thread, daemon=True).start()
 
@@ -408,7 +408,7 @@ class MenuButton(Gtk.MenuButton):
 
 		dialog = Gtk.FileChooserDialog(
 			title=_("choose_manifest_title"),
-			parent=self.get_toplevel(),
+			parent=get_toplevel_window(self),
 			action=Gtk.FileChooserAction.OPEN,
 		)
 
@@ -418,7 +418,7 @@ class MenuButton(Gtk.MenuButton):
 
 		response = dialog.run()
 		if response == Gtk.ResponseType.OK:
-			self.dlg = WaitDialog(self.get_toplevel(), _("loading_manifest_message"))
+			self.dlg = WaitDialog(get_toplevel_window(self), _("loading_manifest_message"))
 			self.dlg.start()
 			self._manifest_path = dialog.get_filename()
 			scripts_name = manifest_helper.load_manifest(self._manifest_path)
@@ -559,7 +559,7 @@ class MenuButton(Gtk.MenuButton):
 			self.dlg.stop()
 			self.dlg = None
 		run_message_dialog(
-			self.get_toplevel(),
+			get_toplevel_window(self),
 			title=_("load_manifest"),
 			secondary_text=str(message),
 			message_type=Gtk.MessageType.ERROR,
