@@ -1308,6 +1308,11 @@ pkg_install () {
         fi
         local _pacman_pkgs=()
         local _paru_pkgs=()
+        local -a _pacman_args=(-S --noconfirm)
+        # pacman has no --allowerasing. --ask=4 answers its conflict question
+        # with "remove the conflicting package", which is the same intent;
+        # --noconfirm alone would decline it and fail the transaction.
+        (( _allowerasing )) && _pacman_args+=("--ask=4")
         for pak in "${pkg_notfound[@]}"; do
             # Use an exact sync-db lookup so AUR-only packages are not misclassified.
             if pacman -Si "$pak" &>/dev/null; then
@@ -1326,7 +1331,7 @@ pkg_install () {
                 [[ $_ignore_appends -eq 0 ]] && _append_transmap "pkg $to_install_pacman"
             else
                 pacman_lock_guard
-                pacman_transaction sudo_ pacman -S --noconfirm "${_pacman_pkgs[@]}" || fatal "Failed to install $to_install_pacman"
+                pacman_transaction sudo_ pacman "${_pacman_args[@]}" "${_pacman_pkgs[@]}" || fatal "Failed to install $to_install_pacman"
                 [[ $_ignore_appends -eq 0 ]] && _append_transmap "pkg $to_install_pacman"
             fi
         fi
