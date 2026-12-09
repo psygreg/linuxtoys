@@ -522,6 +522,9 @@ pkg_vendor_transaction () {
 # unprivileged repoquery retry already fetches fresh metadata.
 _refresh_native_metadata () {
     local manager="$1"
+    # `$_refusal` is the caller's captured preflight verdict, which the CLI
+    # prints as "Architecture preflight refused: <verdict>"; the marker is
+    # therefore matched anywhere in the verdict, not anchored at the start.
     case "$manager" in
         apt)
             case "$_refusal" in
@@ -533,8 +536,16 @@ _refresh_native_metadata () {
                 # steam-libs-i386). Enabling the architecture BEFORE the update
                 # is what lets this single refresh download the i386 index the
                 # re-run preflight needs.
-                "foreign-architecture-required:i386 "*)
+                *"foreign-architecture-required:i386 "*)
                     _enable_dpkg_i386_if_refused
+                    ;;
+                # The preflight found Debian proper with no enabled base main
+                # archive: only derived suites (backports, updates, security)
+                # or third-party remotes are configured. Restoring the base
+                # suites before the update is what lets this single refresh
+                # download the index the re-run preflight needs.
+                *"repository-disabled:debian-base "*)
+                    _enable_debian_base_if_refused
                     ;;
             esac
             info "Refreshing APT repository metadata"
@@ -549,7 +560,7 @@ _refresh_native_metadata () {
                 # to read (Arch's steam lives there). Enabling the repository
                 # BEFORE the synchronization is what lets this single refresh
                 # download the database the re-run preflight needs.
-                "repository-disabled:multilib "*)
+                *"repository-disabled:multilib "*)
                     _enable_pacman_multilib_if_refused
                     ;;
             esac
@@ -584,6 +595,69 @@ _refresh_native_metadata () {
 _enable_dpkg_i386_if_refused () {
     info "Enabling the i386 architecture for 32-bit package support"
     sudo_ dpkg --add-architecture i386
+}
+
+# Restore Debian's base archive on the preflight's
+# repository-disabled:debian-base marker. The preflight verified Debian proper
+# and scanned every enabled one-line/deb822 source before emitting it, so a
+# host with only trixie-backports or third-party remotes configured cannot
+# resolve packages shipped solely by main (issue #1673: ufw/gufw).
+#
+# A dedicated debian-base.sources leaves user files untouched — including a
+# debian.sources that carries only backports. The mirror hook matches the
+# libfuse2t64 download path; the transaction records the created/edited file,
+# so a revert removes it. The subsequent refresh downloads the base index the
+# re-run preflight needs.
+_enable_debian_base_if_refused () {
+    local _mirror="${LINUXTOYS_DEBIAN_MIRROR:-https://deb.debian.org/debian}"
+    local _source_file="${LINUXTOYS_DEBIAN_BASE_SOURCES:-/etc/apt/sources.list.d/debian-base.sources}"
+    local _codename="${VERSION_CODENAME:-}" _suites _security=""
+    if [[ -z "$_codename" && -r /etc/os-release ]]; then
+        _codename=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release |
+            head -n 1 | tr -d '"')
+    fi
+    if [[ ! "$_codename" =~ ^[a-z]+$ ]]; then
+        _codename=""
+    fi
+    case "$_codename" in
+        "")
+            # os-release always names a Debian codename; this is only a floor
+            # for a damaged release file.
+            _suites="stable"
+            ;;
+        sid|unstable|testing)
+            _suites="$_codename"
+            ;;
+        *)
+            _suites="$_codename ${_codename}-updates"
+            _security="$_codename-security"
+            ;;
+    esac
+    if [[ -e "$_source_file" ]]; then
+        prep_edit "$_source_file"
+    else
+        prep_create "$_source_file"
+    fi
+    info "Restoring Debian's main APT archive source"
+    {
+        cat <<EOF
+Types: deb
+URIs: $_mirror
+Suites: $_suites
+Components: main
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+EOF
+        if [[ -n "$_security" ]]; then
+            cat <<EOF
+
+Types: deb
+URIs: https://security.debian.org/debian-security
+Suites: $_security
+Components: main
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+EOF
+        fi
+    } | sudo_ tee "$_source_file" >/dev/null
 }
 
 # Append pacman's multilib repository on the preflight's
@@ -725,6 +799,19 @@ apt_unblock_package () {
     return 0
 }
 
+# Remove the machine-readable recovery marker from a preflight refusal.
+# Markers drive one privileged metadata-recovery pass and must never reach
+# user-facing output, including the branches that skip recovery. The captured
+# verdict carries the CLI's "Architecture preflight refused: " prefix, so the
+# marker is removed wherever it appears instead of being anchored to the start.
+_strip_preflight_marker () {
+    local _refusal="$1"
+    _refusal=${_refusal/foreign-architecture-required:i386 }
+    _refusal=${_refusal/repository-disabled:multilib }
+    _refusal=${_refusal/repository-disabled:debian-base }
+    printf '%s\n' "$_refusal"
+}
+
 # Packages-preflight with the root-owned-cache recovery path, shared by every
 # manager whose cache lives under root (apt, pacman, zypper, eopkg). The
 # first preflight stays unprivileged — a refusal still exits before any
@@ -743,7 +830,7 @@ _metadata_recovered_preflight () {
     _refusal=$(python3 "$SCRIPT_DIR/app/architecture_cli.py" packages "$manager" "$@" 2>&1) || _status=$?
     (( _status == 0 )) && return 0
     if (( _status != 1 )) || [ -n "${LINUXTOYS_METADATA_BOOTSTRAPPED:-}" ]; then
-        printf '%s\n' "$_refusal" >&2
+        _strip_preflight_marker "$_refusal" >&2
         die "$arch_preflight_refused"
     fi
     LINUXTOYS_METADATA_BOOTSTRAPPED=1
@@ -757,9 +844,7 @@ _metadata_recovered_preflight () {
     _refusal= _status=0
     _refusal=$(python3 "$SCRIPT_DIR/app/architecture_cli.py" packages "$manager" "$@" 2>&1) || _status=$?
     (( _status == 0 )) && return 0
-    _refusal=${_refusal#foreign-architecture-required:i386 }
-    _refusal=${_refusal#repository-disabled:multilib }
-    printf '%s\n' "$_refusal" >&2
+    _strip_preflight_marker "$_refusal" >&2
     die "$arch_preflight_refused"
 }
 

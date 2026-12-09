@@ -428,6 +428,194 @@ def _multilib_plan_disabled(package: str) -> bool:
     )
 
 
+# Deb822 and one-line APT sources that only carry a release's derived suites
+# cannot resolve a package the base archive alone publishes. This is the
+# Debian 13 host of issue #1673: trixie-backports and third-party remotes are
+# configured, but the installer's main debian.sources was removed, so ufw and
+# gufw read as nonexistent even though both live in Debian main.
+_APT_DEBIAN_DERIVED_SUITES = (
+    "-backports",
+    "-updates",
+    "-security",
+    "-proposed-updates",
+    "-experimental",
+    "-debug",
+    "-fasttrack",
+)
+_APT_DEBIAN_BASE_SUITES = frozenset(
+    {"stable", "oldstable", "testing", "unstable", "sid"}
+)
+
+
+def _apt_debian_archive(uri: str) -> bool:
+    """Whether an APT source URI points at a Debian archive or mirror.
+
+    Official and mirror archives alike place the main distribution under a
+    ``/debian`` path (https://deb.debian.org/debian, http://ftp.br.debian.org/
+    debian, file:/srv/debian). Third-party remotes such as Steam, Chrome,
+    Microsoft and Flathub use unrelated paths and never match.
+    """
+    path = urllib.parse.unquote(
+        urllib.parse.urlsplit(uri.strip()).path
+    ).rstrip("/").lower()
+    return path == "/debian" or path.endswith("/debian")
+
+
+def _apt_base_suite(suite: str, codename: str) -> bool:
+    """Whether a Debian archive suite carries the release's base packages."""
+    suite = suite.strip().lower()
+    if not suite or "/" in suite:
+        return False
+    if suite == "experimental" or suite.endswith(_APT_DEBIAN_DERIVED_SUITES):
+        return False
+    if suite in _APT_DEBIAN_BASE_SUITES:
+        return True
+    return not codename or suite == codename.lower()
+
+
+def _apt_deb822_paragraphs(text: str) -> Iterable[dict[str, str]]:
+    """Yield the fields of each paragraph in a deb822 source file."""
+    paragraph: dict[str, str] = {}
+    field = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            if paragraph:
+                yield paragraph
+                paragraph = {}
+                field = ""
+            continue
+        if line.startswith("#"):
+            continue
+        if raw[:1].isspace() and field:
+            paragraph[field] = f"{paragraph[field]} {line}".strip()
+            continue
+        if ":" not in line:
+            field = ""
+            continue
+        key, value = line.split(":", 1)
+        field = key.strip().lower()
+        if field:
+            value = value.strip()
+            paragraph[field] = (
+                f"{paragraph[field]} {value}".strip()
+                if field in paragraph
+                else value
+            )
+    if paragraph:
+        yield paragraph
+
+
+def _apt_source_file_has_base(path: Path, codename: str) -> bool:
+    """Whether an APT source file enables a base Debian main suite."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    if path.suffix == ".sources":
+        for paragraph in _apt_deb822_paragraphs(text):
+            if paragraph.get("enabled", "yes").strip().lower() in {
+                "no",
+                "false",
+                "0",
+            }:
+                continue
+            if "deb" not in paragraph.get("types", "deb").lower().split():
+                continue
+            components = paragraph.get("components", "main").lower().split()
+            if "main" not in (components or ["main"]):
+                continue
+            uris = paragraph.get("uris", "").split()
+            suites = paragraph.get("suites", "").split()
+            if any(
+                _apt_debian_archive(uri) and _apt_base_suite(suite, codename)
+                for uri in uris
+                for suite in suites
+            ):
+                return True
+        return False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = re.match(
+            r"^deb\s+(?:\[[^]]*\]\s+)?(\S+)\s+(\S+)(?:\s+(.*))?$", line
+        )
+        if not match:
+            continue
+        if "main" not in (match[3] or "main").split():
+            continue
+        if _apt_debian_archive(match[1]) and _apt_base_suite(match[2], codename):
+            return True
+    return False
+
+
+def _debian_base_source_present(sources_root: Path, codename: str = "") -> bool:
+    """Whether any enabled APT source carries Debian's base main suite.
+
+    APT reads the main source list plus every ``*.list``/``*.sources`` file in
+    ``sources.list.d``. Only enabled ``deb`` entries with the ``main``
+    component count, so a backports-only, security-only, deb-src-only,
+    disabled or third-party configuration still reports the base archive as
+    missing.
+    """
+    files: list[Path] = []
+    main = sources_root / "sources.list"
+    if main.is_file():
+        files.append(main)
+    parts = sources_root / "sources.list.d"
+    if parts.is_dir():
+        files.extend(sorted(parts.glob("*.list")))
+        files.extend(sorted(parts.glob("*.sources")))
+    return any(_apt_source_file_has_base(path, codename) for path in files)
+
+
+def _debian_proper(fields: dict[str, str]) -> bool:
+    """Whether os-release fields identify Debian proper, not a derivative.
+
+    ``ID=debian`` alone is not enough: Raspberry Pi OS reports it while serving
+    its own ``/raspbian`` archive, and adding Debian's archive there would mix
+    distributions. Official Debian os-release also points its home/support/
+    bug URLs at debian.org; derivatives keep their own project URLs.
+    """
+    if fields.get("ID") != "debian":
+        return False
+    return any(
+        "debian.org" in fields.get(key, "").lower()
+        for key in ("HOME_URL", "SUPPORT_URL", "BUG_REPORT_URL")
+    )
+
+
+def _debian_base_repository_absent(
+    sources_root: Path = Path("/etc/apt"),
+    os_release: Path = Path("/etc/os-release"),
+) -> bool:
+    """Whether Debian proper has no enabled base main archive source.
+
+    Derivatives (Ubuntu, Mint, Raspberry Pi OS, Deepin and others) keep their
+    own archive layouts and are deliberately excluded.
+    """
+    fields: dict[str, str] = {}
+    try:
+        text = os_release.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        fields[key.strip()] = value
+    if not _debian_proper(fields):
+        return False
+    return not _debian_base_source_present(
+        sources_root, fields.get("VERSION_CODENAME", "")
+    )
+
+
 def _apt_lists_state() -> str:
     """Classify APT's package-list state for unavailable-package reports.
 
@@ -519,12 +707,21 @@ def _apt_unavailable_note(error: ArchitectureError, unlisted: list[str]) -> str:
     not claim a native-candidate verdict that was never made: say why the
     plan could not resolve them instead — no downloaded metadata at all,
     metadata that simply does not carry the package (repository components
-    such as Debian's contrib are not enabled by default), or a negative pin
-    that keeps an available package ineligible (Linux Mint's no-snap policy).
+    such as Debian's contrib are not enabled by default), a Debian host whose
+    sources omit the base archive entirely (only backports/third-party remotes
+    are configured), or a negative pin that keeps an available package
+    ineligible (Linux Mint's no-snap policy).
     """
     message = str(error)
     if not unlisted:
         return message
+    if _debian_base_repository_absent():
+        return (
+            message
+            + " Debian's main archive is not enabled in APT sources: add a"
+            " Debian main repository (for example deb.debian.org/debian with"
+            " the host's release suite) and retry."
+        )
     if _apt_lists_state() == "absent":
         return (
             message
@@ -615,9 +812,10 @@ def native_packages(packages: list[str], manager: str) -> None:
     installation plan, which names the unresolvable target with apt's own
     words — the same verdict the install command would produce — and the
     refusal gains an actionable cause note (no package lists at all, a
-    repository component such as Debian's contrib that is not enabled, or a
-    negative APT preference pin that keeps an available package ineligible,
-    as Linux Mint does for snapd).
+    repository component such as Debian's contrib that is not enabled, a
+    Debian host whose sources omit the base archive, or a negative APT
+    preference pin that keeps an available package ineligible, as Linux Mint
+    does for snapd).
 
     Exit-code contract for the install path's metadata-recovery wrappers
     (packages.bash): policy refusals (package options, explicit foreign-ISA
@@ -699,7 +897,15 @@ def native_packages(packages: list[str], manager: str) -> None:
             # may enable the architecture (the one cure apt's refreshed
             # metadata can never provide) before judging the preflight again.
             # Every other refusal keeps its exact wording.
-            if _apt_plan_missing_foreign_i386(str(error)):
+            # A Debian host whose configured sources cannot see the base
+            # archive is curable by adding it; the metadata-recovery wrapper
+            # restores the base suites and refreshes before judging again.
+            # Base recovery wins over the i386 marker: without the archive
+            # that carries the package, enabling the architecture resolves
+            # nothing.
+            if unlisted and _debian_base_repository_absent():
+                refusal = "repository-disabled:debian-base " + refusal
+            elif _apt_plan_missing_foreign_i386(str(error)):
                 refusal = "foreign-architecture-required:i386 " + refusal
             raise ArchitectureError(refusal) from error
     elif manager in {"dnf", "zypper", "pacman", "eopkg"}:
