@@ -22,5 +22,5 @@ if [ ! -f /etc/apt/apt.conf.d/99-amd64v3 ] && [[ "$SUPPORTED" == *"supported"* ]
     info "$rebootmsg"
 else
     [ -f /etc/apt/apt.conf.d/99-amd64v3 ] && { { [ -n "$OPTIMIZER_RUN" ] && echo "$msg234"; } || info "$msg234" && exit 100; }
-    { [ -n "$OPTIMIZER_RUN" ] && echo "CPU is not x86_64v3, skipping"; } || die "$incompatmsg"
+    { [ -n "$OPTIMIZER_RUN" ] && echo "CPU is not x86_64v3, skipping"; } || die "$hwincompat"
 fi
