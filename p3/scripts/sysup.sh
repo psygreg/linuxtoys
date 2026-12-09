@@ -160,6 +160,96 @@ dnf_upgrade () {
     dnf_transaction "${relaxed[@]}"
 }
 
+# Upgrade with apt, recovering the run when the repositories are out of sync
+# with their own package pool. A mirror can move the package pool forward (or
+# drop superseded builds) while its package indexes — or a cache in front of
+# them — still advertise the old builds: the just-updated lists then point at
+# archives that answer "404 Not Found" and the upgrade aborts wholesale with
+# apt's own "Unable to fetch some archives, maybe run apt update or try with
+# --fix-missing?" hint. A plain re-run never heals it, because 'apt-get
+# update' answers "Hit" for every index the local cache already holds — which
+# is exactly what repeated manual retries of such a report show. On that
+# failure signature, drop the cached archives and package indexes (forcing
+# the refresh to re-download both straight from the mirror), refresh with
+# extra acquire retries and replay the upgrade. If the repositories still
+# cannot provide every archive, one final pass with --fix-missing completes
+# the upgrade without the unavailable packages; a later update picks them up
+# once the repositories catch up. Every other failure (broken dependencies,
+# failing postinsts, lock standbys, signals) returns the original status
+# untouched — replaying those just repeats the same outcome. Transactions run
+# under the runner's 'set -eo pipefail', so every attempt reads its real
+# status from PIPESTATUS inside an if-condition, which neutralizes errexit
+# without masking the code.
+_apt_upgrade_attempt () {
+    # Stream one attempt to the terminal and retain its transcript in $1 for
+    # diagnosis; the transcript is the current attempt's, since tee truncates.
+    local log="$1"
+    shift
+    if apt_transaction "$@" 2>&1 | tee "$log"; then
+        _apt_upgrade_status=${PIPESTATUS[0]}
+    else
+        _apt_upgrade_status=${PIPESTATUS[0]}
+    fi
+}
+
+_apt_upgrade_discard_log () {
+    # The /dev/null fallback transcript (broken TMPDIR) must never be removed.
+    [ "$1" = "/dev/null" ] || rm -f -- "$1"
+}
+
+apt_upgrade () {
+    local log status fetch_errors='Unable to fetch some archives|Hash Sum mismatch|Failed to fetch'
+    # Without a capture file (broken TMPDIR) the attempt still streams to the
+    # terminal but cannot be classified: the recovery never triggers, like a
+    # bare apt_transaction call.
+    log=$(mktemp "${TMPDIR:-/tmp}/linuxtoys-apt.XXXXXX") || log=/dev/null
+    _apt_upgrade_attempt "$log" "$@"
+    status=$_apt_upgrade_status
+    if (( status == 0 )); then
+        _apt_upgrade_discard_log "$log"
+        return 0
+    fi
+    if ! grep -Eq "$fetch_errors" "$log"; then
+        _apt_upgrade_discard_log "$log"
+        return "$status"
+    fi
+    warn "The APT repositories are out of sync with their package pool: the cached package lists advertise archives that are no longer there. Clearing the cached indexes and archives, refreshing and retrying the upgrade..."
+    if [ "$UPD_SERVICE" = "1" ]; then
+        apt_transaction apt-get clean || true
+        apt_busy_wait
+        find "${LINUXTOYS_APT_LISTS_DIR:-/var/lib/apt/lists}" -mindepth 1 -type f -delete || true
+        if ! apt_transaction apt-get update -o Acquire::Retries=5; then
+            _apt_upgrade_discard_log "$log"
+            return "$status"
+        fi
+    else
+        apt_transaction sudo_ apt-get clean || true
+        apt_busy_wait
+        sudo_ find "${LINUXTOYS_APT_LISTS_DIR:-/var/lib/apt/lists}" -mindepth 1 -type f -delete || true
+        if ! apt_transaction sudo_ apt-get update -o Acquire::Retries=5; then
+            _apt_upgrade_discard_log "$log"
+            return "$status"
+        fi
+    fi
+    _apt_upgrade_attempt "$log" "$@"
+    status=$_apt_upgrade_status
+    if (( status == 0 )); then
+        _apt_upgrade_discard_log "$log"
+        return 0
+    fi
+    if ! grep -Eq "$fetch_errors" "$log"; then
+        _apt_upgrade_discard_log "$log"
+        return "$status"
+    fi
+    warn "The APT repositories still cannot provide every package archive. Completing the upgrade without the unavailable packages; a later update picks them up once the repositories catch up."
+    local -a fix_missing=("$@")
+    fix_missing+=(--fix-missing)
+    _apt_upgrade_attempt "$log" "${fix_missing[@]}"
+    status=$_apt_upgrade_status
+    _apt_upgrade_discard_log "$log"
+    return "$status"
+}
+
 # Update Flatpak packages for one installation ($1: --user or --system, $2: "sudo" to elevate).
 # Package refs are updated explicitly instead of a bare 'flatpak update': without REFs,
 # flatpak also refreshes appstream metadata for every configured remote in one pass and
@@ -312,9 +402,9 @@ elif is_debian || is_ubuntu; then
     # runtime dependency instead of being held back; upgrade still never
     # removes installed packages.
     if [ "$UPD_SERVICE" = "1" ]; then
-        apt_transaction apt-get upgrade -y --allow-downgrades --with-new-pkgs -o Acquire::http::Dl-Limit=2048 -o Acquire::https::Dl-Limit=2048 || fatal "Failed to upgrade packages"
+        apt_upgrade apt-get upgrade -y --allow-downgrades --with-new-pkgs -o Acquire::http::Dl-Limit=2048 -o Acquire::https::Dl-Limit=2048 || fatal "Failed to upgrade packages"
     else
-        apt_transaction sudo_ apt-get upgrade -y --allow-downgrades --with-new-pkgs || fatal "Failed to upgrade packages"
+        apt_upgrade sudo_ apt-get upgrade -y --allow-downgrades --with-new-pkgs || fatal "Failed to upgrade packages"
     fi
     if is_ubuntu && [[ "$ID" == "ubuntu" ]] && release_upgrade; then
         if offer_release_upgrade; then
