@@ -140,6 +140,22 @@ _eac2_has_arg() {
     [[ " $line " == *" $arg "* ]]
 }
 
+# Print the kernel arguments of the next-boot entry the way root sees them.
+# The absolute grubby path comes from _eac2_command, so the read also works
+# when PATH lacks the sbin directories (Fedora 40 and older keeps grubby in
+# /usr/sbin, which app-menu launches can omit). Returns 1 when grubby is
+# missing or reads nothing.
+_eac2_grubby_default_args() {
+    local grubby_bin next
+    grubby_bin=$(_eac2_command grubby 2>/dev/null) || return 1
+    next=$(sudo_ "$grubby_bin" --info=DEFAULT 2>/dev/null |
+        sed -n 's/^args=//p' |
+        tr -d '"' |
+        head -n1) || return 1
+    [[ -n "$next" ]] || return 1
+    printf '%s\n' "$next"
+}
+
 _eac2_pass() {
     printf '[PASS] %s\n' "$1"
     [[ -n "${2:-}" ]] && printf '       %s\n' "$2"
@@ -297,10 +313,11 @@ eac2_collect_next_args() {
             EAC2_NEXT_ARGS="$next"
         fi
     elif is_fedora || is_rhel || is_suse; then
-        next=$(grubby --info=DEFAULT 2>/dev/null |
-            sed -n 's/^args=//p' |
-            tr -d '"' |
-            head -n1)
+        # Unprivileged grubby is unreliable: bootloader configuration is
+        # root-owned on several Fedora/RHEL/SUSE variants, and grubby exits 0
+        # even when it cannot read anything. Askpass has already succeeded at
+        # this point, so read the entry as root through the resolved binary.
+        next=$(_eac2_grubby_default_args) || next=""
         [[ -n "$next" ]] && EAC2_NEXT_ARGS="$next"
     else
         local cfg="/etc/default/grub.d/eac.cfg"
@@ -308,7 +325,9 @@ eac2_collect_next_args() {
             EAC2_NEXT_ARGS="$EAC2_LIVE_ARGS $(_eac2_read "$cfg")"
         fi
     fi
-    [[ -n "$EAC2_APPLIED_ARGS" ]] && EAC2_NEXT_ARGS+=" $EAC2_APPLIED_ARGS"
+    if [[ -n "$EAC2_APPLIED_ARGS" ]]; then
+        EAC2_NEXT_ARGS+=" $EAC2_APPLIED_ARGS"
+    fi
 }
 
 eac2_next_has() {
@@ -398,7 +417,15 @@ eac2_bootloader_mode() {
 # kernel arguments could never be applied on this system.
 eac2_require_supported_bootloader() {
     case "$(eac2_bootloader_mode)" in
-        skip | cachy | ostree | grubby | kernelstub | grub) return 0 ;;
+        skip | cachy | ostree | kernelstub | grub) return 0 ;;
+        grubby)
+            # Fedora 40 and older install grubby under /usr/sbin, and
+            # app-menu launches can omit the sbin directories from PATH.
+            # Fail here with the grubby error instead of dying deep inside
+            # the DEFAULT-entry read once the Flatpak service is installed.
+            _eac2_command grubby >/dev/null 2>&1 || die "$_eac2_err_grubby"
+            return 0
+            ;;
         grub-old) die "$_eac2_err_grub_old" ;;
         systemd-boot) die "$_eac2_err_systemd_boot" ;;
         *) die "$_eac2_err_bootloader" ;;
@@ -450,11 +477,7 @@ eac2_apply_ostree() {
 
 eac2_apply_grubby() {
     local next add=() del=() arg
-    next=$(grubby --info=DEFAULT 2>/dev/null |
-        sed -n 's/^args=//p' |
-        tr -d '"' |
-        head -n1)
-    [[ -n "$next" ]] || die "$_eac2_err_grubby"
+    next=$(_eac2_grubby_default_args) || die "$_eac2_err_grubby"
     EAC2_NEXT_ARGS="$next"
 
     for arg in "${EAC2_CONFLICT_ARGS[@]}"; do
