@@ -7,7 +7,7 @@
 # helper service is installed there. CachyOS uses its own signed EAC kernel
 # and eac-setup procedure. SteamOS has its own signed-kernel/secure-boot
 # procedure.
-# compat: fedora, ostree, rhel, ubuntu, debian, arch, cachy, suse, gregos, !steamos
+# compat: fedora, ostree, rhel, ubuntu, debian, cachy, suse, gregos, !steamos
 # reboot: yes
 # nocontainer
 
@@ -46,6 +46,7 @@ _lang_
 : "${_eac2_err_write_cfg:=Failed to write the GRUB drop-in file.}"
 : "${_eac2_err_kernelstub:=Unable to update the kernel arguments through kernelstub.}"
 : "${_eac2_err_cachyos_settings:=The CachyOS EAC setup tools are missing. Install or update cachyos-settings (1.4.4 or newer), then run this script again.}"
+: "${_eac2_err_cachyos_driver:=CachyOS could not switch the NVIDIA driver from DKMS to the prebuilt kernel modules. Update the system, then run this script again.}"
 : "${_eac2_err_cachyos_setup:=The CachyOS EAC setup did not complete. Review the terminal output, fix the reported issue, then run this script again.}"
 : "${_eac2_attention_cachyos_status:=CachyOS EAC status: run 'sudo eac-setup' and fix the failed checks.}"
 : "${_eac2_report_cachyos_pending:=The CachyOS EAC boot entry is ready. Boot it with 'sudo eac-setup boot' (or the 'Reboot into Easy Anti-Cheat' menu entry), then run this script again to verify the EAC kernel.}"
@@ -94,8 +95,10 @@ EAC2_PENDING=0
 EAC2_ATTENTION=()
 EAC2_FLATPAK_SERVICE_ERROR=""
 EAC2_FLATPAK_SERVICE_READY=0
+EAC2_CACHYOS_DRIVER_ERROR=""
 EAC2_CACHYOS_SETUP_ERROR=""
 EAC2_CACHYOS_STATUS_READY=0
+EAC2_MODULES_DIR="${EAC2_MODULES_DIR:-/usr/lib/modules}"
 
 _eac2_read() {
     [[ -r "$1" ]] && cat "$1" 2>/dev/null || true
@@ -537,6 +540,126 @@ eac2_apply_grub_dropin() {
     bootloader_upd
 }
 
+# CachyOS' prebuilt NVIDIA modules are named after the kernel package:
+# linux-cachyos-nvidia-open, linux-cachyos-lts-nvidia-open, and so on.
+# Arch's official prebuilt open modules are named nvidia-open/nvidia-open-lts
+# instead, while the 580xx fallback follows the "<kernel>-nvidia-<flavor>"
+# scheme. Return failure for any other kernel instead of guessing a name.
+_eac2_cachyos_nvidia_module_package() {
+    local kernel="$1" flavor="$2"
+    case "$kernel:$flavor" in
+        linux:open)
+            printf 'nvidia-open\n'
+            ;;
+        linux-lts:open)
+            printf 'nvidia-open-lts\n'
+            ;;
+        linux:*|linux-lts:*|linux-cachyos*:*)
+            printf '%s-nvidia-%s\n' "$kernel" "$flavor"
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+# Read the exact NVIDIA utils dependency from the sync database. CachyOS pins
+# every prebuilt kernel module to one nvidia-utils version, so the normal
+# kernels and the EAC kernel must agree before they can share a transaction.
+_eac2_cachyos_nvidia_utils_dep() {
+    LC_ALL=C pacman -Si "$1" 2>/dev/null | awk -F ': ' '
+        $1 ~ /^Depends( On)?[[:space:]]*$/ {
+            count = split($2, deps, " ")
+            for (i = 1; i <= count; i++) {
+                if (deps[i] ~ /^nvidia.*-utils=/) {
+                    print deps[i]
+                    exit
+                }
+            }
+        }'
+}
+
+_eac2_cachyos_driver_fail() {
+    printf 'CachyOS NVIDIA driver: %s\n' "$*" >&2
+    EAC2_CACHYOS_DRIVER_ERROR="$_eac2_err_cachyos_driver"
+    return 1
+}
+
+# eac-setup replaces nvidia-open-dkms/nvidia-580xx-dkms with its EAC kernel
+# module. The prebuilt CachyOS module packages provide NVIDIA-MODULE too and
+# conflict with the DKMS package, so install them for every installed kernel
+# in one transaction first. --allowerasing (pacman --ask=4) answers the
+# conflict question; --noconfirm alone declines the removal, and eac-setup
+# would then leave every non-EAC kernel without a driver.
+eac2_install_cachyos_nvidia_modules() {
+    local installed kernel base package dep eac_dep flavor="" saw_kernel=0
+    local -a modules=()
+    local -A seen=()
+
+    EAC2_CACHYOS_DRIVER_ERROR=""
+    if ! installed=$(LC_ALL=C pacman -Qq 2>/dev/null); then
+        _eac2_cachyos_driver_fail "could not read the installed package list."
+        return 1
+    fi
+    if ! grep -qx 'nvidia-580xx-dkms' <<< "$installed" && ! grep -qx 'nvidia-open-dkms' <<< "$installed"; then
+        return 0
+    fi
+    if grep -qx 'nvidia-580xx-dkms' <<< "$installed"; then
+        flavor=580xx
+    else
+        flavor=open
+    fi
+
+    eac_dep=$(_eac2_cachyos_nvidia_utils_dep "linux-cachyos-eac-nvidia-$flavor")
+    if [[ -z "$eac_dep" ]]; then
+        _eac2_cachyos_driver_fail "package 'linux-cachyos-eac-nvidia-$flavor' is unavailable or does not pin nvidia-utils."
+        return 1
+    fi
+
+    for base in "$EAC2_MODULES_DIR"/*/pkgbase; do
+        [[ -r "$base" ]] || continue
+        kernel=$(<"$base")
+        [[ -n "$kernel" ]] || continue
+        saw_kernel=1
+        [[ "$kernel" != "linux-cachyos-eac" ]] || continue
+        grep -Fxq "$kernel" <<< "$installed" || continue
+        [[ -z "${seen[$kernel]:-}" ]] || continue
+        seen[$kernel]=1
+        package=$(_eac2_cachyos_nvidia_module_package "$kernel" "$flavor") || {
+            _eac2_cachyos_driver_fail "no prebuilt NVIDIA module package is known for kernel '$kernel'."
+            return 1
+        }
+        dep=$(_eac2_cachyos_nvidia_utils_dep "$package")
+        if [[ -z "$dep" ]]; then
+            _eac2_cachyos_driver_fail "package '$package' is unavailable for kernel '$kernel'."
+            return 1
+        fi
+        if [[ "$dep" != "$eac_dep" ]]; then
+            _eac2_cachyos_driver_fail "package '$package' pins '$dep', but the EAC module pins '$eac_dep'. Update the system so they match."
+            return 1
+        fi
+        modules+=("$package")
+    done
+
+    if (( saw_kernel == 0 )); then
+        _eac2_cachyos_driver_fail "no installed kernel package base was found under '$EAC2_MODULES_DIR'."
+        return 1
+    fi
+
+    # An EAC-only host needs no other kernel module; eac-setup installs the
+    # EAC module itself after removing the DKMS package.
+    if (( ${#modules[@]} == 0 )); then
+        return 0
+    fi
+
+    if ! pkg_install --allowerasing "${modules[@]}"; then
+        _eac2_cachyos_driver_fail "failed to install the prebuilt NVIDIA modules: ${modules[*]}."
+        return 1
+    fi
+    EAC2_CHANGED=1
+    return 0
+}
+
 # CachyOS ships linux-cachyos-eac and a CachyOS-signed systemd-boot. Its
 # eac-setup helper owns the Secure Boot key enrollment, the matching module
 # packages, the separate EAC boot entry and its kernel command line, so
@@ -569,6 +692,14 @@ eac2_apply_cachyos() {
             EAC2_CACHYOS_SETUP_ERROR="$_eac2_err_cachyos_settings"
             return 1
         fi
+    fi
+
+    # Replace a DKMS NVIDIA driver before eac-setup removes it. If the prebuilt
+    # modules cannot cover every installed kernel, leave the system untouched
+    # instead of ending up without a graphics driver.
+    if ! eac2_install_cachyos_nvidia_modules; then
+        EAC2_CACHYOS_SETUP_ERROR="${EAC2_CACHYOS_DRIVER_ERROR:-$_eac2_err_cachyos_setup}"
+        return 1
     fi
 
     if ! eac2_install_cachyos_eac_kernel; then
