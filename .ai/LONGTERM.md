@@ -80,3 +80,6 @@
 
 ## 2026-12-07 15:22 — session ses_daef
 - Debian's contrib steam-installer unconditionally Depends: steam-libs-i386 (= 1:1.0.0.83~ds-3), an i386-architecture package; on x86_64 hosts without dpkg's i386 foreign architecture the apt plan can never resolve. Cure: dpkg --add-architecture i386 + apt-get update — no Valve repo entry is needed (contrib's steam-libs/steam-libs-i386 ship in Debian's own archive once i386 is readable); repos.json's Steam overlay only adds the steam-devices native dep.
+
+## 2026-12-09 20:04 — session ses_da3c
+- In temporary bash test harnesses, a stub invoked through command substitution ($(…)) runs in a subshell, so in-memory stub state such as an in-script response cursor or counter resets on every call — stubs that must answer a scripted sequence of calls must persist that state in a file (e.g. increment a cursor stored on disk); this is invisible in single-call scenarios and only surfaces in multi-step ones.
