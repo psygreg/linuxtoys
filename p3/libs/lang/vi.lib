@@ -134,6 +134,7 @@ sysup_starting="-------- CẬP NHẬT TOÀN BỘ HỆ THỐNG ĐƯỢC BẮT Đ�
 sysup_completed="Dọn dẹp và cập nhật hoàn tất."
 sysup_rebootreq="Dọn dẹp và cập nhật hoàn tất. Cần khởi động lại để cập nhật có hiệu lực."
 sysup_available="Cập nhật phiên bản có sẵn. Cập nhật ngay? (Nếu bạn không chọn, chỉ cập nhật hệ thống bình thường sẽ được thực hiện.)"
+sysup_relup_reboot="Cần khởi động lại hệ thống trước khi nâng cấp lên bản phát hành mới. Hãy khởi động lại hệ thống, sau đó chạy cập nhật hệ thống một lần nữa."
 zswapmsg="ZSWAP hiện được bật. Bạn phải tạo tệp hoán đổi hoặc phân vùng."
 msgostreepending="Một bản cập nhật hệ thống đang chờ. Vui lòng khởi động lại hệ thống của bạn và chạy lại tập lệnh này để hoàn tất cài đặt."
 outofspace="Dung lượng lưu trữ có sẵn không đủ cho hoạt động."

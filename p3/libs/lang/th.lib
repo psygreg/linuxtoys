@@ -135,6 +135,7 @@ sysup_starting="-------- การอัปเดตระบบทั้งห�
 sysup_completed="การทำความสะอาดและการอัปเดตเสร็จสิ้น"
 sysup_rebootreq="การทำความสะอาดและการอัปเดตเสร็จสิ้น จำเป็นต้องรีบูตเพื่อให้การอัปเดตมีผล"
 sysup_available="การอัปเดตรีลีสพร้อมให้ใช้แล้ว อัปเดตเดี๋ยวนี้ไหม? (ถ้าคุณไม่เลือก จะมีการอัปเดตระบบแบบปกติเท่านั้น)"
+sysup_relup_reboot="ต้องรีบูตระบบก่อนอัปเกรดเป็นรุ่นใหม่ โปรดรีบูตระบบ แล้วรันการอัปเดตระบบอีกครั้ง"
 zswapmsg="ZSWAP is now enabled. Create a swap file or partition."
 msgostreepending="A system update is pending. Please reboot your system and run this script again to complete the installation."
 outofspace="Insufficient available storage space for operation."

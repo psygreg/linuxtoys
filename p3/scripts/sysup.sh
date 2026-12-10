@@ -23,6 +23,10 @@ source "$SCRIPT_DIR/libs/linuxtoys.lib"
 _lang_
 [ ! -n "$UPD_SERVICE" ] && sudo_rq
 
+# Dialog strings live in libs/lang/<code>.lib. The inline English floors keep
+# the script legible when a synced language file predates these keys.
+: "${sysup_relup_reboot:=A reboot is required before upgrading to the new release. Reboot, then run the system update again.}"
+
 # Synced scripts can be newer than the installed app's shell libraries. Keep the
 # NixOS probe available when sysinfo.bash predates is_nixos(), mirroring it.
 if ! declare -F is_nixos >/dev/null 2>&1; then
@@ -407,7 +411,14 @@ elif is_debian || is_ubuntu; then
         apt_upgrade sudo_ apt-get upgrade -y --allow-downgrades --with-new-pkgs || fatal "Failed to upgrade packages"
     fi
     if is_ubuntu && [[ "$ID" == "ubuntu" ]] && release_upgrade; then
-        if offer_release_upgrade; then
+        # The full do-release-upgrade run refuses to start while a reboot
+        # is pending (/var/run/reboot-required, often just created by the
+        # package upgrade above), so offering it would only end in a
+        # fatal failure. Skip the offer with a notice instead; after the
+        # reboot the next update run re-offers the upgrade.
+        if needs_reboot; then
+            warn "$sysup_relup_reboot"
+        elif offer_release_upgrade; then
             # do-release-upgrade runs through sudo_, whose env_reset strips
             # DISPLAY, so it falls back to its interactive text frontend and
             # needs terminal input. Release the navigation lock for it: the

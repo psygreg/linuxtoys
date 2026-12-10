@@ -135,6 +135,7 @@ sysup_starting="-------- முழு கணினி மேம்பாடு �
 sysup_completed="பরிசோதனை மற்றும் மேம்பாடு முடிந்துவிட்டது."
 sysup_rebootreq="பரிசோதனை மற்றும் மேம்பாடு முடிந்துவிட்டது. மேம்பாடு பயனில் நுழைய மறுதொடக்கம் தேவை।"
 sysup_available="வெளியீட்டு மேம்பாடு கிடைக்கிறது. இப்போது மேம்படுத்தவா? (நீங்கள் தேர்வு செய்யாவிட்டால், பொதுவான கணினி மேம்பாடு மட்டுமே செய்யப்படும்.)"
+sysup_relup_reboot="புதிய பதிப்பிற்கு மேம்படுத்துவதற்கு முன் கணினியை மறுதொடக்கம் செய்ய வேண்டும். கணினியை மறுதொடக்கம் செய்து, பின்னர் கணினி புதுப்பிப்பை மீண்டும் இயக்கவும்."
 zswapmsg="ZSWAP is now enabled. Create a swap file or partition."
 msgostreepending="A system update is pending. Please reboot your system and run this script again to complete the installation."
 outofspace="நிறைவேற்றத்திற்கான போதுமான உபயோகம் செய்யக்கூடிய சேமிப்பு இடம் இல்லை."
