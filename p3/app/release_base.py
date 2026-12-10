@@ -10,4 +10,4 @@ An empty value disables the compatibility filter (older builds and development
 checkouts that were never produced by the release helper).
 """
 
-RELEASE_BASE_COMMIT = "eaad34b5b9eab6fc03d804c348ae981b2ea4c194"
+RELEASE_BASE_COMMIT = "43d99f2ee13ab6eabc93a2cdf838a92b91b847e6"
