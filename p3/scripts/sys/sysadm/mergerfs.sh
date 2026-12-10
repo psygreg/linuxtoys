@@ -129,12 +129,18 @@ mfs_fstab_line () {
     if [ -z "$ver" ] || (( ${ver%%.*} < 2 )) || { (( ${ver%%.*} == 2 )) && (( 10#${ver#*.} < 41 )); }; then
         fstype="fuse.mergerfs"
     fi
-    # do not block boot if a drive is missing; order the pool after every
-    # branch that a fstab entry mounts (a no-op for plain directories)
+    # do not block boot if a drive is missing; the pool must never *require*
+    # a branch mount, or one missing drive would keep the whole pool (and
+    # every other branch) down. order the pool after the branch mounts that
+    # fstab actually mounts, so mergerfs expands the branch globs after the
+    # disks are up; for plain directories the referenced unit does not exist
+    # and the ordering is simply ignored (x-systemd.after: systemd >= 245)
     [[ ",$opts," == *,nofail,* ]] || opts+=",nofail"
-    for dir in "${MFS_DIRS[@]}"; do
-        opts+=",x-systemd.requires-mounts-for=$dir"
-    done
+    if is_systemd; then
+        for dir in "${MFS_DIRS[@]}"; do
+            opts+=",x-systemd.after=$dir"
+        done
+    fi
     MFS_LINE="$MFS_BRANCHES $MFS_MOUNT $fstype $opts 0 0"
 }
 
