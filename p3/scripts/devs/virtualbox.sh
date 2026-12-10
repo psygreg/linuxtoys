@@ -75,7 +75,7 @@ EOF
     fi
 
 elif is_fedora || is_rhel || is_ostree; then
-    rpmfusion_chk
+    rpmfusion_chk VirtualBox akmods
     secureboot_check
     pkg_install VirtualBox akmods
 elif is_suse; then

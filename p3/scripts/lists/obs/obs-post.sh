@@ -33,7 +33,7 @@ elif is_debian || is_ubuntu; then
     secureboot_check
 elif is_fedora || is_rhel || { is_ostree && ! is_ublue; }; then
     summon_helpers
-    rpmfusion_chk
+    rpmfusion_chk xorg-x11-server-Xwayland v4l2loopback
     secureboot_check
     pkg_install xorg-x11-server-Xwayland v4l2loopback
 elif is_suse; then

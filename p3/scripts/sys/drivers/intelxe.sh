@@ -57,7 +57,7 @@ if is_ubuntu; then
     sudo add-apt-repository -y ppa:kobuk-team/intel-graphics
     pkg_install intel-media-va-driver-non-free libmfx-gen1 libvpl2 libvpl-tools libva-glx2 va-driver-all vainfo
 elif is_fedora || is_rhel; then
-    rpmfusion_chk
+    rpmfusion_chk intel-media-driver
     pkg_install intel-media-driver
 elif is_suse; then
     pkg_install intel-media-driver

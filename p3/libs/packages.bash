@@ -3897,7 +3897,7 @@ _pkg_npm_repair () {
         npm --version &>/dev/null || fatal "npm is still unusable after reinstalling it"
     else
         if is_rhel; then
-            rpmfusion_chk && pkg_install "$_npm_pkg"
+            rpmfusion_chk "$_npm_pkg" && pkg_install "$_npm_pkg"
         else
             pkg_install "$_npm_pkg"
         fi

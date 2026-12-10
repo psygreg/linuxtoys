@@ -12,7 +12,7 @@ source "$SCRIPT_DIR/libs/helpers.lib"
 _lang_
 # check for rpmfusion repos before proceeding
 sudo_rq
-rpmfusion_chk
+rpmfusion_chk xorg-x11-drv-nvidia-580xx akmod-nvidia-580xx xorg-x11-drv-nvidia-580xx-cuda
 secureboot_check
 rpm-ostree refresh-md
 pkg_remove akmod-nvidia xorg-x11-drv-nvidia-cuda

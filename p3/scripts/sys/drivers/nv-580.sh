@@ -16,7 +16,7 @@ if is_arch || is_cachy; then
     pkg_install nvidia-580xx-dkms nvidia-580xx-utils nvidia-580xx-settings
     initramfs_upd
 elif is_fedora || is_rhel; then
-    rpmfusion_chk
+    rpmfusion_chk akmod-nvidia-580xx xorg-x11-drv-nvidia-580xx-cuda
     secureboot_check
     pkg_install --allowerasing akmod-nvidia-580xx xorg-x11-drv-nvidia-580xx-cuda
     initramfs_upd

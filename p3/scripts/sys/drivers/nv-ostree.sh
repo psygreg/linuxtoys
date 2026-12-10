@@ -27,7 +27,7 @@ if _legacy_gpu_chk; then
 fi
 # check for rpmfusion repos before proceeding
 sudo_rq
-rpmfusion_chk
+rpmfusion_chk akmod-nvidia xorg-x11-drv-nvidia-cuda
 secureboot_check
 pkg_install akmod-nvidia xorg-x11-drv-nvidia-cuda
 prep_create /etc/modprobe.d/blacklist-nouveau-nova.conf

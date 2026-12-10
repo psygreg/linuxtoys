@@ -295,7 +295,43 @@ chaotic_aur_lib() {
     call_script chaotic
 }
 
+# Ensure RPM Fusion is configured. Terra's package set can conflict with RPM
+# Fusion on Fedora atomic/ublue systems, so when Terra is configured and every
+# named target package is already installed or available from the enabled
+# repositories, the RPM Fusion setup is skipped. Callers that only need RPM
+# Fusion as a prerequisite for specific packages should pass those package
+# names; callers that need its repositories themselves (e.g. for EPEL) keep
+# calling it without arguments.
 rpmfusion_chk() {
+    if [[ $# -gt 0 ]]; then
+        local _terra=0 _repo_file _pkg _available _all_available=1
+        if rpm -q terra-release &>/dev/null; then
+            _terra=1
+        else
+            for _repo_file in /etc/yum.repos.d/terra.repo /usr/share/dnf5/repos.d/terra.repo; do
+                if [[ -f $_repo_file ]]; then
+                    _terra=1
+                    break
+                fi
+            done
+        fi
+        if (( _terra )); then
+            for _pkg in "$@"; do
+                # Match virtual provides too: Terra ships distro-prefixed
+                # packages (terra-xorg-x11-server-Xwayland, terra-gamescope)
+                # that provide the generic name the callers install.
+                rpm -q --whatprovides "$_pkg" &>/dev/null && continue
+                _available=$(dnf -q repoquery --available --qf '%{name}' --whatprovides "$_pkg" 2>/dev/null) || _available=""
+                if [[ -z $_available ]]; then
+                    _all_available=0
+                    break
+                fi
+            done
+            if (( _all_available )); then
+                return 0
+            fi
+        fi
+    fi
     call_script rpmfusion
 }
 

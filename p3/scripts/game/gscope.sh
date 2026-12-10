@@ -12,8 +12,8 @@ source "$SCRIPT_DIR/libs/helpers.lib"
 _lang_
 if is_fedora || is_ostree; then
     sudo_rq
-    rpmfusion_chk
     if ! rpm -qi terra-gamescope &>/dev/null; then
+        rpmfusion_chk gamescope
         pkg_install gamescope
     else
         echo "Gamescope already installed from Terra repo, skipping installation."

@@ -29,7 +29,7 @@ generate_openrgb_rules() {
 pkg_fromrelease https://github.com/CalcProgrammer1/OpenRGB
 if is_fedora || is_ostree || is_rhel; then
     askpass
-    rpmfusion_chk
+    rpmfusion_chk openrgb-udev-rules
     pkg_install openrgb-udev-rules
 else
     generate_openrgb_rules

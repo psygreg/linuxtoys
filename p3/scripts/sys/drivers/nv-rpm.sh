@@ -12,7 +12,7 @@
 source "$SCRIPT_DIR/libs/helpers.lib"
 _lang_
 sudo_rq
-rpmfusion_chk
+rpmfusion_chk akmod-nvidia xorg-x11-drv-nvidia-cuda
 secureboot_check
 # NVIDIA dropped Maxwell/Pascal/Volta support in driver 590+; anything below
 # Turing must go through the 580 branch instead.

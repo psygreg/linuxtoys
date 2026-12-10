@@ -12,7 +12,7 @@ source "$SCRIPT_DIR/libs/helpers.lib"
 _lang_
 sudo_rq
 if is_fedora || is_ostree || is_rhel; then
-    rpmfusion_chk
+    rpmfusion_chk akmod-wl
     if sudo mokutil --sb-state | grep -q "SecureBoot enabled"; then
         call_script modsign
     fi
