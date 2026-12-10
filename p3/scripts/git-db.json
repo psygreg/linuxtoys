@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-26T07:30:15Z",
+  "generated_at": "2026-12-10T17:31:44Z",
   "repositories": {
     "https://github.com/AprilNEA/OpenLogi": {
       "assets": [
@@ -1287,190 +1287,123 @@
         "Helium Browser"
       ]
     },
-    "https://github.com/rclone-ui/rclone-ui": {
+    "https://github.com/rclone/rclone-ui": {
       "assets": [
         {
           "architectures": [],
           "kind": "other",
-          "name": "latest.json"
+          "name": "org.rclone.ui.yml"
+        },
+        {
+          "architectures": [
+            "aarch64"
+          ],
+          "kind": "appimage",
+          "name": "Rclone-UI-linux-aarch64.AppImage"
+        },
+        {
+          "architectures": [
+            "aarch64"
+          ],
+          "kind": "rpm",
+          "name": "Rclone-UI-linux-aarch64.rpm"
+        },
+        {
+          "architectures": [
+            "x86_64"
+          ],
+          "kind": "deb",
+          "name": "Rclone-UI-linux-amd64.deb"
+        },
+        {
+          "architectures": [
+            "aarch64"
+          ],
+          "kind": "deb",
+          "name": "Rclone-UI-linux-arm64.deb"
+        },
+        {
+          "architectures": [
+            "x86_64"
+          ],
+          "kind": "appimage",
+          "name": "Rclone-UI-linux-x86_64.AppImage"
+        },
+        {
+          "architectures": [
+            "x86_64"
+          ],
+          "kind": "rpm",
+          "name": "Rclone-UI-linux-x86_64.rpm"
         },
         {
           "architectures": [
             "aarch64"
           ],
           "kind": "tar",
-          "name": "Rclone.UI_aarch64.app.tar.gz"
+          "name": "Rclone-UI-macos-arm64.app.tar.gz"
         },
         {
           "architectures": [
             "aarch64"
           ],
           "kind": "other",
-          "name": "Rclone.UI_aarch64.app.tar.gz.sig"
-        },
-        {
-          "architectures": [
-            "aarch64"
-          ],
-          "kind": "appimage",
-          "name": "Rclone.UI_aarch64.AppImage"
-        },
-        {
-          "architectures": [
-            "aarch64"
-          ],
-          "kind": "other",
-          "name": "Rclone.UI_aarch64.AppImage.sig"
-        },
-        {
-          "architectures": [
-            "aarch64"
-          ],
-          "kind": "other",
-          "name": "Rclone.UI_aarch64.dmg"
-        },
-        {
-          "architectures": [
-            "aarch64"
-          ],
-          "kind": "rpm",
-          "name": "Rclone.UI_aarch64.rpm"
-        },
-        {
-          "architectures": [
-            "aarch64"
-          ],
-          "kind": "other",
-          "name": "Rclone.UI_aarch64.rpm.sig"
-        },
-        {
-          "architectures": [
-            "x86_64"
-          ],
-          "kind": "appimage",
-          "name": "Rclone.UI_amd64.AppImage"
-        },
-        {
-          "architectures": [
-            "x86_64"
-          ],
-          "kind": "other",
-          "name": "Rclone.UI_amd64.AppImage.sig"
-        },
-        {
-          "architectures": [
-            "x86_64"
-          ],
-          "kind": "deb",
-          "name": "Rclone.UI_amd64.deb"
-        },
-        {
-          "architectures": [
-            "x86_64"
-          ],
-          "kind": "other",
-          "name": "Rclone.UI_amd64.deb.sig"
-        },
-        {
-          "architectures": [
-            "x86_64"
-          ],
-          "kind": "appimage",
-          "name": "Rclone.UI_amd64_ALTERNATE.AppImage"
-        },
-        {
-          "architectures": [
-            "x86_64"
-          ],
-          "kind": "deb",
-          "name": "Rclone.UI_amd64_ALTERNATE.deb"
-        },
-        {
-          "architectures": [
-            "aarch64"
-          ],
-          "kind": "deb",
-          "name": "Rclone.UI_arm64.deb"
-        },
-        {
-          "architectures": [
-            "aarch64"
-          ],
-          "kind": "other",
-          "name": "Rclone.UI_arm64.deb.sig"
-        },
-        {
-          "architectures": [
-            "aarch64"
-          ],
-          "kind": "other",
-          "name": "Rclone.UI_arm64.exe"
-        },
-        {
-          "architectures": [
-            "aarch64"
-          ],
-          "kind": "other",
-          "name": "Rclone.UI_arm64.exe.sig"
+          "name": "Rclone-UI-macos-arm64.dmg"
         },
         {
           "architectures": [
             "x86_64"
           ],
           "kind": "tar",
-          "name": "Rclone.UI_x64.app.tar.gz"
+          "name": "Rclone-UI-macos-x64.app.tar.gz"
         },
         {
           "architectures": [
             "x86_64"
           ],
           "kind": "other",
-          "name": "Rclone.UI_x64.app.tar.gz.sig"
+          "name": "Rclone-UI-macos-x64.dmg"
+        },
+        {
+          "architectures": [],
+          "kind": "other",
+          "name": "rclone-ui-update.json"
+        },
+        {
+          "architectures": [],
+          "kind": "tar",
+          "name": "Rclone-UI-vendor.tar.gz"
+        },
+        {
+          "architectures": [
+            "aarch64"
+          ],
+          "kind": "other",
+          "name": "Rclone-UI-windows-arm64-portable.zip"
+        },
+        {
+          "architectures": [
+            "aarch64"
+          ],
+          "kind": "other",
+          "name": "Rclone-UI-windows-arm64-setup.exe"
         },
         {
           "architectures": [
             "x86_64"
           ],
           "kind": "other",
-          "name": "Rclone.UI_x64.dmg"
+          "name": "Rclone-UI-windows-x64-portable.zip"
         },
         {
           "architectures": [
             "x86_64"
           ],
           "kind": "other",
-          "name": "Rclone.UI_x64.exe"
-        },
-        {
-          "architectures": [
-            "x86_64"
-          ],
-          "kind": "other",
-          "name": "Rclone.UI_x64.exe.sig"
-        },
-        {
-          "architectures": [
-            "x86_64"
-          ],
-          "kind": "rpm",
-          "name": "Rclone.UI_x86_64.rpm"
-        },
-        {
-          "architectures": [
-            "x86_64"
-          ],
-          "kind": "other",
-          "name": "Rclone.UI_x86_64.rpm.sig"
-        },
-        {
-          "architectures": [
-            "x86_64"
-          ],
-          "kind": "rpm",
-          "name": "Rclone.UI_x86_64_ALTERNATE.rpm"
+          "name": "Rclone-UI-windows-x64-setup.exe"
         }
       ],
-      "checked_at": "2026-09-11T21:17:43Z",
+      "checked_at": "2026-12-10T17:31:43Z",
       "flake": false,
       "names": [
         "Rclone UI"

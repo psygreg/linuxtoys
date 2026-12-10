@@ -9,8 +9,13 @@ name = "_catalog_rs"
 path = "lib.rs"
 crate-type = ["cdylib"]
 
+[features]
+# maturin enables this explicitly (see both pyproject.toml files); leaving it
+# out of the default set lets plain `cargo test` link libpython.
+extension-module = ["pyo3/extension-module"]
+
 [dependencies]
-pyo3 = { version = "0.24", features = ["abi3-py310", "extension-module"] }
+pyo3 = { version = "0.24", features = ["abi3-py310"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rmp-serde = "1.3"

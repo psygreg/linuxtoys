@@ -441,20 +441,29 @@ def _proven_record_architectures(
     assets = record_data.get("assets")
     if not isinstance(assets, list):
         return proven
+    wanted_assets: list[str] = []
     if entry_type == "git":
         wanted_kinds = _GIT_KINDS
     elif entry_type == "tar":
         wanted_kinds = {"tar"}
     elif entry_type == "bin":
-        wanted_kinds = None  # exact declared asset only
+        # Exact declared assets only. A bin entry may select one asset per
+        # instruction set, and each selector must be a real release asset,
+        # so every declared name is eligible evidence for its own ISA.
+        wanted_kinds = None
+        selectors = record.get("package-name")
+        if isinstance(selectors, dict):
+            wanted_assets = [str(asset or "").strip() for asset in selectors.values()]
+        else:
+            single = str(selectors or "").strip()
+            wanted_assets = [single] if single else []
     else:
         return proven
-    wanted_asset = str(record.get("package-name") or "").strip()
     for asset in assets:
         if not isinstance(asset, dict):
             continue
         if wanted_kinds is None:
-            if str(asset.get("name") or "") != wanted_asset:
+            if str(asset.get("name") or "") not in wanted_assets:
                 continue
         elif asset.get("kind") not in wanted_kinds:
             continue

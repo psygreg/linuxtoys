@@ -198,6 +198,10 @@ const OS_KEYS_RS: &[&str] = &[
     "manjaro",
     "nixos",
 ];
+// Release assets are named per instruction-set architecture, not per
+// distribution: selector keys mirror the platform-normalized ISA identifiers
+// (std::env::consts::ARCH in this crate, app.architecture on the Python side).
+const ISA_KEYS_RS: &[&str] = &["x86_64", "aarch64"];
 const TYPE_PRIORITY_RS: &[&str] = &[
     "dakota",
     "gnomeos",
@@ -402,7 +406,10 @@ fn valid_release_selector_rs(v: Option<&Value>) -> bool {
         None => true,
         Some(Value::String(s)) => one(s),
         Some(Value::Object(m)) if !m.is_empty() => m.iter().all(|(k, v)| {
-            (k == "all" || OS_KEYS_RS.contains(&k.as_str())) && v.as_str().is_some_and(one)
+            (k == "all"
+                || OS_KEYS_RS.contains(&k.as_str())
+                || ISA_KEYS_RS.contains(&k.as_str()))
+                && v.as_str().is_some_and(one)
         }),
         _ => false,
     }
@@ -448,6 +455,20 @@ fn tarball_post_valid_rs(
         .and_then(Value::as_object)
         .and_then(|o| o.get("post"))
         .is_some_and(validate_hook_json)
+}
+fn plain_bin_asset(v: Option<&Value>) -> bool {
+    // Single-binary assets must be exact release-asset names: no globs, no
+    // path separators, no dot path shorthands.
+    v.and_then(Value::as_str)
+        .map(str::trim)
+        .is_some_and(|asset| {
+            !(asset.is_empty()
+                || asset == "."
+                || asset == ".."
+                || asset.contains('/')
+                || asset.contains('\\')
+                || asset.chars().any(|c| "*?[".contains(c)))
+        })
 }
 fn validate_static_entry(
     entry: &serde_json::Map<String, Value>,
@@ -515,21 +536,22 @@ fn validate_static_entry(
             }
         }
         "bin" => {
-            let Some(asset) = entry
-                .get("package-name")
-                .and_then(Value::as_str)
-                .map(str::trim)
-            else {
-                return None;
-            };
-            if asset.is_empty()
-                || asset == "."
-                || asset == ".."
-                || asset.contains('/')
-                || asset.contains('\\')
-                || asset.chars().any(|c| "*?[".contains(c))
-            {
-                return None;
+            // Single-binary installs name one exact release asset; it may be
+            // shared by every ISA or selected per instruction set.
+            match entry.get("package-name") {
+                Some(Value::String(_)) => {
+                    if !plain_bin_asset(entry.get("package-name")) {
+                        return None;
+                    }
+                }
+                Some(Value::Object(m)) if !m.is_empty() => {
+                    if !m.keys().all(|k| k == "all" || ISA_KEYS_RS.contains(&k.as_str()))
+                        || !m.values().all(|v| plain_bin_asset(Some(v)))
+                    {
+                        return None;
+                    }
+                }
+                _ => return None,
             }
         }
         "url" => {
@@ -773,6 +795,15 @@ fn resolve_package_names_rs(
         return Some(v);
     }
     let m = p.as_object()?;
+    // Release-asset selectors (bin entries and --tar tarballs) may vary by
+    // instruction set; the ISA tier takes precedence over the OS tier because
+    // asset names differ per architecture, not per distribution.
+    let isa = std::env::consts::ARCH;
+    if ISA_KEYS_RS.contains(&isa) {
+        if let Some(v) = normalize_package_names_json(m.get(isa)) {
+            return Some(v);
+        }
+    }
     for key in TYPE_PRIORITY_RS {
         if compat_has(keys, key) {
             if let Some(v) = normalize_package_names_json(m.get(*key)) {
@@ -2193,5 +2224,99 @@ mod runtime_compat_tests {
             &db,
             "x86_64"
         ));
+    }
+
+    fn bin_entry_with_selectors(mapping: Value) -> serde_json::Map<String, Value> {
+        let mut e = entry(serde_json::json!({
+            "name": "Test Binary",
+            "repo": "https://github.com/example/repo",
+            "category": "game",
+            "description": "Test",
+            "type": "bin"
+        }));
+        e.insert("package-name".into(), mapping);
+        e
+    }
+
+    #[test]
+    fn bin_selector_mapping_with_isa_keys_is_accepted() {
+        let keys = keys(&["ubuntu", "systemd"]);
+        assert_eq!(
+            validate_static_entry(
+                &bin_entry_with_selectors(serde_json::json!({
+                    "x86_64": "App-linux-x86_64.AppImage",
+                    "aarch64": "App-linux-aarch64.AppImage"
+                })),
+                &keys,
+                false,
+                false
+            ),
+            Some("bin".to_string())
+        );
+        assert_eq!(
+            validate_static_entry(
+                &bin_entry_with_selectors(serde_json::json!({
+                    "all": "App-linux.AppImage"
+                })),
+                &keys,
+                false,
+                false
+            ),
+            Some("bin".to_string())
+        );
+    }
+
+    #[test]
+    fn bin_selector_mapping_with_other_keys_is_rejected() {
+        let keys = keys(&["ubuntu", "systemd"]);
+        for mapping in [
+            serde_json::json!({"debian": "App.deb"}),
+            serde_json::json!({"x86_64": "App-x86_64.AppImage", "ubuntu": "App.deb"}),
+            serde_json::json!({}),
+            serde_json::json!({"all": ""}),
+            serde_json::json!({"all": "App-*.AppImage"}),
+            serde_json::json!({"all": "dir/App.AppImage"}),
+            serde_json::json!({"all": 42}),
+        ] {
+            assert_eq!(
+                validate_static_entry(
+                    &bin_entry_with_selectors(mapping.clone()),
+                    &keys,
+                    false,
+                    false
+                ),
+                None,
+                "bin selector mapping should be rejected: {:?}",
+                mapping
+            );
+        }
+    }
+
+    #[test]
+    fn bin_selector_mapping_resolves_isa_before_all() {
+        let keys = keys(&["ubuntu", "systemd"]);
+        let isa = std::env::consts::ARCH;
+        if isa == "x86_64" || isa == "aarch64" {
+            let mapping = serde_json::json!({
+                (isa): format!("App-linux-{isa}.AppImage"),
+                "all": "App-linux.AppImage"
+            });
+            assert_eq!(
+                resolve_package_names_rs(&bin_entry_with_selectors(mapping), &keys),
+                Some(vec![format!("App-linux-{isa}.AppImage")])
+            );
+        }
+        // On an ISA that is not among the selectors, resolution falls through
+        // the OS tier to the shared asset.
+        let e = bin_entry_with_selectors(serde_json::json!({
+            "aarch64": "App-linux-aarch64.AppImage",
+            "all": "App-linux.AppImage"
+        }));
+        let expected = if isa == "aarch64" {
+            Some(vec!["App-linux-aarch64.AppImage".to_string()])
+        } else {
+            Some(vec!["App-linux.AppImage".to_string()])
+        };
+        assert_eq!(resolve_package_names_rs(&e, &keys), expected);
     }
 }

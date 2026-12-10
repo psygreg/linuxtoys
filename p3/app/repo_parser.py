@@ -65,6 +65,10 @@ OS_KEYS = {
     "nixos",
 }
 
+# Release assets are named per instruction-set architecture, not per
+# distribution: selector keys mirror the platform-normalized ISA identifiers
+# (std::env::consts::ARCH in the Rust catalog, architecture.Architecture here).
+
 VALID_TYPES = {"git", "tar", "bin", "make", "flathub", "snap", "native", "repository", "url", "external"}
 
 NATIVE_PACKAGE_KEY_PRIORITY = (
@@ -247,8 +251,6 @@ def _validate_package_spec(value):
 def _validate_native_package_spec(value):
     """Backward-compatible alias for native package-name validation."""
     return _validate_package_spec(value)
-
-
 
 
 def _load_json_entries(path):
@@ -915,8 +917,8 @@ def get_entries_for_category(scripts_dir, category_path, translations=None):
     ]
 
 
-def _resolve_package_names(entry, compat_keys):
-    """Resolve package-name, including optional per-OS mappings."""
+def _resolve_package_names(entry, compat_keys, machine=None):
+    """Resolve package-name, including optional per-OS and per-ISA mappings."""
     package = entry.get("package-name")
 
     direct = _normalize_package_names(package)
@@ -925,6 +927,18 @@ def _resolve_package_names(entry, compat_keys):
 
     if not isinstance(package, dict):
         return None
+
+    # Release-asset selectors (git/tar/make --tar/bin) may vary by instruction
+    # set; the ISA tier takes precedence over the OS tier because asset names
+    # differ per architecture, not per distribution.
+    try:
+        isa = architecture.host() if machine is None else architecture.normalize(machine)
+    except architecture.ArchitectureError:
+        isa = None
+    if isa is not None:
+        packages = _normalize_package_names(package.get(isa.value))
+        if packages:
+            return packages
 
     for key in NATIVE_PACKAGE_KEY_PRIORITY:
         if key not in compat_keys:
@@ -1157,14 +1171,16 @@ def compose_install_script(entry) -> str:
             command += f" {shlex.quote(repo)}"
 
     elif install_type == "bin":
-        asset_name = entry.get("package-name", "").strip()
+        asset_selectors = _resolve_package_names(entry, compat_keys)
+        if not asset_selectors:
+            raise ValueError("No release asset matches this operating system")
         # Single-binary installs normally register a desktop shortcut for the
         # bundled app identity; CLI-only listing entries may opt out with
         # "desktop-shortcut": false.
         shortcut_flag = " --no-shortcut" if entry.get("desktop-shortcut") is False else ""
         command = (
             f"pkg_fromrelease --bin{shortcut_flag} "
-            f"{shlex.quote(repo)} {shlex.quote(asset_name)}"
+            f"{shlex.quote(repo)} {shlex.quote(asset_selectors[0])}"
         )
 
     elif install_type == "flathub":
