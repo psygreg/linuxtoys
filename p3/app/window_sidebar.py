@@ -671,6 +671,11 @@ class SidebarCtl:
         else:
             self._sync_sidebar_selection()
 
+        # Any AppStream publication held back during the previous view is now
+        # entering its destination; rebuild that surface after the transition
+        # completes instead of during the click on the next view.
+        self._flush_deferred_catalog_refresh()
+
     def _on_window_size_for_sidebar(self, _window, allocation):
         width_ok = allocation.width >= SIDEBAR_MIN_WINDOW_WIDTH
         if width_ok != getattr(self, "_sidebar_width_ok_last", None):

@@ -232,6 +232,18 @@ class AppWindow(
         self._language_search_loading_fade_started_us = None
         self._language_search_loading_fade_duration_ms = 180
 
+        # A background AppStream catalog publication may land while its
+        # replacement parser caches are still being built. The currently visible
+        # GTK snapshot stays coherent until the next navigation; these flags mark
+        # which surfaces must be rebuilt once the user actually enters them.
+        self._catalog_category_refresh_pending = False
+        self._catalog_featured_refresh_pending = False
+        self._catalog_featured_force_refresh = False
+        self._catalog_search_refresh_pending = False
+        self._catalog_installed_refresh_pending = False
+        self._catalog_stale_category_views = []
+        self._catalog_deferred_generation = 0
+
         # --- UI Structure ---
         main_vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.add(main_vbox)
@@ -1627,15 +1639,198 @@ class AppWindow(
         # Never synchronously call load_categories()/load_scripts() here. The new
         # CategoryCache is intentionally empty at this point, and load_categories()
         # would therefore invoke parser.get_categories() on the GTK main thread.
-        self._populate_runtime_caches(catalog_refresh=not initial_build)
+        self._populate_runtime_caches(
+            catalog_refresh=not initial_build,
+            defer_ui_refresh=not initial_build,
+        )
         return False
 
-    def _populate_runtime_caches(self, *, catalog_refresh=False):
+    def _defer_catalog_ui_refresh(self):
+        """Hold catalog-driven GTK rebuilds until the next user navigation.
+
+        A normal AppStream refresh replaces the parser/search/Featured data
+        before the transition that presents the refreshed catalog. Rebuilding
+        the visible FlowBoxes at that point makes the click on the next category
+        compete with card teardown/creation. Instead, mark only the currently
+        rendered surface stale, stop Featured animation work, and flush that
+        surface after the navigation that actually enters it.
+        """
+        view = self.main_stack.get_visible_child()
+        view_name = self.main_stack.get_visible_child_name()
+        if view is None:
+            return
+
+        is_category = (
+            view is getattr(self, "scripts_view", None)
+            or hasattr(view, "_linuxtoys_category_info")
+        )
+        # A category entered during the transition has only scheduled its first
+        # population; that callback resolves its cards from the new caches, so
+        # rebuilding it again afterwards would flash the same surface twice.
+        if is_category and self._category_population_is_pending(view):
+            is_category = False
+        if is_category and not self._is_stale_category_view(view):
+            self._catalog_stale_category_views.append(view)
+        self._catalog_category_refresh_pending = bool(
+            self._catalog_stale_category_views
+        )
+        self._catalog_featured_refresh_pending = (
+            self._catalog_featured_refresh_pending
+            or view_name == "categories"
+        )
+        self._catalog_search_refresh_pending = (
+            self._catalog_search_refresh_pending or view_name == "search"
+        )
+        self._catalog_installed_refresh_pending = (
+            self._catalog_installed_refresh_pending
+            or view_name == "installed_features"
+        )
+        if self._catalog_featured_refresh_pending:
+            self._stop_random_scripts_refresh_timer()
+
+    def _is_stale_category_view(self, view):
+        """Check identity because category view objects may not be hashable."""
+        return any(
+            stale is view for stale in self._catalog_stale_category_views
+        )
+
+    @staticmethod
+    def _category_population_is_pending(view):
+        """Return True when every category FlowBox is waiting for its first load."""
+        flowboxes = []
+        for attr in (
+            "_linuxtoys_available_flowbox",
+            "_linuxtoys_installed_flowbox",
+            "_linuxtoys_primary_flowbox",
+        ):
+            flowbox = getattr(view, attr, None)
+            if flowbox is not None and flowbox not in flowboxes:
+                flowboxes.append(flowbox)
+        if not flowboxes:
+            return False
+        for flowbox in flowboxes:
+            if not getattr(flowbox, "_linuxtoys_population_generation", 0):
+                return False
+            if getattr(flowbox, "_linuxtoys_lazy_state", None) is not None:
+                return False
+        return True
+
+    def _schedule_after_main_transition(self, callback):
+        """Run deferred catalog work once the latest stack transition has finished."""
+        self._catalog_deferred_generation += 1
+        generation = self._catalog_deferred_generation
+        delay = max(1, int(self.main_stack.get_transition_duration()))
+
+        def run_if_current():
+            if generation != self._catalog_deferred_generation:
+                return False
+            return callback()
+
+        GLib.timeout_add(delay, run_if_current, priority=GLib.PRIORITY_LOW)
+
+    def _flush_deferred_catalog_refresh(self):
+        """Apply the catalog rebuilds deferred until this view transition."""
+        if getattr(self, "_language_transition_active", False):
+            return
+        view = self.main_stack.get_visible_child()
+        if view is None:
+            return
+
+        view_name = self.main_stack.get_visible_child_name()
+        if view_name == "categories" and self._catalog_featured_refresh_pending:
+            # Keep Featured hidden through the transition (show_categories_view
+            # prepares it for the next allocation). The stacked size-allocate
+            # callbacks deliberately do not reroll stale cards while this flag is
+            # set; the transition-end callback performs the one forced rebuild.
+            self._catalog_featured_force_refresh = True
+            self._schedule_after_main_transition(
+                lambda: self._flush_deferred_featured(view)
+            )
+        elif view_name == "search" and self._catalog_search_refresh_pending:
+            self._schedule_after_main_transition(
+                lambda: self._flush_deferred_search(view)
+            )
+        elif (
+            view_name == "installed_features"
+            and self._catalog_installed_refresh_pending
+        ):
+            self._schedule_after_main_transition(
+                lambda: self._flush_deferred_installed(view)
+            )
+        elif (
+            self._catalog_category_refresh_pending
+            and self._is_stale_category_view(view)
+        ):
+            self._schedule_after_main_transition(
+                lambda: self._flush_deferred_category(view)
+            )
+
+    def _flush_deferred_featured(self, view):
+        if (
+            not self._catalog_featured_refresh_pending
+            or self.main_stack.get_visible_child() is not view
+        ):
+            return False
+
+        # show_categories_view already hid the old cards and queued a fresh
+        # allocation. Rebuilding directly (instead of calling _prepare again)
+        # avoids a second hide/reveal cycle at the end of the transition.
+        self._featured_waiting_for_allocation = False
+        if self._refresh_random_scripts_display(force=True):
+            self._catalog_featured_refresh_pending = False
+            self._catalog_featured_force_refresh = False
+            self._restart_random_scripts_refresh_timer()
+        return False
+
+    def _flush_deferred_search(self, view):
+        if (
+            not self._catalog_search_refresh_pending
+            or self.main_stack.get_visible_child() is not view
+        ):
+            return False
+        self._catalog_search_refresh_pending = False
+        query = self.search_entry.get_text().strip()
+        if query:
+            self.search_entry.emit("changed")
+        return False
+
+    def _flush_deferred_category(self, view):
+        if (
+            not self._catalog_category_refresh_pending
+            or not self._is_stale_category_view(view)
+            or self.main_stack.get_visible_child() is not view
+        ):
+            return False
+        self._catalog_stale_category_views = [
+            stale
+            for stale in self._catalog_stale_category_views
+            if stale is not view
+        ]
+        self._catalog_category_refresh_pending = bool(
+            self._catalog_stale_category_views
+        )
+        self._reload_category_view_cards(view, defer_initial=False)
+        return False
+
+    def _flush_deferred_installed(self, view):
+        if (
+            not self._catalog_installed_refresh_pending
+            or self.main_stack.get_visible_child() is not view
+        ):
+            return False
+        self._catalog_installed_refresh_pending = False
+        self._refresh_installed_features_view()
+        return False
+
+    def _populate_runtime_caches(self, *, catalog_refresh=False, defer_ui_refresh=False):
         """Build parser caches while progressively publishing startup-ready data.
 
         catalog_refresh=True means a complete GTK snapshot is already on screen.
         In that case only swap the backing parser/search/Featured data; do not
         rebuild the top-level category widgets as an intermediate publication.
+
+        defer_ui_refresh=True additionally postpones rebuilding already-visible
+        category/search/Featured/Installed surfaces until the next navigation.
         """
 
         category_cache = self.category_cache
@@ -1767,6 +1962,11 @@ class AppWindow(
             ):
                 self._maybe_refresh_featured_after_language()
             if (
+                defer_ui_refresh
+                and not getattr(self, "_language_transition_active", False)
+            ):
+                self._defer_catalog_ui_refresh()
+            elif (
                 self.should_start_random_timer
                 and featured
                 and self._categories_startup_transition_complete
@@ -1777,6 +1977,17 @@ class AppWindow(
         def publish_completed_runtime(prepared_search_query="", prepared_search_results=None):
             """Refresh only the currently visible secondary view after cache swap."""
             if self.category_cache is not category_cache or self.script_cache is not script_cache:
+                return False
+
+            if (
+                defer_ui_refresh
+                and not getattr(self, "_language_transition_active", False)
+            ):
+                # The replacement parser generation is not published through GTK
+                # yet. Keep the previous snapshot usable and rebuild the surface
+                # the user enters next instead of rebuilding the one they are
+                # leaving while the stack is already transitioning.
+                self._defer_catalog_ui_refresh()
                 return False
 
             visible = self.main_stack.get_visible_child_name()
@@ -1888,7 +2099,8 @@ class AppWindow(
                     language_search_query,
                     prepared_search_results,
                 )
-                GLib.idle_add(self._refresh_installed_features_view)
+                if not defer_ui_refresh:
+                    GLib.idle_add(self._refresh_installed_features_view)
             except Exception as e:
                 print(f"Error populating runtime caches: {e}")
             finally:
@@ -5893,6 +6105,17 @@ class AppWindow(
         self._language_visible_allocation_complete = False
         self._language_visible_allocate_handler = None
         self._language_visible_allocate_widget = None
+
+        # The language transaction rebuilds the visible surfaces from the new
+        # translations, so any AppStream rebuild deferred for the next navigation
+        # is superseded and must not replay stale work afterwards.
+        self._catalog_category_refresh_pending = False
+        self._catalog_featured_refresh_pending = False
+        self._catalog_featured_force_refresh = False
+        self._catalog_search_refresh_pending = False
+        self._catalog_installed_refresh_pending = False
+        self._catalog_stale_category_views = []
+        self._catalog_deferred_generation += 1
 
         if self._language_transition_source is not None:
             GLib.source_remove(self._language_transition_source)

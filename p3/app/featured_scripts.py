@@ -1615,6 +1615,20 @@ class FeaturedCtl:
         ):
             return False
 
+        # A background catalog publication may land while the main menu is already
+        # transitioning in. If it happened before this menu visit, _flush scheduled
+        # a forced rebuild for the transition end; keep the prepared revealer hidden
+        # until then. If it landed during the visit, simply reveal the existing
+        # cards and leave the rotation timer stopped until the next visit.
+        catalog_pending = getattr(
+            self, "_catalog_featured_refresh_pending", False
+        )
+        if catalog_pending and getattr(
+            self, "_catalog_featured_force_refresh", False
+        ):
+            self._featured_waiting_for_allocation = False
+            return False
+
         # A language change made on another view leaves Featured pending; the
         # menu return is the moment its cards can be rebuilt with real geometry.
         if getattr(self, "_language_featured_refresh_pending", False):
@@ -1630,7 +1644,8 @@ class FeaturedCtl:
         # Gtk.Stack children.
         if getattr(self, "_featured_waiting_for_allocation", False):
             self._featured_waiting_for_allocation = False
-            self._restart_random_scripts_refresh_timer()
+            if not catalog_pending:
+                self._restart_random_scripts_refresh_timer()
 
         return False
 
