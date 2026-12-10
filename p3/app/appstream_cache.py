@@ -951,6 +951,177 @@ def _load_appstream_catalog_components():
     return list(catalog_components.values())
 
 
+def _native_universe_query(command, timeout=120):
+    """Run one unprivileged package-manager listing, returning stdout or None."""
+    try:
+        result = subprocess.run(
+            command, capture_output=True, text=True, timeout=timeout, check=False
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout
+
+
+def _native_universe_from_lines(output):
+    """Collect package names from a newline listing."""
+    return {line.strip() for line in output.splitlines() if line.strip()}
+
+
+def _native_universe_debian():
+    """Package universe on Debian-family hosts, or None when it is unreliable."""
+    # The pkgcache merges repository lists with dpkg's status records, so this
+    # also carries locally installed packages no repository publishes anymore.
+    output = _native_universe_query(["apt-cache", "pkgnames"])
+    if not output or not output.strip():
+        return None
+    names = _native_universe_from_lines(output)
+    # Evidence from dpkg itself, in case the pkgcache missed a status record.
+    # Multiarch rows only count for the host's native architecture so an
+    # installed :i386 sibling can never vouch for the bare name.
+    try:
+        native_arch = subprocess.run(
+            ["dpkg", "--print-architecture"], capture_output=True, text=True,
+            timeout=10, check=False,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        native_arch = ""
+    output = _native_universe_query(
+        ["dpkg-query", "-W", "-f=${Package}\\n"], timeout=30
+    )
+    if native_arch and output:
+        for line in _native_universe_from_lines(output):
+            if ":" in line:
+                name, _, suffix = line.partition(":")
+                if suffix not in (native_arch, "all"):
+                    continue
+                names.add(name)
+            else:
+                names.add(line)
+    return frozenset(names) if names else None
+
+
+def _native_universe_fedora():
+    """Package universe on Fedora-family hosts, or None when it is unreliable."""
+    # Repository availability is the decisive source: pkg_install's preflight
+    # resolves a fresh install against it. The cache-only pass keeps cold
+    # starts network-free; an empty result retries once so dnf can sync
+    # metadata, mirroring the install path's own unprivileged recovery.
+    query = ["dnf", "repoquery", "--available", "--qf", "%{name}\\n"]
+    output = _native_universe_query([*query, "--cacheonly"])
+    if not output or not output.strip():
+        output = _native_universe_query(query)
+    if not output or not output.strip():
+        return None
+    names = _native_universe_from_lines(output)
+    # Installed-but-removed-from-repositories packages still back catalog
+    # entries for apps that are already on the host.
+    output = _native_universe_query(["rpm", "-qa", "--qf", "%{NAME}\\n"], timeout=30)
+    if output:
+        names.update(_native_universe_from_lines(output))
+    return frozenset(names) if names else None
+
+
+def _native_universe_arch():
+    """Package universe on pacman-driven hosts, or None when it is unreliable."""
+    output = _native_universe_query(["pacman", "-Slq"])
+    if not output or not output.strip():
+        return None
+    names = _native_universe_from_lines(output)
+    # -Slq prefixes every name with its repository ("core/kernel"); catalog
+    # package names carry no repository part.
+    names = {
+        name.rpartition("/")[2] if "/" in name else name for name in names
+    }
+    output = _native_universe_query(["pacman", "-Qq"], timeout=30)
+    if output:
+        names.update(_native_universe_from_lines(output))
+    return frozenset(names) if names else None
+
+
+_NATIVE_UNIVERSE_BUILDERS = {
+    "debian": _native_universe_debian,
+    "ubuntu": _native_universe_debian,
+    "fedora": _native_universe_fedora,
+    "rhel": _native_universe_fedora,
+    "arch": _native_universe_arch,
+    "cachy": _native_universe_arch,
+    "manjaro": _native_universe_arch,
+}
+
+_NATIVE_UNIVERSE_CACHE: dict[str, frozenset] = {}
+_NATIVE_UNIVERSE_CACHE_LOCK = threading.Lock()
+
+
+def _native_package_universe():
+    """Return the host package universe for native AppStream filtering.
+
+    The set lists every package name a local native install could resolve
+    (repository availability plus installed evidence). ``None`` means the host
+    family has no trustworthy listing — unknown distros, SUSE's
+    libzypp-generated catalogs, or a manager whose query failed — and native
+    components must not be filtered, preserving the previous behavior there.
+    """
+    try:
+        from .compat import get_system_compat_keys
+
+        compat_keys = get_system_compat_keys()
+    except Exception:
+        return None
+    builder = next(
+        (_NATIVE_UNIVERSE_BUILDERS[key] for key in compat_keys
+         if key in _NATIVE_UNIVERSE_BUILDERS),
+        None,
+    )
+    if builder is None:
+        return None
+    family = getattr(builder, "__name__", "unknown")
+    with _NATIVE_UNIVERSE_CACHE_LOCK:
+        if family in _NATIVE_UNIVERSE_CACHE:
+            return _NATIVE_UNIVERSE_CACHE[family]
+    universe = builder()
+    if universe:
+        with _NATIVE_UNIVERSE_CACHE_LOCK:
+            _NATIVE_UNIVERSE_CACHE[family] = universe
+    return universe
+
+
+def _filter_unresolvable_native_components(components):
+    """Drop native AppStream components the host package managers cannot plan.
+
+    Foreign catalog data can reach this host (shared cache locations carry
+    another distribution's components, distro derivates ship their upstream's
+    catalogs), and its package names may not exist in any local repository.
+    Their install preflight refuses, leaving cards that can only fail — e.g.
+    Zorin OS advertising google-chrome-stable from appstream-data-zorin-os
+    while apt has no candidate for it. Components whose package names do not
+    resolve against the host's own package universe are hidden instead,
+    matching the preflight verdict before a doomed install is offered.
+    """
+    universe = _native_package_universe()
+    if not universe:
+        return components
+    usable = []
+    dropped = 0
+    for component in components:
+        names = _as_list(_safe_call(component, "get_pkgnames", []))
+        # Components without package-name evidence are not install handles and
+        # keep their previous pass-through behavior.
+        if not any(str(name).strip() for name in names):
+            usable.append(component)
+        elif any(str(name).strip() in universe for name in names):
+            usable.append(component)
+        else:
+            dropped += 1
+    if dropped:
+        logging.info(
+            "Dropped %d native AppStream components with unresolvable package names",
+            dropped,
+        )
+    return usable
+
+
 def _load_appstream_components():
     if not _native_appstream_supported_host():
         return []
@@ -974,7 +1145,7 @@ def _load_appstream_components():
                     components.append(component)
         except Exception as error:
             logging.warning("Native AppStream pool failed: %s", error)
-        return components
+        return _filter_unresolvable_native_components(components)
 
     try:
         pool_components = _load_appstream_pool_components()
@@ -982,7 +1153,7 @@ def _load_appstream_components():
         logging.warning("Native AppStream pool failed: %s", error)
         pool_components = []
     if any(_native_component_usable(component) for component in pool_components):
-        return pool_components
+        return _filter_unresolvable_native_components(pool_components)
 
     # Last resort diagnostics for unavailable pool discovery/merging.
     logging.warning(
