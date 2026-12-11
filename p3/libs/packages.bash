@@ -73,6 +73,7 @@ _pkg_guard_l10n () {
             ["PKG_EXT_UNAVAILABLE", "pkg_ext_unavailable"],
             ["PKG_EXT_NO_REFS", "pkg_ext_no_refs"],
             ["PKG_EXT_INVALID_PLAN", "pkg_ext_invalid_plan"],
+            ["PKG_EXT_SKIPPED", "pkg_ext_skipped"],
             ["PKG_APPIMAGE_NO_FUSE_CANDIDATE", "pkg_appimage_no_fuse_candidate"]
         ] as $m |
         $m[]
@@ -109,6 +110,7 @@ PKG_EXT_USAGE='Usage: pkg_flat_extension APP_ID EXTENSION_ID'
 PKG_EXT_UNAVAILABLE='Native extension unavailable for the installed application runtime'
 PKG_EXT_NO_REFS='No native extension refs resolved'
 PKG_EXT_INVALID_PLAN='Invalid native extension plan'
+PKG_EXT_SKIPPED='Flatpak overlay skipped: no installed Flatpak application or runtime provides it'
 PKG_APPIMAGE_NO_FUSE_CANDIDATE='No native FUSE 2 candidate is available; configure a supported repository before installing this AppImage'
 
 # Strings load once at library source time; every return path of the loader is
@@ -1636,8 +1638,17 @@ pkg_flat() {
 
 pkg_flat_extension() {
     [[ $# -eq 2 ]] || die "$PKG_EXT_USAGE"
-    local refs
-    refs=$(python3 "$SCRIPT_DIR/app/architecture_cli.py" extension "$1" "$2") || die "$PKG_EXT_UNAVAILABLE"
+    local refs _ext_rc=0
+    refs=$(python3 "$SCRIPT_DIR/app/architecture_cli.py" extension "$1" "$2") || _ext_rc=$?
+    if (( _ext_rc == 3 )); then
+        # Exceptional per-host case: no installed Flatpak application or
+        # runtime can host the overlay, so it could never take effect. The
+        # native tools (goverlay/mangohud, gamescope) keep working, so skip
+        # the overlay instead of failing the whole surrounding entry.
+        echo "$PKG_EXT_SKIPPED" >&2
+        return 0
+    fi
+    (( _ext_rc == 0 )) || die "$PKG_EXT_UNAVAILABLE"
     [[ -n "$refs" ]] || die "$PKG_EXT_NO_REFS"
     local -a plan=()
     mapfile -t plan <<< "$refs"

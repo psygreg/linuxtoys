@@ -80,6 +80,3 @@
 
 ## 2026-12-07 15:22 — session ses_daef
 - Debian's contrib steam-installer unconditionally Depends: steam-libs-i386 (= 1:1.0.0.83~ds-3), an i386-architecture package; on x86_64 hosts without dpkg's i386 foreign architecture the apt plan can never resolve. Cure: dpkg --add-architecture i386 + apt-get update — no Valve repo entry is needed (contrib's steam-libs/steam-libs-i386 ship in Debian's own archive once i386 is readable); repos.json's Steam overlay only adds the steam-devices native dep.
-
-## 2026-12-11 03:41 — session ses_d9ce
-- eac2.sh fixes for the Zorin 18 report: the signed-kernel FAIL came from Ubuntu-family .deb kernels shipping /boot/vmlinuz-<release> as mode 0600 (unprivileged -r candidates find nothing) — eac2_find_kernel_image now re-probes /lib/modules/<release>/vmlinuz, /boot/vmlinuz-<release> and /boot/vmlinuz-linux through the root helper and runs sbverify through the root helper; the tpm2_eventlog SKIP is fixed by eac2_install_verification_tools, which installs tpm2-tools plus sbsigntool/sbsigntools on dp…

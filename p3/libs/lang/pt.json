@@ -786,6 +786,7 @@
   "pkg_ext_unavailable": "Extensão nativa indisponível para o runtime do aplicativo instalado",
   "pkg_ext_no_refs": "Nenhuma ref nativa de extensão foi resolvida",
   "pkg_ext_invalid_plan": "Plano de extensão nativa inválido",
+  "pkg_ext_skipped": "Overlay de Flatpak ignorado: nenhum aplicativo ou runtime Flatpak instalado o fornece",
   "pkg_appimage_no_fuse_candidate": "Nenhum candidato nativo do FUSE 2 está disponível; configure um repositório compatível antes de instalar este AppImage",
   "aur_arch_unreadable": "PKGBUILD: o array arch não pôde ser lido estaticamente, então a compatibilidade com aarch64 não pôde ser verificada",
   "aur_arch_empty": "PKGBUILD: o array arch está vazio, então a compatibilidade com aarch64 não pôde ser verificada",

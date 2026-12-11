@@ -34,7 +34,7 @@ from app.architecture import (
     select_asset,
 )
 from app.architecture_files import validate_files, validate_tree
-from app.architecture_flatpak import extension_plan, resolve_refs
+from app.architecture_flatpak import _ExtensionSkip, extension_plan, resolve_refs
 
 
 # AUR metadata endpoints. pacman's sync databases never cover the AUR, so the
@@ -1245,6 +1245,9 @@ def main(argv: list[str] | None = None) -> int:
         ValueError,
         subprocess.SubprocessError,
     ) as error:
+        if isinstance(error, _ExtensionSkip):
+            print(f"Architecture preflight skipped: {error}", file=sys.stderr)
+            return 3
         print(f"Architecture preflight refused: {error}", file=sys.stderr)
         # Policy refusals carry their own exit code so the install path's
         # metadata-recovery wrappers never authenticate for a request that

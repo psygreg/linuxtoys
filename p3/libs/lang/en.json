@@ -789,6 +789,7 @@
   "pkg_ext_unavailable": "Native extension unavailable for the installed application runtime",
   "pkg_ext_no_refs": "No native extension refs resolved",
   "pkg_ext_invalid_plan": "Invalid native extension plan",
+  "pkg_ext_skipped": "Flatpak overlay skipped: no installed Flatpak application or runtime provides it",
   "pkg_appimage_no_fuse_candidate": "No native FUSE 2 candidate is available; configure a supported repository before installing this AppImage",
   "aur_arch_unreadable": "PKGBUILD: the arch array could not be read statically, so aarch64 compatibility could not be verified",
   "aur_arch_empty": "PKGBUILD: the arch array is empty, so aarch64 compatibility could not be verified",

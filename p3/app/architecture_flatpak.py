@@ -48,29 +48,21 @@ def resolve_refs(requests: list[str], remote: str, scope: str) -> list[str]:
     return refs
 
 
-def extension_plan(app_id: str, extension: str) -> tuple[str, str, list[str]]:
-    """Resolve extensions from installed app/runtime metadata, never fixed branches.
+class _ExtensionSkip(ArchitectureError):
+    """A runtime extension no installed Flatpak host can ever attach to.
 
-    GNOME/KDE runtime branches are not Freedesktop extension branches. Read the
-    runtime's Extension section (including version/versions) instead of guessing.
+    Overlay extensions such as MangoHud or gamescope are per-host: they only
+    take effect for Flatpak apps running under a runtime that declares them,
+    so a missing host makes the overlay unusable while the native tools keep
+    working. The install path treats this as a skip instead of a failure.
     """
-    validate_name = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2,}")
-    if not validate_name.fullmatch(app_id) or not validate_name.fullmatch(extension):
-        raise ArchitectureError("Expected an application ID and extension ID")
-    scope = ""
-    runtime = ""
-    for candidate in ("--user", "--system"):
-        try:
-            runtime = validate_ref(_query("info", candidate, "--show-runtime", app_id))
-        except ArchitectureError:
-            continue
-        scope = candidate
-        break
-    if not scope:
-        raise ArchitectureError(f"Install native {app_id} before adding {extension}")
+
+
+def _extension_branches(metadata_text: str, extension: str) -> list[str] | None:
+    """Branches an installed runtime's metadata declares for `extension`."""
     metadata = configparser.ConfigParser(interpolation=None, strict=True)
     try:
-        metadata.read_string(_query("info", scope, "--show-metadata", runtime))
+        metadata.read_string(metadata_text)
     except configparser.Error as error:
         raise ArchitectureError("Invalid installed runtime metadata") from error
     sections = [
@@ -80,21 +72,103 @@ def extension_plan(app_id: str, extension: str) -> tuple[str, str, list[str]]:
         and (extension == section[10:] or extension.startswith(section[10:] + "."))
     ]
     if not sections:
-        raise ArchitectureError(
-            f"Runtime {runtime} does not declare extension {extension}"
-        )
+        return None
     section = metadata[max(sections, key=len)]
     versions = section.get("versions") or section.get("version")
     if not versions:
         raise ArchitectureError(f"Runtime does not declare a branch for {extension}")
-    branches = sorted(
-        set(value.strip() for value in versions.split(";") if value.strip())
-    )
+    return sorted(set(value.strip() for value in versions.split(";") if value.strip()))
+
+
+def _resolve_extension(
+    scope: str, runtime: str, extension: str, branches: list[str]
+) -> tuple[str, str, list[str]]:
+    """Resolve `extension` against the runtime's own origin remote and scope."""
     requests = [f"{extension}/{host().value}/{branch}" for branch in branches]
     remote = _query("info", scope, "--show-origin", runtime)
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", remote):
         raise ArchitectureError("Installed runtime has no unambiguous origin remote")
     return scope, remote, resolve_refs(requests, remote, scope)
+
+
+def _installed_runtime_refs(scope: str) -> list[str]:
+    """Installed host-arch runtime refs, newest stable branch first."""
+    try:
+        listing = _query("list", scope, "--runtime", "--columns=application,arch,branch")
+    except ArchitectureError:
+        return []
+    refs = []
+    for line in listing.splitlines():
+        fields = [field.strip() for field in line.split("\t")]
+        if len(fields) != 3 or not all(fields) or normalize(fields[1]) != host():
+            continue
+        refs.append(f"runtime/{fields[0]}/{fields[1]}/{fields[2]}")
+
+    def branch_rank(ref: str) -> tuple[int, int, int, str]:
+        branch = ref.rsplit("/", 1)[1]
+        match = re.fullmatch(r"(\d{2})\.(\d{2})", branch)
+        if match:
+            return (0, -int(match[1]), -int(match[2]), ref)
+        return (1, 0, 0, ref)
+
+    return sorted(refs, key=branch_rank)
+
+
+def extension_plan(app_id: str, extension: str) -> tuple[str, str, list[str]]:
+    """Resolve extensions from installed app/runtime metadata, never fixed branches.
+
+    GNOME/KDE runtime branches are not Freedesktop extension branches. Read the
+    runtime's Extension section (including version/versions) instead of guessing.
+
+    Overlay extensions are per-host: when the declared app is not installed,
+    any other installed runtime that declares the extension is an equally
+    valid host, resolved from that runtime's own branch, origin remote and
+    scope. Only when nothing installed can host the extension is the plan
+    skipped (`_ExtensionSkip`), because the overlay could never take effect.
+    """
+    validate_name = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2,}")
+    if not validate_name.fullmatch(app_id) or not validate_name.fullmatch(extension):
+        raise ArchitectureError("Expected an application ID and extension ID")
+    # The declared app's own runtime is the authoritative host.
+    for scope in ("--user", "--system"):
+        try:
+            runtime = validate_ref(_query("info", scope, "--show-runtime", app_id))
+        except ArchitectureError:
+            continue
+        branches = _extension_branches(
+            _query("info", scope, "--show-metadata", runtime), extension
+        )
+        if branches is None:
+            raise ArchitectureError(
+                f"Runtime {runtime} does not declare extension {extension}"
+            )
+        return _resolve_extension(scope, runtime, extension, branches)
+    # No declared app: exceptional fallback for overlay extensions. Any
+    # installed runtime declaring the extension can host it, so MangoHud or
+    # gamescope overlays also work for MangoJuice/Lutris/Heroic flatpaks
+    # without the flatpak Steam.
+    failure: ArchitectureError | None = None
+    for scope in ("--user", "--system"):
+        for runtime in _installed_runtime_refs(scope):
+            try:
+                branches = _extension_branches(
+                    _query("info", scope, "--show-metadata", runtime), extension
+                )
+            except ArchitectureError as error:
+                # An unreadable deployment is not a host; try the next one.
+                failure = failure or error
+                continue
+            if branches is None:
+                continue
+            try:
+                return _resolve_extension(scope, runtime, extension, branches)
+            except ArchitectureError as error:
+                failure = failure or error
+    if failure is not None:
+        raise failure
+    raise _ExtensionSkip(
+        f"No installed Flatpak application or runtime hosts {extension}"
+    )
 
 
 def extension_refs(app_id: str, extension: str) -> list[str]:
