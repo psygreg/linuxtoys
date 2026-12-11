@@ -819,5 +819,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "Biometry Setup",
-  "biometry_setup_desc": "Configure fingerprint scanning devices and enroll fingerprints."
+  "biometry_setup_desc": "Configure fingerprint scanning devices and enroll fingerprints.",
+  "grub_themes_desc": "GRUB bootloader theme customization and management.",
+  "cbmpa_grub_desc": "Install or restore the CBMPA GRUB theme."
 }

@@ -1,0 +1,2 @@
+ICON: grubtrfs.svg
+description: grub_themes_desc
