@@ -260,6 +260,7 @@ _eac2_err_grub_old="Ova verzija GRUB ne čita /etc/default/grub.d. Ažurirajte G
 _eac2_err_write_cfg="Nije uspjelo pisanje GRUB ulazne datoteke."
 _eac2_err_cachyos_settings="Alati za postavljanje CachyOS EAC nedostaju. Instalirajte ili ažurirajte cachyos-settings (1.4.4 ili noviji), zatim ponovo pokrenite ovu skriptu."
 _eac2_err_cachyos_setup="Postavljanje CachyOS EAC nije završeno. Pregledajte izlaz terminala, ispravite prijavljeni problem i ponovo pokrenite ovu skriptu."
+_eac2_err_cachyos_setup_mode="Firmware nije u Setup Modeu i nema sbctl ključeva pomoću kojih eac-setup dodaje CachyOS EAC CA. Ponovno pokrenite sustav u postavke firmwarea naredbom 'systemctl reboot --firmware-setup', izbrišite ili resetirajte Secure Boot ključeve da biste ušli u Setup Mode (ostavite Secure Boot onemogućen), zatim ponovo pokrenite ovu skriptu."
 _eac2_attention_cachyos_status="Status CachyOS EAC: pokrenite 'sudo eac-setup' i ispravite neuspjele provjere."
 _eac2_report_cachyos_pending="Unos za podizanje CachyOS EAC je spreman. Podignite ga pomoću 'sudo eac-setup boot' (ili stavke menija 'Reboot into Easy Anti-Cheat'), zatim ponovo pokrenite ovu skriptu da provjerite EAC kernel."
 _eac2_err_kernelstub="Nije moguće ažurirati argumente kernela putem kernelstub."

@@ -260,6 +260,7 @@ _eac2_err_grub_old="Tato verze GRUB nečte /etc/default/grub.d. Aktualizujte GRU
 _eac2_err_write_cfg="Nepodařilo se zapsat soubor drop-in GRUB."
 _eac2_err_cachyos_settings="Nástroje pro nastavení CachyOS EAC chybí. Nainstalujte nebo aktualizujte cachyos-settings (1.4.4 nebo novější) a poté tento skript znovu spusťte."
 _eac2_err_cachyos_setup="Nastavení CachyOS EAC se nedokončilo. Zkontrolujte výstup terminálu, opravte nahlášený problém a poté tento skript znovu spusťte."
+_eac2_err_cachyos_setup_mode="Firmware není v Setup Mode a neexistují žádné klíče sbctl, pomocí kterých by eac-setup mohl přidat CA CachyOS EAC. Restartujte do nastavení firmwaru pomocí 'systemctl reboot --firmware-setup', smažte nebo resetujte klíče Secure Boot, abyste vstoupili do Setup Mode (ponechte Secure Boot zakázaný), a poté tento skript znovu spusťte."
 _eac2_attention_cachyos_status="Stav CachyOS EAC: spusťte 'sudo eac-setup' a opravte neúspěšné kontroly."
 _eac2_report_cachyos_pending="Záznam pro spuštění CachyOS EAC je připraven. Spusťte jej pomocí 'sudo eac-setup boot' (nebo položky nabídky 'Reboot into Easy Anti-Cheat') a poté tento skript znovu spusťte pro ověření jádra EAC."
 _eac2_err_kernelstub="Nelze aktualizovat argumenty jádra prostřednictvím kernelstub."

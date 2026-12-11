@@ -261,6 +261,7 @@ _eac2_err_grub_old="Toleo hili la GRUB halisomi /etc/default/grub.d. Sasisha GRU
 _eac2_err_write_cfg="Imeshindwa kuandika faili kunjuzi ya GRUB."
 _eac2_err_cachyos_settings="Zana za usanidi wa CachyOS EAC hazipo. Sakinisha au sasisha cachyos-settings (1.4.4 au mpya zaidi), kisha endesha tena hati hii."
 _eac2_err_cachyos_setup="Usanidi wa CachyOS EAC haukukamilika. Kagua matokeo ya terminal, rekebisha tatizo lililoripotiwa, kisha endesha tena hati hii."
+_eac2_err_cachyos_setup_mode="Firmware haipo katika Setup Mode na hakuna funguo za sbctl ambazo eac-setup inaweza kutumia kuongeza CA ya CachyOS EAC. Washa upya na uende kwa mpangilio wa firmware kwa kutumia 'systemctl reboot --firmware-setup', futa au weka upya funguo za Secure Boot ili kuingia Setup Mode (acha Secure Boot imezimwa), kisha endesha tena hati hii."
 _eac2_attention_cachyos_status="Hali ya CachyOS EAC: endesha 'sudo eac-setup' na rekebisha ukaguzi ulioshindwa."
 _eac2_report_cachyos_pending="Kipengele cha kuwasha CachyOS EAC kiko tayari. Washa kwa 'sudo eac-setup boot' (au kipengele cha menyu 'Reboot into Easy Anti-Cheat'), kisha endesha tena hati hii ili kuthibitisha kernel ya EAC."
 _eac2_err_kernelstub="Haiwezi kusasisha hoja za kernel kupitia kernelstub."

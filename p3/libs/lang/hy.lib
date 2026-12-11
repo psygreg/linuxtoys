@@ -260,6 +260,7 @@ _eac2_err_grub_old="Այս GRUB տարբերակը չի կարդում /etc/defa
 _eac2_err_write_cfg="Չհաջողվեց գրել GRUB բացվող ֆայլը:"
 _eac2_err_cachyos_settings="CachyOS EAC-ի կարգավորման գործիքները բացակայում են։ Տեղադրեք կամ թարմացրեք cachyos-settings-ը (1.4.4 կամ ավելի նոր), այնուհետև կրկին գործարկեք այս սկրիպտը։"
 _eac2_err_cachyos_setup="CachyOS EAC-ի կարգավորումը չավարտվեց։ Ստուգեք տերմինալի ելքը, ուղղեք հաղորդված խնդիրը, այնուհետև կրկին գործարկեք այս սկրիպտը։"
+_eac2_err_cachyos_setup_mode="Firmware-ը Setup Mode-ում չէ, և չկան sbctl բանալիներ, որոնցով eac-setup-ը կարող է ավելացնել CachyOS EAC CA-ն։ Վերագործարկեք firmware-ի կարգավորումների մեջ 'systemctl reboot --firmware-setup' հրամանով, ջնջեք կամ վերականգնեք Secure Boot բանալիները Setup Mode մտնելու համար (թողեք Secure Boot-ը անջատված), այնուհետև կրկին գործարկեք այս սկրիպտը։"
 _eac2_attention_cachyos_status="CachyOS EAC-ի կարգավիճակը․ գործարկեք 'sudo eac-setup' և ուղղեք ձախողված ստուգումները։"
 _eac2_report_cachyos_pending="CachyOS EAC-ի բեռնման գրառումը պատրաստ է։ Բեռնեք այն 'sudo eac-setup boot'-ով (կամ 'Reboot into Easy Anti-Cheat' ընտրացանկի գրառումով), այնուհետև կրկին գործարկեք այս սկրիպտը՝ EAC միջուկը ստուգելու համար։"
 _eac2_err_kernelstub="Հնարավոր չէ թարմացնել միջուկի արգումենտները kernelstub-ի միջոցով:"

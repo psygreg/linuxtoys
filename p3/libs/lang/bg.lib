@@ -260,6 +260,7 @@ _eac2_err_grub_old="Тази версия на GRUB не чете /etc/default/g
 _eac2_err_write_cfg="Неуспешно записване на пускащия файл GRUB."
 _eac2_err_cachyos_settings="Инструментите за настройка на CachyOS EAC липсват. Инсталирайте или актуализирайте cachyos-settings (1.4.4 или по-нова версия), след което стартирайте този скрипт отново."
 _eac2_err_cachyos_setup="Настройката на CachyOS EAC не завърши. Прегледайте изхода на терминала, отстранете отчетения проблем и стартирайте този скрипт отново."
+_eac2_err_cachyos_setup_mode="Фърмуерът не е в Setup Mode и няма sbctl ключове, с които eac-setup да добави CA на CachyOS EAC. Рестартирайте към настройките на фърмуера с 'systemctl reboot --firmware-setup', изтрийте или нулирайте ключовете на Secure Boot, за да влезете в Setup Mode (оставете Secure Boot деактивиран), след което стартирайте този скрипт отново."
 _eac2_attention_cachyos_status="Състояние на CachyOS EAC: изпълнете 'sudo eac-setup' и отстранете неуспешните проверки."
 _eac2_report_cachyos_pending="Записът за зареждане на CachyOS EAC е готов. Заредете го с 'sudo eac-setup boot' (или с меню записа 'Reboot into Easy Anti-Cheat'), след което стартирайте този скрипт отново, за да проверите ядрото на EAC."
 _eac2_err_kernelstub="Не може да се актуализират аргументите на ядрото чрез kernelstub."

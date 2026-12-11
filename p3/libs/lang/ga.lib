@@ -260,6 +260,7 @@ _eac2_err_grub_old="Ní léann an leagan GRUB seo /etc/default/grub.d. Nuashonra
 _eac2_err_write_cfg="Theip ar an gcomhad buail isteach GRUB a scríobh."
 _eac2_err_cachyos_settings="Tá uirlisí socrúcháin CachyOS EAC ar iarraidh. Suiteáil nó nuashonraigh cachyos-settings (1.4.4 nó níos nuaí), ansin rith an script seo arís."
 _eac2_err_cachyos_setup="Níor críochnaíodh socrúchán CachyOS EAC. Seiceáil aschur an teirminéil, sásaigh an fhadhb a tuairiscíodh, ansin rith an script seo arís."
+_eac2_err_cachyos_setup_mode="Níl an firmware i Setup Mode agus níl aon eochracha sbctl ann ar féidir le eac-setup an CA CachyOS EAC a chur leo. Atosaigh go dtí na socruithe firmware le 'systemctl reboot --firmware-setup', scrios nó athshocraigh na heochracha Secure Boot chun dul isteach i Setup Mode (coinnigh Secure Boot díchumasaithe), ansin rith an script seo arís."
 _eac2_attention_cachyos_status="Stádas CachyOS EAC: rith 'sudo eac-setup' agus sásaigh na seiceálacha ar theip orthu."
 _eac2_report_cachyos_pending="Tá iontráil tosaithe CachyOS EAC réidh. Tosaigh í le 'sudo eac-setup boot' (nó iontráil an roghchláir 'Reboot into Easy Anti-Cheat'), ansin rith an script seo arís chun eithne EAC a fhíorú."
 _eac2_err_kernelstub="Ní féidir na hargóintí eithne a nuashonrú trí kernelstub."

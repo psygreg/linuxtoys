@@ -259,6 +259,7 @@ _eac2_err_grub_old="កំណែ GRUB នេះមិនអាន /etc/default/g
 _eac2_err_write_cfg="បរាជ័យក្នុងការសរសេរឯកសារទម្លាក់ចុះ GRUB ។"
 _eac2_err_cachyos_settings="ឧបករណ៍រៀបចំ CachyOS EAC បាត់។ សូមដំឡើង ឬធ្វើបច្ចុប្បន្នភាព cachyos-settings (1.4.4 ឬថ្មីជាងនេះ) បន្ទាប់មកដំណើរការស្គ្រីបនេះម្តងទៀត។"
 _eac2_err_cachyos_setup="ការរៀបចំ CachyOS EAC មិនបានបញ្ចប់ទេ។ ពិនិត្យលទ្ធផលស្ថានីយ ដោះស្រាយបញ្ហាដែលបានរាយការណ៍ បន្ទាប់មកដំណើរការស្គ្រីបនេះម្តងទៀត។"
+_eac2_err_cachyos_setup_mode="firmware មិននៅក្នុង Setup Mode ទេ ហើយមិនមានកូនសោ sbctl ដែល eac-setup អាចប្រើដើម្បីបន្ថែម CachyOS EAC CA នោះទេ។ ចាប់ផ្ដើមឡើងវិញទៅកាន់ការកំណត់ firmware ដោយប្រើ 'systemctl reboot --firmware-setup' លុប ឬកំណត់ឡើងវិញនូវកូនសោ Secure Boot ដើម្បីចូលទៅក្នុង Setup Mode (ទុក Secure Boot ឲ្យបិទ) បន្ទាប់មកដំណើរការស្គ្រីបនេះម្តងទៀត។"
 _eac2_attention_cachyos_status="ស្ថានភាព CachyOS EAC៖ ដំណើរការ 'sudo eac-setup' ហើយដោះស្រាយការត្រួតពិនិត្យដែលបរាជ័យ។"
 _eac2_report_cachyos_pending="ធាតុចាប់ផ្ដើម CachyOS EAC រួចរាល់។ ចាប់ផ្ដើមវាដោយ 'sudo eac-setup boot' (ឬធាតុម៉ឺនុយ 'Reboot into Easy Anti-Cheat') បន្ទាប់មកដំណើរការស្គ្រីបនេះម្តងទៀត ដើម្បីផ្ទៀងផ្ទាត់ខឺណែល EAC។"
 _eac2_err_kernelstub="មិនអាចធ្វើបច្ចុប្បន្នភាពអាគុយម៉ង់ខឺណែលតាមរយៈ kernelstub ។"

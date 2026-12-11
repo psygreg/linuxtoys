@@ -260,6 +260,7 @@ _eac2_err_grub_old="Tämä GRUB-versio ei lue /etc/default/grub.d. Päivitä GRU
 _eac2_err_write_cfg="GRUB-pudotustiedoston kirjoittaminen epäonnistui."
 _eac2_err_cachyos_settings="CachyOS EAC -asennustyökalut puuttuvat. Asenna tai päivitä cachyos-settings (1.4.4 tai uudempi) ja suorita tämä skripti uudelleen."
 _eac2_err_cachyos_setup="CachyOS EAC -asennus ei valmistunut. Tarkista päätteen tuloste, korjaa ilmoitettu ongelma ja suorita tämä skripti uudelleen."
+_eac2_err_cachyos_setup_mode="Firmware ei ole Setup Mode -tilassa, eikä sbctl-avaimia ole, joilla eac-setup voisi lisätä CachyOS EAC -CA:n. Käynnistä uudelleen firmware-asetuksiin komennolla 'systemctl reboot --firmware-setup', poista tai nollaa Secure Boot -avaimet päästäksesi Setup Modeen (pidä Secure Boot poissa käytöstä) ja suorita tämä skripti uudelleen."
 _eac2_attention_cachyos_status="CachyOS EAC -tila: suorita 'sudo eac-setup' ja korjaa epäonnistuneet tarkistukset."
 _eac2_report_cachyos_pending="CachyOS EAC -käynnistysmerkintä on valmis. Käynnistä se komennolla 'sudo eac-setup boot' (tai valikon merkinnällä 'Reboot into Easy Anti-Cheat') ja suorita tämä skripti uudelleen EAC-ytimen tarkistamiseksi."
 _eac2_err_kernelstub="Ytimen argumentteja ei voi päivittää kernelstub:n kautta."

@@ -259,6 +259,7 @@ _eac2_err_grub_old="Bu GRUB sürümü /etc/default/grub.d'i okumaz. GRUB'i günc
 _eac2_err_write_cfg="GRUB açılır dosyası yazılamadı."
 _eac2_err_cachyos_settings="CachyOS EAC kurulum araçları eksik. cachyos-settings paketini (1.4.4 veya daha yeni) kurun ya da güncelleyin, ardından bu betiği yeniden çalıştırın."
 _eac2_err_cachyos_setup="CachyOS EAC kurulumu tamamlanmadı. Terminal çıktısını inceleyin, bildirilen sorunu düzeltin, ardından bu betiği yeniden çalıştırın."
+_eac2_err_cachyos_setup_mode="Aygıt yazılımı Setup Mode'da değil ve eac-setup'un CachyOS EAC CA'sını eklemesi için sbctl anahtarları yok. 'systemctl reboot --firmware-setup' ile aygıt yazılımı ayarlarına yeniden başlayın, Setup Mode'a girmek için Secure Boot anahtarlarını silin ya da sıfırlayın (Secure Boot'u devre dışı bırakılmış tutun), ardından bu betiği yeniden çalıştırın."
 _eac2_attention_cachyos_status="CachyOS EAC durumu: 'sudo eac-setup' komutunu çalıştırın ve başarısız denetimleri düzeltin."
 _eac2_report_cachyos_pending="CachyOS EAC önyükleme girdisi hazır. 'sudo eac-setup boot' (veya 'Reboot into Easy Anti-Cheat' menü girdisi) ile önyükleyin, ardından EAC çekirdeğini doğrulamak için bu betiği yeniden çalıştırın."
 _eac2_err_kernelstub="Çekirdek bağımsız değişkenleri kernelstub aracılığıyla güncellenemiyor."

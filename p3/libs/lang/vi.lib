@@ -259,6 +259,7 @@ _eac2_err_grub_old="Phiên bản GRUB này không đọc /etc/default/grub.d. C�
 _eac2_err_write_cfg="Không thể ghi tệp thả vào GRUB."
 _eac2_err_cachyos_settings="Thiếu công cụ thiết lập CachyOS EAC. Hãy cài đặt hoặc cập nhật cachyos-settings (1.4.4 trở lên), sau đó chạy lại tập lệnh này."
 _eac2_err_cachyos_setup="Quá trình thiết lập CachyOS EAC chưa hoàn tất. Hãy xem đầu ra của terminal, khắc phục sự cố được báo cáo, sau đó chạy lại tập lệnh này."
+_eac2_err_cachyos_setup_mode="Phần vững (firmware) không ở Setup Mode và không có khóa sbctl nào để eac-setup thêm CA của CachyOS EAC. Khởi động lại vào cài đặt phần vững bằng 'systemctl reboot --firmware-setup', xóa hoặc đặt lại các khóa Secure Boot để vào Setup Mode (giữ Secure Boot ở trạng thái tắt), sau đó chạy lại tập lệnh này."
 _eac2_attention_cachyos_status="Trạng thái CachyOS EAC: chạy 'sudo eac-setup' và khắc phục các kiểm tra không đạt."
 _eac2_report_cachyos_pending="Mục khởi động CachyOS EAC đã sẵn sàng. Khởi động bằng 'sudo eac-setup boot' (hoặc mục menu 'Reboot into Easy Anti-Cheat'), sau đó chạy lại tập lệnh này để xác minh nhân EAC."
 _eac2_err_kernelstub="Không thể cập nhật các đối số kernel thông qua kernelstub."

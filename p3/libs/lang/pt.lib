@@ -261,6 +261,7 @@ _eac2_err_grub_old="Esta versão do GRUB não lê /etc/default/grub.d. Atualize 
 _eac2_err_write_cfg="Falha ao gravar o arquivo drop-in do GRUB."
 _eac2_err_cachyos_settings="As ferramentas de configuração do CachyOS EAC estão ausentes. Instale ou atualize o cachyos-settings (1.4.4 ou mais recente) e execute este script novamente."
 _eac2_err_cachyos_setup="A configuração do CachyOS EAC não foi concluída. Revise a saída do terminal, corrija o problema relatado e execute este script novamente."
+_eac2_err_cachyos_setup_mode="O firmware não está no Setup Mode e não há chaves sbctl com as quais o eac-setup possa adicionar a CA do CachyOS EAC. Reinicie para as configurações do firmware com 'systemctl reboot --firmware-setup', apague ou redefina as chaves do Secure Boot para entrar no Setup Mode (mantenha o Secure Boot desativado) e execute este script novamente."
 _eac2_attention_cachyos_status="Status do CachyOS EAC: execute 'sudo eac-setup' e corrija as verificações com falha."
 _eac2_report_cachyos_pending="A entrada de boot do CachyOS EAC está pronta. Inicie por ela com 'sudo eac-setup boot' (ou pela entrada de menu 'Reboot into Easy Anti-Cheat') e execute este script novamente para verificar o kernel do EAC."
 _eac2_err_kernelstub="Não foi possível atualizar os argumentos do kernel pelo kernelstub."

@@ -260,6 +260,7 @@ _eac2_err_grub_old="Αυτή η έκδοση GRUB δεν διαβάζει /etc/d
 _eac2_err_write_cfg="Αποτυχία εγγραφής του αναπτυσσόμενου αρχείου GRUB."
 _eac2_err_cachyos_settings="Τα εργαλεία ρύθμισης CachyOS EAC λείπουν. Εγκαταστήστε ή ενημερώστε το cachyos-settings (1.4.4 ή νεότερο) και εκτελέστε ξανά αυτό το σενάριο."
 _eac2_err_cachyos_setup="Η ρύθμιση CachyOS EAC δεν ολοκληρώθηκε. Ελέγξτε την έξοδο του τερματικού, διορθώστε το αναφερόμενο πρόβλημα και εκτελέστε ξανά αυτό το σενάριο."
+_eac2_err_cachyos_setup_mode="Το firmware δεν βρίσκεται σε Setup Mode και δεν υπάρχουν κλειδιά sbctl με τα οποία το eac-setup μπορεί να προσθέσει το CA του CachyOS EAC. Κάντε επανεκκίνηση στις ρυθμίσεις του firmware με 'systemctl reboot --firmware-setup', διαγράψτε ή επαναφέρετε τα κλειδιά του Secure Boot για να μπείτε στο Setup Mode (κρατήστε το Secure Boot απενεργοποιημένο) και εκτελέστε ξανά αυτό το σενάριο."
 _eac2_attention_cachyos_status="Κατάσταση CachyOS EAC: εκτελέστε 'sudo eac-setup' και διορθώστε τους αποτυχημένους ελέγχους."
 _eac2_report_cachyos_pending="Η καταχώριση εκκίνησης CachyOS EAC είναι έτοιμη. Εκκινήστε την με 'sudo eac-setup boot' (ή την καταχώριση μενού 'Reboot into Easy Anti-Cheat') και εκτελέστε ξανά αυτό το σενάριο για να επαληθεύσετε τον πυρήνα EAC."
 _eac2_err_kernelstub="Δεν είναι δυνατή η ενημέρωση των ορισμάτων του πυρήνα μέσω kernelstub."

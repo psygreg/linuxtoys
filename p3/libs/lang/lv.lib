@@ -260,6 +260,7 @@ _eac2_err_grub_old="Šī GRUB versija nelasa /etc/default/grub.d. Atjauniniet GR
 _eac2_err_write_cfg="Neizdevās uzrakstīt GRUB nolaižamo failu."
 _eac2_err_cachyos_settings="Trūkst CachyOS EAC iestatīšanas rīku. Instalējiet vai atjauniniet cachyos-settings (1.4.4 vai jaunāku) un pēc tam vēlreiz palaidiet šo skriptu."
 _eac2_err_cachyos_setup="CachyOS EAC iestatīšana netika pabeigta. Pārbaudiet termināļa izvadi, izlabojiet ziņoto problēmu un pēc tam vēlreiz palaidiet šo skriptu."
+_eac2_err_cachyos_setup_mode="Aparatūras aprīkojums (firmware) nav Setup Mode režīmā un nav sbctl atslēgu, ar kurām eac-setup varētu pievienot CachyOS EAC CA. Restartējiet aparatūras aprīkojuma iestatījumos ar 'systemctl reboot --firmware-setup', izdzēsiet vai atiestatiet Secure Boot atslēgas, lai ieietu Setup Mode (atstājiet Secure Boot atspējotu), un pēc tam vēlreiz palaidiet šo skriptu."
 _eac2_attention_cachyos_status="CachyOS EAC statuss: palaidiet 'sudo eac-setup' un izlabojiet neveiksmīgās pārbaudes."
 _eac2_report_cachyos_pending="CachyOS EAC sāknēšanas ieraksts ir gatavs. Sāknējiet to ar 'sudo eac-setup boot' (vai izvēlnes ierakstu 'Reboot into Easy Anti-Cheat') un pēc tam vēlreiz palaidiet šo skriptu, lai pārbaudītu EAC kodolu."
 _eac2_err_kernelstub="Nevar atjaunināt kodola argumentus, izmantojot kernelstub."

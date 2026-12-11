@@ -259,6 +259,7 @@ _eac2_err_grub_old="이 GRUB 버전은 /etc/default/grub.d를 읽지 않습니�
 _eac2_err_write_cfg="GRUB 드롭인 파일을 작성하지 못했습니다."
 _eac2_err_cachyos_settings="CachyOS EAC 설정 도구가 없습니다. cachyos-settings(1.4.4 이상)를 설치하거나 업데이트한 후 이 스크립트를 다시 실행하세요."
 _eac2_err_cachyos_setup="CachyOS EAC 설정이 완료되지 않았습니다. 터미널 출력을 확인하고 보고된 문제를 해결한 후 이 스크립트를 다시 실행하세요."
+_eac2_err_cachyos_setup_mode="펌웨어가 Setup Mode에 있지 않으며 eac-setup이 CachyOS EAC CA를 추가하는 데 사용할 sbctl 키가 없습니다. 'systemctl reboot --firmware-setup'으로 펌웨어 설정으로 재부팅하고, Setup Mode로 진입하기 위해 Secure Boot 키를 삭제하거나 재설정하고(Secure Boot는 비활성 상태로 유지), 이 스크립트를 다시 실행하세요."
 _eac2_attention_cachyos_status="CachyOS EAC 상태: 'sudo eac-setup'을 실행하고 실패한 검사를 수정하세요."
 _eac2_report_cachyos_pending="CachyOS EAC 부팅 항목이 준비되었습니다. 'sudo eac-setup boot'(또는 'Reboot into Easy Anti-Cheat' 메뉴 항목)로 부팅한 후 EAC 커널을 확인하려면 이 스크립트를 다시 실행하세요."
 _eac2_err_kernelstub="kernelstub를 통해 커널 인수를 업데이트할 수 없습니다."

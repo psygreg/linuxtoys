@@ -260,6 +260,7 @@ _eac2_err_grub_old="هذا الإصدار GRUB لا يقرأ /etc/default/grub.d
 _eac2_err_write_cfg="فشل في كتابة الملف المنسدل GRUB."
 _eac2_err_cachyos_settings="أدوات إعداد CachyOS EAC مفقودة. ثبّت أو حدّث cachyos-settings (الإصدار 1.4.4 أو أحدث)، ثم أعد تشغيل هذا السكربت."
 _eac2_err_cachyos_setup="لم يكتمل إعداد CachyOS EAC. راجع مخرجات الطرفية، وأصلح المشكلة المبلّغ عنها، ثم أعد تشغيل هذا السكربت."
+_eac2_err_cachyos_setup_mode="البرنامج الثابت ليس في Setup Mode ولا توجد مفاتيح sbctl ليضيف بها eac-setup شهادة CA الخاصة بـ CachyOS EAC. أعد التشغيل إلى إعدادات البرنامج الثابت باستخدام 'systemctl reboot --firmware-setup'، واحذف أو أعد تعيين مفاتيح Secure Boot للدخول إلى Setup Mode (مع إبقاء Secure Boot معطلاً)، ثم شغّل هذا السكربت مرة أخرى."
 _eac2_attention_cachyos_status="حالة CachyOS EAC: شغّل 'sudo eac-setup' وأصلح الفحوصات الفاشلة."
 _eac2_report_cachyos_pending="مدخل إقلاع CachyOS EAC جاهز. أقلع منه باستخدام 'sudo eac-setup boot' (أو مدخل القائمة 'Reboot into Easy Anti-Cheat')، ثم أعد تشغيل هذا السكربت للتحقق من نواة EAC."
 _eac2_err_kernelstub="غير قادر على تحديث وسيطات kernel من خلال kernelstub."

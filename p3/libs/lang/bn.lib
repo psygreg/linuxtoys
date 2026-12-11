@@ -259,6 +259,7 @@ _eac2_err_grub_old="এই GRUB সংস্করণটি /etc/default/grub.d 
 _eac2_err_write_cfg="GRUB ড্রপ-ইন ফাইল লিখতে ব্যর্থ হয়েছে৷"
 _eac2_err_cachyos_settings="CachyOS EAC সেটআপ টুল অনুপস্থিত। cachyos-settings (1.4.4 বা নতুন) ইনস্টল বা আপডেট করুন, তারপর এই স্ক্রিপ্টটি আবার চালান।"
 _eac2_err_cachyos_setup="CachyOS EAC সেটআপ সম্পূর্ণ হয়নি। টার্মিনাল আউটপুট পরীক্ষা করুন, রিপোর্ট করা সমস্যাটি ঠিক করুন, তারপর এই স্ক্রিপ্টটি আবার চালান।"
+_eac2_err_cachyos_setup_mode="ফার্মওয়্যার Setup Mode-এ নেই এবং eac-setup দ্বারা CachyOS EAC CA যোগ করার জন্য কোনো sbctl কী নেই। 'systemctl reboot --firmware-setup' দিয়ে ফার্মওয়্যার সেটিংসে রিবুট করুন, Setup Mode-এ প্রবেশ করতে Secure Boot কীগুলি মুছে ফেলুন বা রিসেট করুন (Secure Boot নিষ্ক্রিয় রাখুন), তারপর এই স্ক্রিপ্টটি আবার চালান।"
 _eac2_attention_cachyos_status="CachyOS EAC অবস্থা: 'sudo eac-setup' চালান এবং ব্যর্থ পরীক্ষাগুলি ঠিক করুন।"
 _eac2_report_cachyos_pending="CachyOS EAC বুট এন্ট্রি প্রস্তুত। 'sudo eac-setup boot' (অথবা 'Reboot into Easy Anti-Cheat' মেনু এন্ট্রি) দিয়ে বুট করুন, তারপর EAC কার্নেল যাচাই করতে এই স্ক্রিপ্টটি আবার চালান।"
 _eac2_err_kernelstub="kernelstub এর মাধ্যমে কার্নেল আর্গুমেন্ট আপডেট করতে অক্ষম।"

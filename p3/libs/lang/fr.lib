@@ -260,6 +260,7 @@ _eac2_err_grub_old="Cette version GRUB ne lit pas /etc/default/grub.d. Mettez à
 _eac2_err_write_cfg="Échec de l'écriture du fichier d'insertion GRUB."
 _eac2_err_cachyos_settings="Les outils d'installation de CachyOS EAC sont manquants. Installez ou mettez à jour cachyos-settings (1.4.4 ou version ultérieure), puis exécutez à nouveau ce script."
 _eac2_err_cachyos_setup="L'installation de CachyOS EAC ne s'est pas terminée. Examinez la sortie du terminal, corrigez le problème signalé, puis exécutez à nouveau ce script."
+_eac2_err_cachyos_setup_mode="Le micrologiciel n'est pas en Setup Mode et il n'y a aucune clé sbctl avec laquelle eac-setup puisse ajouter le CA de CachyOS EAC. Redémarrez dans les paramètres du micrologiciel avec 'systemctl reboot --firmware-setup', supprimez ou réinitialisez les clés Secure Boot pour passer en Setup Mode (laissez Secure Boot désactivé), puis exécutez à nouveau ce script."
 _eac2_attention_cachyos_status="État de CachyOS EAC : exécutez 'sudo eac-setup' et corrigez les contrôles échoués."
 _eac2_report_cachyos_pending="L'entrée de démarrage CachyOS EAC est prête. Démarrez-la avec 'sudo eac-setup boot' (ou l'entrée de menu 'Reboot into Easy Anti-Cheat'), puis exécutez à nouveau ce script pour vérifier le noyau EAC."
 _eac2_err_kernelstub="Impossible de mettre à jour les arguments du noyau via kernelstub."

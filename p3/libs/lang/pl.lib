@@ -260,6 +260,7 @@ _eac2_err_grub_old="Ta wersja GRUB nie czyta /etc/default/grub.d. Zaktualizuj GR
 _eac2_err_write_cfg="Nie udało się zapisać pliku rozwijanego GRUB."
 _eac2_err_cachyos_settings="Brak narzędzi konfiguracji CachyOS EAC. Zainstaluj lub zaktualizuj cachyos-settings (1.4.4 lub nowszy), a następnie uruchom ponownie ten skrypt."
 _eac2_err_cachyos_setup="Konfiguracja CachyOS EAC nie została ukończona. Sprawdź dane wyjściowe terminala, napraw zgłoszony problem, a następnie uruchom ponownie ten skrypt."
+_eac2_err_cachyos_setup_mode="Oprogramowanie układowe nie jest w Setup Mode, a nie ma kluczy sbctl, za pomocą których eac-setup mógłby dodać CA CachyOS EAC. Uruchom ponownie do ustawień oprogramowania układowego za pomocą 'systemctl reboot --firmware-setup', usuń lub zresetuj klucze Secure Boot, aby wejść do Setup Mode (pozostaw Secure Boot wyłączony), a następnie uruchom ponownie ten skrypt."
 _eac2_attention_cachyos_status="Stan CachyOS EAC: uruchom 'sudo eac-setup' i napraw nieudane kontrole."
 _eac2_report_cachyos_pending="Wpis rozruchowy CachyOS EAC jest gotowy. Uruchom go za pomocą 'sudo eac-setup boot' (lub wpisu menu 'Reboot into Easy Anti-Cheat'), a następnie uruchom ponownie ten skrypt, aby zweryfikować jądro EAC."
 _eac2_err_kernelstub="Nie można zaktualizować argumentów jądra za pomocą kernelstub."

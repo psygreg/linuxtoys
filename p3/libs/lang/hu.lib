@@ -260,6 +260,7 @@ _eac2_err_grub_old="Ez a GRUB verzió nem olvassa be a /etc/default/grub.d-et. F
 _eac2_err_write_cfg="Nem sikerült írni a GRUB beugró fájlt."
 _eac2_err_cachyos_settings="A CachyOS EAC beállítási eszközei hiányoznak. Telepítse vagy frissítse a cachyos-settings csomagot (1.4.4 vagy újabb), majd futtassa újra ezt a szkriptet."
 _eac2_err_cachyos_setup="A CachyOS EAC beállítása nem fejeződött be. Nézze át a terminál kimenetét, javítsa a jelentett problémát, majd futtassa újra ezt a szkriptet."
+_eac2_err_cachyos_setup_mode="A firmware nincs Setup Mode-ban, és nincsenek sbctl kulcsok, amelyekkel az eac-setup hozzáadhatná a CachyOS EAC CA-t. Indítsa újra a firmware beállításaiba a 'systemctl reboot --firmware-setup' paranccsal, törölje vagy állítsa alaphelyzetbe a Secure Boot kulcsokat a Setup Mode-ba való belépéshez (hagyja a Secure Bootot letiltva), majd futtassa újra ezt a szkriptet."
 _eac2_attention_cachyos_status="CachyOS EAC állapot: futtassa a 'sudo eac-setup' parancsot, és javítsa a sikertelen ellenőrzéseket."
 _eac2_report_cachyos_pending="A CachyOS EAC indítási bejegyzése elkészült. Indítsa el a 'sudo eac-setup boot' paranccsal (vagy a 'Reboot into Easy Anti-Cheat' menüponttal), majd futtassa újra ezt a szkriptet az EAC kernel ellenőrzéséhez."
 _eac2_err_kernelstub="Nem lehet frissíteni a kernel argumentumokat a kernelstub segítségével."

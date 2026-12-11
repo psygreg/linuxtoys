@@ -259,6 +259,7 @@ _eac2_err_grub_old="Þessi GRUB útgáfa les ekki /etc/default/grub.d. Uppfærð
 _eac2_err_write_cfg="Mistókst að skrifa GRUB innskráningarskrána."
 _eac2_err_cachyos_settings="CachyOS EAC uppsetningartólin vantar. Settu upp eða uppfærðu cachyos-settings (1.4.4 eða nýrra) og keyrðu síðan þetta skriftu aftur."
 _eac2_err_cachyos_setup="CachyOS EAC uppsetningunni lauk ekki. Farðu yfir útkomuna í skjáherminum, lagaðu tilkynnta vandamálið og keyrðu síðan þetta skriftu aftur."
+_eac2_err_cachyos_setup_mode="Fastbúnaðurinn er ekki í Setup Mode og engir sbctl lyklar eru til sem eac-setup getur notað til að bæta CachyOS EAC CA við. Endurræstu í stillingar fastbúnaðarins með 'systemctl reboot --firmware-setup', eyð eða endurstillu Secure Boot lyklana til að komast í Setup Mode (haltu Secure Boot óvirkt), og keyrðu síðan þetta skriftu aftur."
 _eac2_attention_cachyos_status="CachyOS EAC staða: keyrðu 'sudo eac-setup' og lagaðu prófin sem mistókust."
 _eac2_report_cachyos_pending="CachyOS EAC ræsingarfærslan er tilbúin. Ræstu hana með 'sudo eac-setup boot' (eða valmyndarfærslunni 'Reboot into Easy Anti-Cheat') og keyrðu síðan þetta skriftu aftur til að staðfesta EAC kjarnann."
 _eac2_err_kernelstub="Ekki er hægt að uppfæra kjarnabreyturnar í gegnum kernelstub."

@@ -260,6 +260,7 @@ _eac2_err_grub_old="เวอร์ชัน GRUB นี้ไม่ได้อ
 _eac2_err_write_cfg="ไม่สามารถเขียนไฟล์ดรอปอิน GRUB"
 _eac2_err_cachyos_settings="ไม่มีเครื่องมือตั้งค่า CachyOS EAC ติดตั้งหรืออัปเดต cachyos-settings (1.4.4 หรือใหม่กว่า) แล้วรันสคริปต์นี้อีกครั้ง"
 _eac2_err_cachyos_setup="การตั้งค่า CachyOS EAC ไม่เสร็จสมบูรณ์ ตรวจสอบเอาต์พุตของเทอร์มินัล แก้ไขปัญหาที่รายงาน แล้วรันสคริปต์นี้อีกครั้ง"
+_eac2_err_cachyos_setup_mode="เฟิร์มแวร์ไม่ได้อยู่ใน Setup Mode และไม่มีคีย์ sbctl ที่ eac-setup จะใช้เพิ่ม CA ของ CachyOS EAC รีบูตเข้าสู่การตั้งค่าเฟิร์มแวร์ด้วย 'systemctl reboot --firmware-setup' ลบหรือรีเซ็ตคีย์ Secure Boot เพื่อเข้าสู่ Setup Mode (เปิด Secure Boot ทิ้งไว้ในสถานะปิด) แล้วรันสคริปต์นี้อีกครั้ง"
 _eac2_attention_cachyos_status="สถานะ CachyOS EAC: รัน 'sudo eac-setup' และแก้ไขการตรวจสอบที่ล้มเหลว"
 _eac2_report_cachyos_pending="รายการบูต CachyOS EAC พร้อมแล้ว บูตด้วย 'sudo eac-setup boot' (หรือรายการเมนู 'Reboot into Easy Anti-Cheat') แล้วรันสคริปต์นี้อีกครั้งเพื่อตรวจสอบเคอร์เนล EAC"
 _eac2_err_kernelstub="ไม่สามารถอัปเดตอาร์กิวเมนต์เคอร์เนลผ่าน kernelstub"

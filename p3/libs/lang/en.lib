@@ -267,6 +267,7 @@ _eac2_err_kernelstub="Unable to update the kernel arguments through kernelstub."
 _eac2_err_cachyos_settings="The CachyOS EAC setup tools are missing. Install or update cachyos-settings (1.4.4 or newer), then run this script again."
 _eac2_err_cachyos_driver="CachyOS could not switch the NVIDIA driver from DKMS to the prebuilt kernel modules. Update the system, then run this script again."
 _eac2_err_cachyos_setup="The CachyOS EAC setup did not complete. Review the terminal output, fix the reported issue, then run this script again."
+_eac2_err_cachyos_setup_mode="The firmware is not in Setup Mode and there are no sbctl keys for eac-setup to add the CachyOS EAC CA with. Reboot into the firmware settings with 'systemctl reboot --firmware-setup', delete or reset the Secure Boot keys to enter Setup Mode (keep Secure Boot disabled), then run this script again."
 _eac2_attention_cachyos_status="CachyOS EAC status: run 'sudo eac-setup' and fix the failed checks."
 _eac2_report_cachyos_pending="The CachyOS EAC boot entry is ready. Boot it with 'sudo eac-setup boot' (or the 'Reboot into Easy Anti-Cheat' menu entry), then run this script again to verify the EAC kernel."
 

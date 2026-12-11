@@ -258,6 +258,7 @@ _eac2_err_grub_old="Энэ GRUB хувилбар нь /etc/default/grub.d-г у�
 _eac2_err_write_cfg="GRUB унадаг файлыг бичиж чадсангүй."
 _eac2_err_cachyos_settings="CachyOS EAC тохируулгын хэрэгслүүд байхгүй байна. cachyos-settings (1.4.4 буюу түүнээс шинэ)-ийг суулгах эсвэл шинэчлээд, дараа нь энэ скриптийг дахин ажиллуулна уу."
 _eac2_err_cachyos_setup="CachyOS EAC тохируулга дуусаагүй. Терминалын гаралтыг шалгаж, мэдээлсэн асуудлыг засаад, дараа нь энэ скриптийг дахин ажиллуулна уу."
+_eac2_err_cachyos_setup_mode="Firmware нь Setup Mode-д байхгүй бөгөөд eac-setup нь CachyOS EAC CA-г нэмэхэд ашиглах sbctl түлхүүр байхгүй байна. 'systemctl reboot --firmware-setup' ашиглан firmware тохиргоонд дахин ачаална уу, Setup Mode руу орохын тулд Secure Boot түлхүүрүүдийг устгах эсвэл дахин тохируулаарай (Secure Boot-ыг идэвхгүй байлгана уу), дараа нь энэ скриптийг дахин ажиллуулна уу."
 _eac2_attention_cachyos_status="CachyOS EAC төлөв: 'sudo eac-setup'-ийг ажиллуулж, бүтэлгүйтсэн шалгалтуудыг засна уу."
 _eac2_report_cachyos_pending="CachyOS EAC-ийн ачаалах бичлэг бэлэн болсон. Үүнийг 'sudo eac-setup boot' (эсвэл 'Reboot into Easy Anti-Cheat' цэсийн бичлэг)-ээр ачаалж, дараа нь EAC цөмийг шалгахын тулд энэ скриптийг дахин ажиллуулна уу."
 _eac2_err_kernelstub="Цөмийн аргументуудыг kernelstub-ээр шинэчлэх боломжгүй."

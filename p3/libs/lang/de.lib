@@ -260,6 +260,7 @@ _eac2_err_grub_old="Diese GRUB-Version liest /etc/default/grub.d nicht. Aktualis
 _eac2_err_write_cfg="Das Schreiben der Drop-In-Datei GRUB ist fehlgeschlagen."
 _eac2_err_cachyos_settings="Die CachyOS-EAC-Setup-Tools fehlen. Installieren oder aktualisieren Sie cachyos-settings (1.4.4 oder neuer) und führen Sie dieses Skript dann erneut aus."
 _eac2_err_cachyos_setup="Das CachyOS-EAC-Setup wurde nicht abgeschlossen. Prüfen Sie die Terminalausgabe, beheben Sie das gemeldete Problem und führen Sie dieses Skript dann erneut aus."
+_eac2_err_cachyos_setup_mode="Die Firmware befindet sich nicht im Setup Mode, und es gibt keine sbctl-Schlüssel, mit denen eac-setup die CachyOS-EAC-CA hinzufügen könnte. Starten Sie mit 'systemctl reboot --firmware-setup' in die Firmware-Einstellungen neu, löschen oder setzen Sie die Schlüssel von Secure Boot zurück, um in den Setup Mode zu gelangen (lassen Sie Secure Boot deaktiviert), und führen Sie dann dieses Skript erneut aus."
 _eac2_attention_cachyos_status="CachyOS-EAC-Status: Führen Sie 'sudo eac-setup' aus und beheben Sie die fehlgeschlagenen Prüfungen."
 _eac2_report_cachyos_pending="Der CachyOS-EAC-Boot-Eintrag ist bereit. Starten Sie ihn mit 'sudo eac-setup boot' (oder dem Menüeintrag 'Reboot into Easy Anti-Cheat') und führen Sie dieses Skript dann erneut aus, um den EAC-Kernel zu überprüfen."
 _eac2_err_kernelstub="Die Kernel-Argumente können nicht über kernelstub aktualisiert werden."

@@ -260,6 +260,7 @@ _eac2_err_grub_old="Denne GRUB-versjonen leser ikke /etc/default/grub.d. Oppdate
 _eac2_err_write_cfg="Kunne ikke skrive GRUB drop-in-filen."
 _eac2_err_cachyos_settings="Verktøyene for CachyOS EAC-oppsett mangler. Installer eller oppdater cachyos-settings (1.4.4 eller nyere), og kjør deretter dette skriptet på nytt."
 _eac2_err_cachyos_setup="CachyOS EAC-oppsettet ble ikke fullført. Se gjennom terminalutdataene, rett opp det rapporterte problemet, og kjør deretter dette skriptet på nytt."
+_eac2_err_cachyos_setup_mode="Fastvaren er ikke i Setup Mode, og det finnes ingen sbctl-nøkler som eac-setup kan legge til CachyOS EAC-CA-en med. Start på nytt inn i fastvareinnstillingene med 'systemctl reboot --firmware-setup', slett eller nullstill Secure Boot-nøklene for å komme inn i Setup Mode (hold Secure Boot deaktivert), og kjør deretter dette skriptet på nytt."
 _eac2_attention_cachyos_status="CachyOS EAC-status: kjør 'sudo eac-setup' og rett opp de mislykkede kontrollene."
 _eac2_report_cachyos_pending="CachyOS EAC-oppføringen for oppstart er klar. Start den med 'sudo eac-setup boot' (eller menyoppføringen 'Reboot into Easy Anti-Cheat'), og kjør deretter dette skriptet på nytt for å bekrefte EAC-kjernen."
 _eac2_err_kernelstub="Kan ikke oppdatere kjerneargumentene gjennom kernelstub."

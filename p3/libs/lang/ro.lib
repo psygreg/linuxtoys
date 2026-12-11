@@ -258,6 +258,7 @@ _eac2_err_grub_old="Această versiune GRUB nu citește /etc/default/grub.d. Actu
 _eac2_err_write_cfg="Nu s-a putut scrie fișierul drop-in GRUB."
 _eac2_err_cachyos_settings="Instrumentele de configurare CachyOS EAC lipsesc. Instalați sau actualizați cachyos-settings (1.4.4 sau mai nou), apoi rulați din nou acest script."
 _eac2_err_cachyos_setup="Configurarea CachyOS EAC nu s-a finalizat. Verificați ieșirea terminalului, remediați problema raportată, apoi rulați din nou acest script."
+_eac2_err_cachyos_setup_mode="Firmware-ul nu este în Setup Mode și nu există chei sbctl cu care eac-setup să adauge CA-ul CachyOS EAC. Reporniți în setările firmware-ului cu 'systemctl reboot --firmware-setup', ștergeți sau resetați cheile Secure Boot pentru a intra în Setup Mode (lăsați Secure Boot dezactivat), apoi rulați din nou acest script."
 _eac2_attention_cachyos_status="Starea CachyOS EAC: rulați 'sudo eac-setup' și remediați verificările eșuate."
 _eac2_report_cachyos_pending="Intrarea de pornire CachyOS EAC este pregătită. Porniți-o cu 'sudo eac-setup boot' (sau cu intrarea de meniu 'Reboot into Easy Anti-Cheat'), apoi rulați din nou acest script pentru a verifica kernelul EAC."
 _eac2_err_kernelstub="Nu se pot actualiza argumentele kernelului prin kernelstub."

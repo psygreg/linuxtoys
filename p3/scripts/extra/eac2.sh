@@ -48,6 +48,7 @@ _lang_
 : "${_eac2_err_cachyos_settings:=The CachyOS EAC setup tools are missing. Install or update cachyos-settings (1.4.4 or newer), then run this script again.}"
 : "${_eac2_err_cachyos_driver:=CachyOS could not switch the NVIDIA driver from DKMS to the prebuilt kernel modules. Update the system, then run this script again.}"
 : "${_eac2_err_cachyos_setup:=The CachyOS EAC setup did not complete. Review the terminal output, fix the reported issue, then run this script again.}"
+: "${_eac2_err_cachyos_setup_mode:=The firmware is not in Setup Mode and there are no sbctl keys for eac-setup to add the CachyOS EAC CA with. Reboot into the firmware settings with 'systemctl reboot --firmware-setup', delete or reset the Secure Boot keys to enter Setup Mode (keep Secure Boot disabled), then run this script again.}"
 : "${_eac2_attention_cachyos_status:=CachyOS EAC status: run 'sudo eac-setup' and fix the failed checks.}"
 : "${_eac2_report_cachyos_pending:=The CachyOS EAC boot entry is ready. Boot it with 'sudo eac-setup boot' (or the 'Reboot into Easy Anti-Cheat' menu entry), then run this script again to verify the EAC kernel.}"
 
@@ -97,8 +98,11 @@ EAC2_FLATPAK_SERVICE_ERROR=""
 EAC2_FLATPAK_SERVICE_READY=0
 EAC2_CACHYOS_DRIVER_ERROR=""
 EAC2_CACHYOS_SETUP_ERROR=""
+EAC2_CACHYOS_SETUP_BLOCKED=0
 EAC2_CACHYOS_STATUS_READY=0
 EAC2_MODULES_DIR="${EAC2_MODULES_DIR:-/usr/lib/modules}"
+EAC2_EFIVARS_DIR="${EAC2_EFIVARS_DIR:-/sys/firmware/efi/efivars}"
+EAC2_SBCTL_KEYS_DIR="${EAC2_SBCTL_KEYS_DIR:-/var/lib/sbctl/keys}"
 
 _eac2_read() {
     [[ -r "$1" ]] && cat "$1" 2>/dev/null || true
@@ -209,6 +213,42 @@ eac2_build_required_args() {
     fi
 }
 
+# EFI variables carry four attribute bytes followed by the value. Read the
+# first value byte the same way eac-setup's secure_boot_state does.
+_eac2_efi_variable_value() {
+    local name="$1" var value
+    for var in "$EAC2_EFIVARS_DIR/$name-"*; do
+        [[ -e "$var" ]] || continue
+        value=$(od -An -t u1 -j 4 -N 1 "$var" 2>/dev/null | tr -d '[:space:]')
+        [[ "$value" =~ ^[0-9]+$ ]] || continue
+        printf '%s\n' "$value"
+        return 0
+    done
+    return 1
+}
+
+# Report 'enabled' when efivars or mokutil sees firmware Setup Mode, 'disabled'
+# when a source was readable without Setup Mode, and fail when neither source
+# could be read.
+_eac2_setup_mode_state() {
+    local value="" state=""
+    if value=$(_eac2_efi_variable_value SetupMode) && [[ "$value" == "1" ]]; then
+        printf 'enabled\n'
+        return 0
+    fi
+    if command -v mokutil >/dev/null 2>&1; then
+        # Keep any output; some mokutil builds exit non-zero even when they
+        # report the state.
+        state=$(mokutil --sb-state 2>&1 || true)
+        if [[ "${state,,}" == *"setup mode"* ]]; then
+            printf 'enabled\n'
+            return 0
+        fi
+    fi
+    [[ -n "$value" || -n "$state" ]] || return 1
+    printf 'disabled\n'
+}
+
 eac2_secure_boot_enabled() {
     local state value
     if command -v mokutil >/dev/null 2>&1; then
@@ -221,13 +261,8 @@ eac2_secure_boot_enabled() {
         [[ -n "$state" ]] && return 1
     fi
 
-    for state in /sys/firmware/efi/efivars/SecureBoot-*; do
-        [[ -e "$state" ]] || continue
-        value=$(od -An -t u1 -j 4 -N 1 "$state" 2>/dev/null | tr -d '[:space:]')
-        [[ "$value" == "1" ]] && return 0
-        return 1
-    done
-    return 1
+    value=$(_eac2_efi_variable_value SecureBoot) || return 1
+    [[ "$value" == "1" ]]
 }
 
 eac2_is_cachyos_eac_kernel() {
@@ -702,10 +737,35 @@ eac2_install_cachyos_eac_kernel() {
     EAC2_CHANGED=1
 }
 
+# eac-setup installs sbctl and its other tools before enroll_keys, and only
+# then installs the EAC kernel and runs its driver and boot-manager steps.
+# Detect the enrollment dead end before eac-setup changes anything so a rerun
+# can be blocked with the exact firmware step instead of producing a readiness
+# report full of downstream failures.
+eac2_cachyos_key_enrollment_ready() {
+    local state
+    if ! state=$(_eac2_setup_mode_state); then
+        # The firmware state could not be read; let eac-setup decide.
+        return 0
+    fi
+    [[ "$state" == "enabled" ]] && return 0
+    [[ -f "$EAC2_SBCTL_KEYS_DIR/KEK/KEK.key" && -f "$EAC2_SBCTL_KEYS_DIR/db/db.key" ]]
+}
+
 eac2_apply_cachyos() {
     local setup
 
     EAC2_CACHYOS_SETUP_ERROR=""
+    EAC2_CACHYOS_SETUP_BLOCKED=0
+    # eac-setup installs its tooling before enroll_keys, so check the firmware
+    # state first to keep a blocked run from installing packages or touching
+    # the boot configuration.
+    if ! eac2_cachyos_key_enrollment_ready; then
+        EAC2_CACHYOS_SETUP_ERROR="$_eac2_err_cachyos_setup_mode"
+        EAC2_CACHYOS_SETUP_BLOCKED=1
+        return 1
+    fi
+
     if ! setup=$(_eac2_command eac-setup); then
         pkg_install cachyos-settings || {
             EAC2_CACHYOS_SETUP_ERROR="$_eac2_err_cachyos_settings"
@@ -1069,6 +1129,15 @@ eac2_check_flatpak_service() {
 eac2_check_cachyos_status() {
     local tool output status line label failed=0
     EAC2_CACHYOS_STATUS_READY=0
+
+    # eac-status would only report downstream failures of an incomplete
+    # setup, so surface the firmware step that has to happen first.
+    if (( EAC2_CACHYOS_SETUP_BLOCKED )); then
+        _eac2_fail "CachyOS EAC key enrollment" \
+            "$EAC2_CACHYOS_SETUP_ERROR" \
+            "CachyOS EAC key enrollment: $EAC2_CACHYOS_SETUP_ERROR"
+        return
+    fi
 
     if [[ -n "$EAC2_CACHYOS_SETUP_ERROR" ]]; then
         _eac2_warn "CachyOS EAC setup" "$EAC2_CACHYOS_SETUP_ERROR" "$EAC2_CACHYOS_SETUP_ERROR"

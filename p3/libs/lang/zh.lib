@@ -259,6 +259,7 @@ _eac2_err_grub_old="这个GRUB版本不读取/etc/default/grub.d。更新 GRUB�
 _eac2_err_write_cfg="无法写入 GRUB 插入文件。"
 _eac2_err_cachyos_settings="缺少 CachyOS EAC 设置工具。请安装或更新 cachyos-settings（1.4.4 或更高版本），然后重新运行此脚本。"
 _eac2_err_cachyos_setup="CachyOS EAC 设置未完成。请查看终端输出，修复报告的问题，然后重新运行此脚本。"
+_eac2_err_cachyos_setup_mode="固件未处于 Setup Mode，且没有可供 eac-setup 用来添加 CachyOS EAC CA 的 sbctl 密钥。通过 'systemctl reboot --firmware-setup' 重新启动到固件设置，删除或重置 Secure Boot 密钥以进入 Setup Mode（保持 Secure Boot 处于禁用状态），然后重新运行此脚本。"
 _eac2_attention_cachyos_status="CachyOS EAC 状态：运行 'sudo eac-setup' 并修复未通过的检查。"
 _eac2_report_cachyos_pending="CachyOS EAC 启动项已准备好。使用 'sudo eac-setup boot'（或菜单项 'Reboot into Easy Anti-Cheat'）启动它，然后重新运行此脚本以验证 EAC 内核。"
 _eac2_err_kernelstub="无法通过 kernelstub 更新内核参数。"

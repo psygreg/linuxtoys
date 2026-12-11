@@ -259,6 +259,7 @@ _eac2_err_grub_old="Ushbu GRUB versiyasi /etc/default/grub.d ni o'qimaydi. GRUB-
 _eac2_err_write_cfg="GRUB ochiladigan faylni yozib bo'lmadi."
 _eac2_err_cachyos_settings="CachyOS EAC sozlash vositalari yo'q. cachyos-settings (1.4.4 yoki yangiroq) ni o'rnating yoki yangilang, so'ngra ushbu skriptni qayta ishga tushiring."
 _eac2_err_cachyos_setup="CachyOS EAC sozlash tugallanmadi. Terminal chiqishini ko'rib chiqing, bildirilgan muammoni tuzating, so'ngra ushbu skriptni qayta ishga tushiring."
+_eac2_err_cachyos_setup_mode="Firmware Setup Mode emas va eac-setup CachyOS EAC CA'ni qo'shish uchun sbctl kalitlari yo'q. 'systemctl reboot --firmware-setup' orqali firmware sozlamalariga qayta ishga tushiring, Setup Mode'ga kirish uchun Secure Boot kalitlarini o'chirib tashlang yoki qayta sozlang (Secure Boot o'chirilgan holatda qolsin), so'ngra ushbu skriptni qayta ishga tushiring."
 _eac2_attention_cachyos_status="CachyOS EAC holati: 'sudo eac-setup' ni ishga tushiring va muvaffaqiyatsiz tekshiruvlarni tuzating."
 _eac2_report_cachyos_pending="CachyOS EAC yuklash yozuvi tayyor. Uni 'sudo eac-setup boot' (yoki 'Reboot into Easy Anti-Cheat' menyu yozuvi) bilan yuklang, so'ngra EAC yadrosini tekshirish uchun ushbu skriptni qayta ishga tushiring."
 _eac2_err_kernelstub="kernelstub orqali yadro argumentlarini yangilab bo'lmadi."
