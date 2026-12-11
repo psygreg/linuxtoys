@@ -333,6 +333,24 @@ eac2_install_flatpak_service() {
     return 0
 }
 
+# The checks verify the TPM event log and the kernel image through
+# tpm2_eventlog and sbverify, which desktop systems such as Zorin and Ubuntu
+# do not ship by default. Install the packages that provide them before the
+# checks run, so a supported system is not stuck with unverifiable items;
+# pkg_install resolves the distro mapping, and a failure aborts the script
+# before anything was changed instead of leaving a half-installed state.
+# gregOS and the other rpm-ostree images carry both tools in the image, and
+# CachyOS owns these checks through eac-status, so neither needs this.
+eac2_install_verification_tools() {
+    local -a pkgs=(tpm2-tools)
+    if is_debian || is_ubuntu; then
+        pkgs+=(sbsigntool)
+    else
+        pkgs+=(sbsigntools)
+    fi
+    pkg_install "${pkgs[@]}"
+}
+
 eac2_dkms_modules() {
     command -v dkms >/dev/null 2>&1 || return 1
     dkms status 2>/dev/null
@@ -1021,19 +1039,42 @@ eac2_check_bpf() {
     fi
 }
 
+# Locate the image of the running kernel. Fedora, RHEL, SUSE and gregOS keep
+# it at /usr/lib/modules/<release>/vmlinuz and make it world-readable, while
+# Debian and Arch install it under /boot. Ubuntu and Zorin ship
+# /boot/vmlinuz-<release> as mode 0600, so an unprivileged search finds
+# nothing even on a perfectly supported system, and sbverify could not read
+# the image either. When no candidate is readable, re-probe the same list
+# through the root helper; askpass has already succeeded by the time the
+# checks run. EAC2_KERNEL_RELEASE overrides the running release for tests.
+eac2_find_kernel_image() {
+    local release="${EAC2_KERNEL_RELEASE:-$(uname -r)}"
+    local -a candidates=(
+        "/lib/modules/$release/vmlinuz"
+        "/boot/vmlinuz-$release"
+        "/boot/vmlinuz-linux"
+    )
+    local kernel
+    for kernel in "${candidates[@]}"; do
+        [[ -r "$kernel" ]] && { printf '%s\n' "$kernel"; return 0; }
+    done
+    # Root-owned images (Ubuntu 0600) are invisible to the unprivileged test.
+    for kernel in "${candidates[@]}"; do
+        sudo_ test -r "$kernel" && { printf '%s\n' "$kernel"; return 0; }
+    done
+    return 1
+}
+
 eac2_check_kernel_signature() {
     local kernel signers signer_name
     command -v sbverify >/dev/null 2>&1 || { _eac2_skip "Signed kernel" "sbverify is not installed."; return; }
 
-    kernel="/lib/modules/$(uname -r)/vmlinuz"
-    [[ -r "$kernel" ]] || kernel="/boot/vmlinuz-$(uname -r)"
-    [[ -r "$kernel" ]] || kernel="/boot/vmlinuz-linux"
-    if [[ ! -r "$kernel" ]]; then
+    if ! kernel=$(eac2_find_kernel_image); then
         _eac2_fail "Signed kernel" "Could not find the running kernel image." "$_eac2_attention_kernel_signature"
         return
     fi
 
-    if ! signers=$(sbverify --list "$kernel" 2>&1); then
+    if ! signers=$(sudo_ sbverify --list "$kernel" 2>&1); then
         _eac2_fail "Signed kernel" "Could not read the kernel's signatures." "$_eac2_attention_kernel_signature"
         return
     fi
@@ -1296,6 +1337,9 @@ eac2_main() {
         eac2_build_required_args
     fi
 
+    if ! is_cachy && ! is_ostree; then
+        eac2_install_verification_tools
+    fi
     eac2_install_flatpak_service
     eac2_apply
     if ! is_cachy; then
