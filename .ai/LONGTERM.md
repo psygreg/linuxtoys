@@ -83,6 +83,3 @@
 
 ## 2026-12-14 10:50 — session ses_d8be
 - The CachyOS mirror preflight (`_linuxtoys_prepare_session` in `p3/libs/linuxtoys.bash`) refreshes pacman databases through `_cachyos_sync_databases`, which loads `p3/libs/packages.bash` on demand (the preamble also serves raw-manager scripts without PACKAGE_OPS) and calls `pacman_transaction`, so a live db.lck holder is waited out and lock refusals are retried instead of aborting the mirror refresh; the bare `sudo_ pacman -Sy` is only the fallback when the library is unavailable.
-
-## 2026-12-14 10:50 — session ses_d8be
-- pacman 7 reports the db.lck refusal for a database sync as "failed to synchronize all databases (unable to lock database)" (pt_BR: "não foi possível travar a base de dados"), which `_pkg_lock_refused pacman` matches; the "failed to init transaction" wording belongs to full transactions.

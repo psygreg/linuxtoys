@@ -5,6 +5,7 @@ solbuild
 /result
 _catalog_rs.abi3.so
 liblinuxtoys_gui.so
+SHORTTERM.md
 
 # Python bytecode/cache
 __pycache__/
