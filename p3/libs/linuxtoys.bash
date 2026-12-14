@@ -1752,6 +1752,27 @@ run_list_hook() {
     source "$path"
 }
 
+# Refresh pacman's databases for the CachyOS mirror preflight.
+# The package library is loaded on demand because the preamble preflight also
+# serves scripts that never call a pkg_* helper (repos/multilib.sh drives pacman
+# itself), and its shared transaction is what makes a refresh safe: a live
+# /var/lib/pacman/db.lck holder is waited out and a diagnosed lock refusal is
+# retried, where the bare call this replaced aborted the whole mirror refresh
+# with "unable to lock database" as soon as another transaction (a second
+# runner, the update service, a terminal session) held the lock. The bare form
+# stays only as the floor when the library is missing from the installation.
+_cachyos_sync_databases () {
+    if ! declare -F pacman_transaction >/dev/null 2>&1 &&
+        [[ -r ${SCRIPT_DIR:-}/libs/packages.bash ]]; then
+        source "$SCRIPT_DIR/libs/packages.bash" >/dev/null 2>&1 || true
+    fi
+    if declare -F pacman_transaction >/dev/null 2>&1; then
+        pacman_transaction sudo_ pacman -Sy --noconfirm
+    else
+        sudo_ pacman -Sy --noconfirm
+    fi
+}
+
 # Run before user-triggered script code, through the canonical script preamble.
 # A private directory is shared by all runners in this application session.
 _linuxtoys_prepare_session() (
@@ -1781,7 +1802,8 @@ _linuxtoys_prepare_session() (
     # terminal viewer unless the operation fails (then show it for diagnosis).
     local rating_log
     rating_log=$(mktemp "$session_dir/cachyos-rating.XXXXXX") || rating_log=/dev/null
-    if { sudo_ cachyos-rate-mirrors && sudo_ pacman -Sy --noconfirm; } >"$rating_log" 2>&1; then
+    if { sudo_ cachyos-rate-mirrors &&
+         _cachyos_sync_databases; } >"$rating_log" 2>&1; then
         # Cache success only after both mirror rating and database refresh.
         [[ "$rating_log" == /dev/null ]] || rm -f -- "$rating_log"
         printf '0\n' > "$session_dir/cachyos-mirrors.status"
@@ -1791,6 +1813,17 @@ _linuxtoys_prepare_session() (
         rm -f -- "$session_dir/cachyos-mirrors.status"
         printf 'CachyOS mirror rating or package database synchronization failed (status %d). Output follows:\n' "$mirror_status" >&2
         cat "$rating_log" >&2
+        # The standby already waited out every live holder (status 124 is its
+        # timeout), so a database lock still present and held by nobody appears
+        # stale. Name the recovery: pacman's own hint only prints when it gets
+        # to start, which a timed-out standby never reaches.
+        if declare -F _pacman_lock_actively_held >/dev/null 2>&1 &&
+           { [[ "$mirror_status" -eq 124 ]] || _pkg_lock_refused pacman "$rating_log"; } &&
+           [[ -e /var/lib/pacman/db.lck ]] &&
+           ! _pacman_busy_manager >/dev/null 2>&1 &&
+           ! _pacman_lock_actively_held; then
+            printf 'Stale pacman database lock: /var/lib/pacman/db.lck is present but no running package manager holds it. If no package operation is running, remove it with "sudo rm /var/lib/pacman/db.lck".\n' >&2
+        fi
         [[ "$rating_log" == /dev/null ]] || rm -f -- "$rating_log"
     fi
     runner_unlock

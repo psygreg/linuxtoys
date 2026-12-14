@@ -80,3 +80,9 @@
 
 ## 2026-12-07 15:22 — session ses_daef
 - Debian's contrib steam-installer unconditionally Depends: steam-libs-i386 (= 1:1.0.0.83~ds-3), an i386-architecture package; on x86_64 hosts without dpkg's i386 foreign architecture the apt plan can never resolve. Cure: dpkg --add-architecture i386 + apt-get update — no Valve repo entry is needed (contrib's steam-libs/steam-libs-i386 ship in Debian's own archive once i386 is readable); repos.json's Steam overlay only adds the steam-devices native dep.
+
+## 2026-12-14 10:50 — session ses_d8be
+- The CachyOS mirror preflight (`_linuxtoys_prepare_session` in `p3/libs/linuxtoys.bash`) refreshes pacman databases through `_cachyos_sync_databases`, which loads `p3/libs/packages.bash` on demand (the preamble also serves raw-manager scripts without PACKAGE_OPS) and calls `pacman_transaction`, so a live db.lck holder is waited out and lock refusals are retried instead of aborting the mirror refresh; the bare `sudo_ pacman -Sy` is only the fallback when the library is unavailable.
+
+## 2026-12-14 10:50 — session ses_d8be
+- pacman 7 reports the db.lck refusal for a database sync as "failed to synchronize all databases (unable to lock database)" (pt_BR: "não foi possível travar a base de dados"), which `_pkg_lock_refused pacman` matches; the "failed to init transaction" wording belongs to full transactions.
