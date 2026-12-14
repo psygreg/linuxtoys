@@ -44,7 +44,7 @@ to appear in the conversation, in a committed config file, or in tool output.
         "url": "http://127.0.0.1:7420/mcp",
         "oauth": false,
         "headers": {
-          "Authorization": "Bearer {file:~/.config/linuxtoys/mcp-token}"
+          "X-LinuxToys-Token": "{file:~/.config/linuxtoys/mcp-token}"
         }
       }
     }
@@ -55,6 +55,9 @@ to appear in the conversation, in a committed config file, or in tool output.
 `{file:path}` is OpenCode's config-file substitution: it is expanded and
 trimmed when the config is loaded. OpenCode v1 places the same server object
 directly under `mcp` instead of `mcp.servers`.
+
+Never read, echo, or paste the token value; keep the `{file:...}` reference as
+written.
 
 ### Claude Code
 
