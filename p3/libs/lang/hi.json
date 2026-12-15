@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "बायोमेट्री सेटअप",
-  "biometry_setup_desc": "फ़िंगरप्रिंट स्कैनिंग उपकरणों को कॉन्फ़िगर करें और फ़िंगरप्रिंट दर्ज करें।"
+  "biometry_setup_desc": "फ़िंगरप्रिंट स्कैनिंग उपकरणों को कॉन्फ़िगर करें और फ़िंगरप्रिंट दर्ज करें।",
+  "disk_full_title": "रूट ड्राइव पर पर्याप्त जगह नहीं है",
+  "disk_full_message": "'{name}' विफल रहा क्योंकि रूट (/) ड्राइव भरी हुई है। पैकेज / पर इंस्टॉल होते हैं, इसलिए वहाँ जगह खाली करें और फिर से प्रयास करें — अन्य ड्राइव की खाली जगह मदद नहीं करती।\n\nविवरण:\n{details}"
 }

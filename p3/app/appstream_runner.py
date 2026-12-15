@@ -13,7 +13,7 @@ import threading
 import uuid
 
 from . import homebrew_catalog, appimage_catalog, package_guard
-from . import aur_security
+from . import aur_security, disk_space
 from .antenna import antenna
 from .gtk_common import GLib, resolve_symbolic_icon
 from .library_loader import bash_executable, script_command, script_environment
@@ -96,6 +96,11 @@ class AppStreamRunner:
         self._exclusive_hold = False
         self._exclusive_holders = set()
         self._job_active = False
+        self._current_job_output_parts = []
+
+    def _record_job_output(self, output):
+        if output:
+            self._current_job_output_parts.append(output)
 
     def has_active_or_queued_jobs(self):
         """Whether a job is executing or records are waiting in the queue."""
@@ -657,6 +662,7 @@ class AppStreamRunner:
             self._notify_changed()
 
             exit_code = None
+            self._current_job_output_parts = []
             try:
                 # Keep the proven installation path completely unchanged. Removal
                 # is additive and has its own execution path so it cannot alter
@@ -708,9 +714,25 @@ class AppStreamRunner:
                 else:
                     exit_code = self._run_job(record["info"])
 
+                job_output = "\n".join(self._current_job_output_parts)
+                disk_full = (
+                    disk_space.is_out_of_space_error(job_output)
+                    or disk_space.is_out_of_space_error(failure_output)
+                    or disk_space.is_out_of_space_error(failure_reason)
+                )
+                if disk_full:
+                    detail = (
+                        disk_space.out_of_space_detail(failure_output)
+                        or disk_space.out_of_space_detail(failure_reason)
+                        or disk_space.out_of_space_detail(job_output)
+                    )
+                    if detail:
+                        failure_reason = detail
+
                 with self._condition:
                     record["exit_code"] = exit_code
                     record["failure_reason"] = failure_reason
+                    record["out_of_space"] = disk_full
                     if record.get("action") in ("remove", "extension_remove") and exit_code == 0:
                         # The generated uninstall script has already removed the
                         # reverted registry transaction. Retire its session record.
@@ -745,7 +767,8 @@ class AppStreamRunner:
                     if callback is not None:
                         GLib.idle_add(callback, record.get("name", "AUR package"), failure_output)
                 elif (exit_code not in (0, 100, self._NATIVE_TRANSACTION_BUSY_EXIT)
-                        and not aur_job and not record.get("automatic")):
+                        and not aur_job
+                        and (disk_full or not record.get("automatic"))):
                     # Background jobs have no terminal to read after the fact,
                     # so surface the recorded reason (and its transcript)
                     # instead of leaving the user with "Installation failed".
@@ -1032,17 +1055,23 @@ class AppStreamRunner:
     def _dispatch_argv(self, argv):
         token = uuid.uuid4().hex
         marker = f"__LINUXTOYS_APPSTREAM_DONE_{token}__"
+        start_marker = f"__LINUXTOYS_APPSTREAM_START_{token}__"
         command = " ".join(self._quote_shell_arg(part) for part in argv)
         mid = len(marker) // 2
         dispatch = (
             f"_lt_marker={shlex.quote(marker[:mid])};"
             f"_lt_marker=\"$_lt_marker\"{shlex.quote(marker[mid:])}; "
+            f"printf '%s\\n' {shlex.quote(start_marker)}; "
             f"{command}; _lt_status=$?; "
             f"printf '\\n%s:%s\\n' \"$_lt_marker\" \"$_lt_status\"\n"
         )
         self._process.stdin.write(dispatch.encode("utf-8"))
         self._process.stdin.flush()
-        return self._read_until_marker(marker)
+        exit_code, output = self._read_until_marker(
+            marker, capture_output=True, start_marker=start_marker
+        )
+        self._record_job_output(output)
+        return exit_code
 
     def _run_local_package_job(self, script_info):
         package_path = os.path.realpath(str(script_info.get("local_package_path") or ""))
@@ -1325,18 +1354,20 @@ class AppStreamRunner:
         dispatch = (
             f"_lt_marker={shlex.quote(marker_left)};"
             f"_lt_marker=\"$_lt_marker\"{shlex.quote(marker_right)}; "
-            + (f"printf '%s\\n' {shlex.quote(start_marker)}; " if capture_output else "")
-            + f"env {assignments} {command}; "
+            f"printf '%s\\n' {shlex.quote(start_marker)}; "
+            f"env {assignments} {command}; "
             f"_lt_status=$?; "
             f"printf '\\n%s:%s\\n' \"$_lt_marker\" \"$_lt_status\"\n"
         )
         self._process.stdin.write(dispatch.encode("utf-8"))
         self._process.stdin.flush()
-        return self._read_until_marker(
+        exit_code, output = self._read_until_marker(
             marker,
-            capture_output=capture_output,
-            start_marker=start_marker if capture_output else None,
+            capture_output=True,
+            start_marker=start_marker,
         )
+        self._record_job_output(output)
+        return (exit_code, output) if capture_output else exit_code
 
     @staticmethod
     def _new_dependency_script(dependencies):
@@ -1478,6 +1509,7 @@ class AppStreamRunner:
             exit_code, output = self._read_until_marker(
                 marker, capture_output=True, start_marker=start_marker
             )
+            self._record_job_output(output)
             if output:
                 self._append_transcript(script_info.get("name") or "Removal", output + "\n")
 

@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "生物识别设置",
-  "biometry_setup_desc": "配置指纹扫描设备并登记指纹。"
+  "biometry_setup_desc": "配置指纹扫描设备并登记指纹。",
+  "disk_full_title": "根驱动器空间不足",
+  "disk_full_message": "'{name}' 失败，因为根 (/) 驱动器已满。软件包安装在 / 上，因此请在那里释放空间后重试——其他驱动器上的可用空间没有帮助。\n\n详细信息：\n{details}"
 }

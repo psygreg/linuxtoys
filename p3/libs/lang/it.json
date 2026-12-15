@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "Configurazione della biometria",
-  "biometry_setup_desc": "Configura i dispositivi di scansione delle impronte digitali e registra le impronte digitali."
+  "biometry_setup_desc": "Configura i dispositivi di scansione delle impronte digitali e registra le impronte digitali.",
+  "disk_full_title": "Spazio insufficiente sull'unità root",
+  "disk_full_message": "'{name}' non è riuscito perché l'unità root (/) è piena. I pacchetti vengono installati su /, quindi libera spazio lì e riprova — lo spazio libero su altre unità non aiuta.\n\nDettagli:\n{details}"
 }

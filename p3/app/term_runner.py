@@ -5,7 +5,7 @@ import subprocess
 import threading
 import traceback
 
-from . import dev_mode, package_guard, reboot_helper, repo_parser
+from . import dev_mode, disk_space, package_guard, reboot_helper, repo_parser
 from .gtk_common import GLib, Gtk, Vte, resolve_symbolic_icon
 from .gtk_dialogs import run_message_dialog
 from .term_registry import ExecutionRegistry
@@ -460,6 +460,29 @@ class TerminalRunner:
             script_name = getattr(self, "_current_script_name", "unknown")
             if not getattr(self, "_current_script_registry_disabled", False):
                 ExecutionRegistry._save_to_registry(script_name, transmap_path)
+
+            # Check for out-of-space error and show dialog
+            # Read VTE buffer text using existing helper, with fallback to empty string
+            terminal_text = getattr(self, "_get_vte_buffer_text", lambda: "")()
+            if disk_space.is_out_of_space_error(terminal_text):
+                name = getattr(self, "_current_script_display_name", script_name)
+                details = disk_space.out_of_space_detail(terminal_text)
+                title, message = disk_space.disk_full_dialog_text(
+                    self.translations, name, details
+                )
+                run_message_dialog(
+                    self,
+                    title=title,
+                    secondary_text=message,
+                    message_type=Gtk.MessageType.ERROR,
+                    buttons=[
+                        (
+                            self.translations.get("ok_btn_label", "OK"),
+                            Gtk.ResponseType.OK,
+                        )
+                    ],
+                    default_response=Gtk.ResponseType.OK,
+                )
 
             auto_reports_enabled = getattr(self.parent, 'auto_error_reports_enabled', False)
 

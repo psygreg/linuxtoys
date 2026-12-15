@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "Nastavenie biometrie",
-  "biometry_setup_desc": "Nakonfigurujte zariadenia na snímanie odtlačkov prstov a zaregistrujte odtlačky prstov."
+  "biometry_setup_desc": "Nakonfigurujte zariadenia na snímanie odtlačkov prstov a zaregistrujte odtlačky prstov.",
+  "disk_full_title": "Na koreňovom disku nie je dostatok miesta",
+  "disk_full_message": "'{name}' zlyhalo, pretože koreňový disk (/) je plný. Balíky sa inštalujú na /, preto uvoľnite miesto tam a skúste to znova — voľné miesto na iných diskoch nepomôže.\n\nPodrobnosti:\n{details}"
 }

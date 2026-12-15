@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "Pengaturan Biometri",
-  "biometry_setup_desc": "Konfigurasikan perangkat pemindai sidik jari dan daftarkan sidik jari."
+  "biometry_setup_desc": "Konfigurasikan perangkat pemindai sidik jari dan daftarkan sidik jari.",
+  "disk_full_title": "Ruang tidak cukup di drive root",
+  "disk_full_message": "'{name}' gagal karena drive root (/) penuh. Paket dipasang di /, jadi kosongkan ruang di sana dan coba lagi — ruang kosong di drive lain tidak membantu.\n\nDetail:\n{details}"
 }

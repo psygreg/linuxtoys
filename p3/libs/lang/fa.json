@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "راه‌اندازی بیومتریک",
-  "biometry_setup_desc": "دستگاه‌های اسکن اثر انگشت را پیکربندی کنید و اثر انگشت‌ها را ثبت کنید."
+  "biometry_setup_desc": "دستگاه‌های اسکن اثر انگشت را پیکربندی کنید و اثر انگشت‌ها را ثبت کنید.",
+  "disk_full_title": "فضای کافی روی درایو ریشه وجود ندارد",
+  "disk_full_message": "'{name}' ناموفق بود زیرا درایو ریشه (/) پر است. بسته‌ها روی / نصب می‌شوند، بنابراین فضایی در آنجا آزاد کنید و دوباره تلاش کنید — فضای خالی روی درایوهای دیگر کمکی نمی‌کند.\n\nجزئیات:\n{details}"
 }

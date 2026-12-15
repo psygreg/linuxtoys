@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "Biometrie-Einrichtung",
-  "biometry_setup_desc": "Konfigurieren Sie Fingerabdruck-Scangeräte und registrieren Sie Fingerabdrücke."
+  "biometry_setup_desc": "Konfigurieren Sie Fingerabdruck-Scangeräte und registrieren Sie Fingerabdrücke.",
+  "disk_full_title": "Nicht genügend Speicherplatz auf dem Root-Laufwerk",
+  "disk_full_message": "'{name}' ist fehlgeschlagen, weil das Root-Laufwerk (/) voll ist. Pakete werden auf / installiert, schaffe also dort Platz und versuche es erneut — freier Speicher auf anderen Laufwerken hilft nicht.\n\nDetails:\n{details}"
 }

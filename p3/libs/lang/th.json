@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "การตั้งค่าชีวมิติ",
-  "biometry_setup_desc": "กำหนดค่าอุปกรณ์สแกนลายนิ้วมือและลงทะเบียนลายนิ้วมือ"
+  "biometry_setup_desc": "กำหนดค่าอุปกรณ์สแกนลายนิ้วมือและลงทะเบียนลายนิ้วมือ",
+  "disk_full_title": "พื้นที่ในไดรฟ์ root ไม่เพียงพอ",
+  "disk_full_message": "'{name}' ล้มเหลวเนื่องจากไดรฟ์ root (/) เต็ม แพ็กเกจจะถูกติดตั้งบน / ดังนั้นโปรดเพิ่มพื้นที่ตรงนั้นแล้วลองอีกครั้ง — พื้นที่ว่างบนไดรฟ์อื่นไม่ช่วย\n\nรายละเอียด:\n{details}"
 }

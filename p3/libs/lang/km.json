@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "ការរៀបចំជីវមាត្រ",
-  "biometry_setup_desc": "កំណត់រចនាសម្ព័ន្ធឧបករណ៍ស្កេនស្នាមម្រាមដៃ និងចុះឈ្មោះស្នាមម្រាមដៃ។"
+  "biometry_setup_desc": "កំណត់រចនាសម្ព័ន្ធឧបករណ៍ស្កេនស្នាមម្រាមដៃ និងចុះឈ្មោះស្នាមម្រាមដៃ។",
+  "disk_full_title": "មិនមានទំហំគ្រប់គ្រាន់នៅលើដ្រាយ root",
+  "disk_full_message": "'{name}' បានបរាជ័យ ព្រោះដ្រាយ root (/) ពេញហើយ។ កញ្ចប់ត្រូវបានដំឡើងនៅ / ដូច្នេះសូមបញ្ចេញទំហំនៅទីនោះ ហើយព្យាយាមម្តងទៀត — ទំហំទំនេរនៅលើដ្រាយផ្សេងទៀតមិនជួយទេ។\n\nលម្អិត:\n{details}"
 }

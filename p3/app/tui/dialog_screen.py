@@ -38,6 +38,7 @@ from textual.widgets import (
 )
 
 from app.antenna import antenna
+from app.disk_space import disk_full_dialog_text, is_out_of_space_error, out_of_space_detail
 from app.lang_utils import (
     get_available_languages,
     get_localized_language_names,
@@ -340,6 +341,9 @@ class ErrorDialog(ModalScreen[bool]):
             script did not return one.
         action: Verb in the infinitive for the message, e.g.
             ``"install"``.
+        disk_full: If True, shows a disk-full-specific message instead
+            of the generic failure message.
+        details: Additional details about the disk-full condition.
     """
 
     BINDINGS = [
@@ -347,19 +351,33 @@ class ErrorDialog(ModalScreen[bool]):
     ]
 
     def __init__(
-        self, script_name: str, exit_code: int | None, action: str = "install"
+        self,
+        script_name: str,
+        exit_code: int | None,
+        action: str = "install",
+        disk_full: bool = False,
+        details: str = "",
     ) -> None:
         super().__init__()
         self.script_name = script_name
         self.exit_code = exit_code
         self.action = action
+        self.disk_full = disk_full
+        self.details = details
 
     def compose(self) -> ComposeResult:
         with Vertical(id="confirm-dialog"):
-            yield Label(
-                f"Failed to {self.action} the '{self.script_name}' "
-                f"(exit code: {self.exit_code})."
-            )
+            if self.disk_full:
+                title, message = disk_full_dialog_text(
+                    translations, self.script_name, self.details
+                )
+                yield Label(title)
+                yield Label(message)
+            else:
+                yield Label(
+                    f"Failed to {self.action} the '{self.script_name}' "
+                    f"(exit code: {self.exit_code})."
+                )
             with Horizontal(id="confirm-buttons"):
                 yield Button(
                     translations.get("term_view_done", "Done"),

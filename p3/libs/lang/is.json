@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "Biometríuuppsetning",
-  "biometry_setup_desc": "Stilltu fingrafaraskanna og skráðu fingraför."
+  "biometry_setup_desc": "Stilltu fingrafaraskanna og skráðu fingraför.",
+  "disk_full_title": "Ekki nóg pláss á rótardrifinu",
+  "disk_full_message": "'{name}' mistókst vegna þess að rótardrifið (/) er fullt. Pakkar eru settir upp á /, svo losaðu pláss þar og reyndu aftur — laust pláss á öðrum drifum hjálpar ekki.\n\nUpplýsingar:\n{details}"
 }

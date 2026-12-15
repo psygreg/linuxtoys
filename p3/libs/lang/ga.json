@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "Socrú bithmhéadrachta",
-  "biometry_setup_desc": "Cumraigh gléasanna scanála méarlorg agus cláraigh méarloirg."
+  "biometry_setup_desc": "Cumraigh gléasanna scanála méarlorg agus cláraigh méarloirg.",
+  "disk_full_title": "Níl go leor spáis ar an tiomántán fréamh",
+  "disk_full_message": "Theip ar '{name}' toisc go bhfuil an tiomántán fréamh (/) lán. Suiteálfar pacáistí ar /, mar sin saor spás ansin agus bain triail eile as — ní chabhraíonn spás saor ar thiomántáin eile.\n\nSonraí:\n{details}"
 }

@@ -815,5 +815,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "Configuração de biometria",
-  "biometry_setup_desc": "Configure dispositivos de leitura de impressões digitais e registre impressões digitais."
+  "biometry_setup_desc": "Configure dispositivos de leitura de impressões digitais e registre impressões digitais.",
+  "disk_full_title": "Espaço insuficiente na unidade raiz",
+  "disk_full_message": "'{name}' falhou porque a unidade raiz (/) está cheia. Os pacotes são instalados em /, portanto libere espaço lá e tente novamente — espaço livre em outras unidades não ajuda.\n\nDetalhes:\n{details}"
 }

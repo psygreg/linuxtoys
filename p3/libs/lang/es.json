@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "Configuración de biometría",
-  "biometry_setup_desc": "Configura dispositivos de escaneo de huellas dactilares y registra huellas dactilares."
+  "biometry_setup_desc": "Configura dispositivos de escaneo de huellas dactilares y registra huellas dactilares.",
+  "disk_full_title": "No hay suficiente espacio en la unidad raíz",
+  "disk_full_message": "'{name}' falló porque la unidad raíz (/) está llena. Los paquetes se instalan en /, así que libera espacio allí e inténtalo de nuevo — el espacio libre en otras unidades no ayuda.\n\nDetalles:\n{details}"
 }

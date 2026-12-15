@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "ການຕັ້ງຄ່າຊີວະມາດ",
-  "biometry_setup_desc": "ຕັ້ງຄ່າອຸປະກອນສະແກນລາຍນິ້ວມື ແລະ ລົງທະບຽນລາຍນິ້ວມື."
+  "biometry_setup_desc": "ຕັ້ງຄ່າອຸປະກອນສະແກນລາຍນິ້ວມື ແລະ ລົງທະບຽນລາຍນິ້ວມື.",
+  "disk_full_title": "ບໍ່ມີພື້ນທີ່ພຽງພໍໃນດຣາຍ root",
+  "disk_full_message": "'{name}' ລົ້ມເຫຼວເພາະດຣາຍ root (/) ເຕັມ. ແພັກເກດຖືກຕິດຕັ້ງໃນ / ດັ່ງນັ້ນຈົ່ງປົດປ່ອຍພື້ນທີ່ຢູ່ທີ່ນັ້ນແລະລອງໃໝ່ — ພື້ນທີ່ຫວ່າງໃນດຣາຍອື່ນບໍ່ຊ່ວຍ.\n\nລາຍລະອຽດ:\n{details}"
 }

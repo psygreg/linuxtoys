@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "Configurarea biometriei",
-  "biometry_setup_desc": "Configurați dispozitivele de scanare a amprentelor și înregistrați amprente."
+  "biometry_setup_desc": "Configurați dispozitivele de scanare a amprentelor și înregistrați amprente.",
+  "disk_full_title": "Spațiu insuficient pe discul root",
+  "disk_full_message": "'{name}' a eșuat deoarece discul root (/) este plin. Pachetele sunt instalate pe /, așa că eliberați spațiu acolo și încercați din nou — spațiul liber pe alte discuri nu ajută.\n\nDetalii:\n{details}"
 }

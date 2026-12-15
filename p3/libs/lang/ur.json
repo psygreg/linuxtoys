@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "بائیو میٹرک سیٹ اپ",
-  "biometry_setup_desc": "فنگر پرنٹ اسکیننگ آلات ترتیب دیں اور فنگر پرنٹس رجسٹر کریں۔"
+  "biometry_setup_desc": "فنگر پرنٹ اسکیننگ آلات ترتیب دیں اور فنگر پرنٹس رجسٹر کریں۔",
+  "disk_full_title": "روٹ ڈرائیو پر کافی جگہ نہیں ہے",
+  "disk_full_message": "'{name}' ناکام ہوا کیونکہ روٹ (/) ڈرائیو بھری ہوئی ہے۔ پیکجز / پر انسٹال ہوتے ہیں، اس لیے وہاں جگہ خالی کریں اور دوبارہ کوشش کریں — دوسری ڈرائیوز کی خالی جگہ مدد نہیں کرتی۔\n\nتفصیلات:\n{details}"
 }

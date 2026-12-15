@@ -12,6 +12,7 @@ from . import (
     action_registry,
     architecture,
     appstream_cache,
+    disk_space,
     homebrew_catalog,
     nix_catalog,
     nix_extensions,
@@ -4840,15 +4841,23 @@ class AppWindow(
 
     def _show_aur_operation_failure(self, name, output):
         """Show captured PTY output for a failed AUR install/removal."""
-        gtk_dialogs.run_message_dialog(
-            self,
-            title=self.translations.get(
+        if disk_space.is_out_of_space_error(output):
+            title, message = disk_space.disk_full_dialog_text(
+                self.translations, name,
+                disk_space.out_of_space_detail(output) or (output or "").strip()
+            )
+        else:
+            title = self.translations.get(
                 "aur_operation_failed_title", "AUR operation failed"
-            ),
-            secondary_text=self.translations.get(
+            )
+            message = self.translations.get(
                 "aur_operation_failed_message",
                 "The operation for '{name}' failed. Terminal output:\n\n{output}",
-            ).format(name=name, output=(output or "").strip()),
+            ).format(name=name, output=(output or "").strip())
+        gtk_dialogs.run_message_dialog(
+            self,
+            title=title,
+            secondary_text=message,
             message_type=Gtk.MessageType.ERROR,
             buttons=[("OK", Gtk.ResponseType.OK)],
             default_response=Gtk.ResponseType.OK,
@@ -4871,15 +4880,24 @@ class AppWindow(
         log_tail = appstream_logs.latest_appstream_log_tail(name)
         if log_tail:
             details = f"{details}\n\n{log_tail}"
-        gtk_dialogs.run_message_dialog(
-            self,
-            title=self.translations.get(
+        if disk_space.is_out_of_space_error(reason) or disk_space.is_out_of_space_error(
+            details
+        ):
+            title, message = disk_space.disk_full_dialog_text(
+                self.translations, name, details
+            )
+        else:
+            title = self.translations.get(
                 "installation_failed_title", "Installation failed"
-            ),
-            secondary_text=self.translations.get(
+            )
+            message = self.translations.get(
                 "installation_failed_message",
                 "The installation of '{name}' failed:\n\n{details}",
-            ).format(name=name, details=details),
+            ).format(name=name, details=details)
+        gtk_dialogs.run_message_dialog(
+            self,
+            title=title,
+            secondary_text=message,
             message_type=Gtk.MessageType.ERROR,
             buttons=[("OK", Gtk.ResponseType.OK)],
             default_response=Gtk.ResponseType.OK,

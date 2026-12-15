@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "إعداد القياسات الحيوية",
-  "biometry_setup_desc": "اضبط أجهزة مسح بصمات الأصابع وسجّل بصمات الأصابع."
+  "biometry_setup_desc": "اضبط أجهزة مسح بصمات الأصابع وسجّل بصمات الأصابع.",
+  "disk_full_title": "لا توجد مساحة كافية على محرك الأقراص الجذر",
+  "disk_full_message": "'{name}' فشل لأن محرك الأقراص الجذر (/) ممتلئ. يتم تثبيت الحزم على /، لذا حرّر مساحة هناك وحاول مرة أخرى — المساحة الحرة على محركات الأقراص الأخرى لا تساعد.\n\nالتفاصيل:\n{details}"
 }

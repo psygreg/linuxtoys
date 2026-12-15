@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "Biometrie instellen",
-  "biometry_setup_desc": "Configureer vingerafdrukscanners en registreer vingerafdrukken."
+  "biometry_setup_desc": "Configureer vingerafdrukscanners en registreer vingerafdrukken.",
+  "disk_full_title": "Niet genoeg ruimte op de root-schijf",
+  "disk_full_message": "'{name}' is mislukt omdat de root-schijf (/) vol zit. Pakketten worden op / geïnstalleerd, dus maak daar ruimte vrij en probeer het opnieuw — vrije ruimte op andere schijven helpt niet.\n\nDetails:\n{details}"
 }

@@ -819,5 +819,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "Biometry Setup",
-  "biometry_setup_desc": "Configure fingerprint scanning devices and enroll fingerprints."
+  "biometry_setup_desc": "Configure fingerprint scanning devices and enroll fingerprints.",
+  "disk_full_title": "Not enough space on the root drive",
+  "disk_full_message": "'{name}' failed because the root (/) drive is out of space. Packages are installed on /, so free up space there and try again — free space on other drives does not help.\n\nDetails:\n{details}"
 }

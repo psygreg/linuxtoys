@@ -14,6 +14,7 @@ from textual.css.query import NoMatches
 from textual.widgets import Input
 
 from app import aur_cache, homebrew_catalog, nix_catalog, nix_extensions, nix_flakes, nix_generations, nix_hardware, nix_metadata, nix_queue, nix_services, installed_packages
+from app.disk_space import disk_full_dialog_text, is_out_of_space_error, out_of_space_detail
 from app.compat import get_revert_capability, get_system_compat_keys, TRANSMAP_PATH
 from app.easy_cli import (
     _cleanup_tmp_noram_dirs,
@@ -1298,6 +1299,14 @@ class ScriptRunnerMixin:
             self._finish_script_run()
 
         else:  # ScriptResult.ERROR
+            terminal = self.query_one("#terminal", Terminal)
+            terminal_text = terminal.get_full_text()
+            last_run_text = terminal.get_full_text(only_last_run=True)
+            disk_full = is_out_of_space_error(last_run_text)
+            disk_full_detail = (
+                out_of_space_detail(last_run_text) if disk_full else ""
+            )
+
             if is_extension:
                 pass
             elif is_appstream and not is_uninstall:
@@ -1329,11 +1338,15 @@ class ScriptRunnerMixin:
                     script_info, is_uninstall, succeeded=False
                 )
 
-            terminal = self.query_one("#terminal", Terminal)
-            terminal_text = terminal.get_full_text()
             self._cleanup_temp_file(temp_path, dev_mode)
             self.app.push_screen(
-                ErrorDialog(script_name, exit_code, action=action_verb),
+                ErrorDialog(
+                    script_name,
+                    exit_code,
+                    action=action_verb,
+                    disk_full=disk_full,
+                    details=disk_full_detail,
+                ),
                 callback=lambda wants_report: self._on_error_dialog_closed(
                     wants_report,
                     script_name,

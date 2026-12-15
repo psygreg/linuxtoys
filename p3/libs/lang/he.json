@@ -814,5 +814,7 @@
   "app_page_source_nix_hardware_system": "Nix hardware (system)",
   "badge_tooltip_nix_hardware": "Nix hardware",
   "biometry_setup": "הגדרת ביומטריה",
-  "biometry_setup_desc": "הגדר התקני סריקת טביעות אצבע ורשום טביעות אצבע."
+  "biometry_setup_desc": "הגדר התקני סריקת טביעות אצבע ורשום טביעות אצבע.",
+  "disk_full_title": "אין מספיק מקום בכונן השורש",
+  "disk_full_message": "'{name}' נכשל כי כונן השורש (/) מלא. חבילות מותקנות על /, לכן פנו מקום שם ונסו שוב — מקום פנוי בכוננים אחרים לא עוזר.\n\nפרטים:\n{details}"
 }
