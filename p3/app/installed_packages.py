@@ -615,12 +615,15 @@ def match(info):
             return {"source": "flatpak", "package": app_id, "scope": scope}
         if source == "homebrew":
             package = str(info.get("homebrew_name") or info.get("package-name") or "").strip()
-            if (
-                package
-                and package.casefold() in _STATE["homebrew"]
-                and homebrew_catalog.enabled()
-            ):
+            if not package or not homebrew_catalog.enabled():
+                return None
+            if package.casefold() in _STATE["homebrew"]:
                 return {"source": "homebrew", "package": package}
+            # Tap-qualified names may be cached by basename in older state.
+            if "/" in package:
+                basename = package.rsplit("/", 1)[-1]
+                if basename.casefold() in _STATE["homebrew"]:
+                    return {"source": "homebrew", "package": package}
             return None
         if source == "nix":
             if info.get("nix_hardware"):

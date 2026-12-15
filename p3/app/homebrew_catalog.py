@@ -26,12 +26,23 @@ API_URL = "https://formulae.brew.sh/api/formula.json"
 POPULARITY_URL = "https://formulae.brew.sh/api/analytics/install-on-request/homebrew-core/365d.json"
 MAX_AGE = 14 * 24 * 60 * 60
 MAX_BYTES = 64 * 1024 * 1024
+
+# Formula name regex: simple names like 'wget', 'lightpanda'
+_FORMULA_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+_.@-]*$")
+# Tap segment regex: user or repo identifiers like 'lightpanda-io', 'browser'
+_TAP_SEGMENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+# Tap formula regex: <user>/<repo>/<formula> e.g. 'lightpanda-io/browser/lightpanda'
+_TAP_FORMULA_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)/([A-Za-z0-9][A-Za-z0-9._-]*)/([A-Za-z0-9][A-Za-z0-9+_.@-]*)$")
 _LOCK = threading.RLock()
 _DEPENDENCY_LOCK = threading.RLock()
 logger = logging.getLogger(__name__)
 _VALIDATED_SNAPSHOT = None
 _DEPENDENCY_GRAPH = {"loaded": False, "graph": None}
 _CHAIN_LIMIT = 20
+# Tap-entry search cache (populated on first use)
+_TAP_ENTRY_CACHE = {}
+_TAP_ENTRY_CACHE_TTL = 60.0
+_TAP_ENTRY_CACHE_LOCK = threading.RLock()
 # Installed-state checks resolve Brew once per catalog entry; PATH probing
 # across tens of thousands of rows is expensive, so cache the discovery briefly
 # and let install flows invalidate it when Brew may have appeared mid-session.
@@ -253,12 +264,14 @@ def installed_names():
         return set()
     try:
         result = subprocess.run(
-            [executable, "list", "--formula", "-1"], text=True,
+            [executable, "list", "--formula", "--full-name", "-1"], text=True,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60,
             check=False, env={**os.environ, "HOMEBREW_NO_AUTO_UPDATE": "1"},
         )
         if result.returncode:
             return set()
+        # --full-name prints tap-qualified names (e.g. user/repo/formula)
+        # when formulae are installed from taps; simple formulae print just the name.
         return {line.strip().casefold() for line in result.stdout.splitlines() if line.strip()}
     except (OSError, subprocess.SubprocessError):
         return set()
@@ -512,7 +525,7 @@ def dependency_details(package):
 def materialize_install(info):
     """Create a script only for the queued formula, using normal shell helpers."""
     name = str(info.get("homebrew_name") or info.get("package-name") or "").strip()
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9+_.@-]*", name):
+    if not (_FORMULA_NAME_RE.fullmatch(name) or _TAP_FORMULA_RE.fullmatch(name)):
         raise ValueError("Invalid Homebrew formula name")
     fd, path = tempfile.mkstemp(prefix="linuxtoys-homebrew-", suffix=".sh")
     import shlex
@@ -524,3 +537,172 @@ def materialize_install(info):
     payload = dict(info)
     payload["path"] = path
     return payload
+
+
+def tap_formula_entry(full_name):
+    """Build a synthetic AppStream-compatible entry for a tap-qualified formula.
+
+    Parses *full_name* with ``_TAP_FORMULA_RE`` into ``(user, repo, formula)``
+    and returns a dict mirroring the structure of existing Homebrew catalog entries.
+    """
+    m = _TAP_FORMULA_RE.fullmatch(full_name)
+    if not m:
+        raise ValueError(f"'{full_name}' is not a valid tap-qualified formula name")
+    user, repo, formula = m.group(1), m.group(2), m.group(3)
+    entry_id = f"homebrew:{full_name}"
+    summary = f"Homebrew formula from the {user}/{repo} tap."
+    return {
+        "id": entry_id,
+        "identity": entry_id,
+        "source": "homebrew",
+        "origin": f"{user}/{repo}",
+        "name": formula,
+        "package-name": full_name,
+        "homebrew_name": full_name,
+        "registry_name": entry_id,
+        "type": "homebrew",
+        "appstream_source": "homebrew",
+        "appstream_id": entry_id,
+        "appstream_canonical_name": formula,
+        "summary": summary,
+        "description": summary,
+        "description_blocks": [
+            {"type": "paragraph", "spans": [{"text": summary}]}
+        ],
+        "packages": [full_name],
+        "categories": [],
+        "screenshots": [],
+        "icon": "brewpkg.webp",
+        "homepage": "",
+        "license": "",
+        "version": "",
+        "launchable": "",
+        "developer": "",
+        "verified": False,
+        "is_verified": False,
+        "is_new": False,
+        "is_script": True,
+        "is_repo_entry": True,
+        "is_appstream_entry": True,
+        "is_subcategory": False,
+        "has_app_page": True,
+        "path": f"appstream://homebrew/homebrew:{full_name}",
+        "homebrew_install_count": 0,
+    }
+
+
+def search_tap_entries(query):
+    """Search for tap-qualified Homebrew formulae entries.
+
+    Returns a list of (entry, score) tuples.  Cache is module-level with a
+    60-second TTL; negative results are cached to avoid repeated subprocess
+    calls.  The lock is never held during the subprocess call.
+    """
+    executable = brew_executable()
+    if executable is None:
+        return []
+    query = query.strip()
+    if not query or len(query) < 2:
+        return []
+
+    now = time.monotonic()
+    cache_key = query.casefold()
+
+    # Check cache (negative cache entries expire after TTL)
+    with _TAP_ENTRY_CACHE_LOCK:
+        cached = _TAP_ENTRY_CACHE.get(cache_key)
+        if cached is not None:
+            cached_time, cached_results = cached
+            if now - cached_time < _TAP_ENTRY_CACHE_TTL:
+                return cached_results
+            else:
+                # stale entry, remove it
+                del _TAP_ENTRY_CACHE[cache_key]
+
+    # If query fullmatches the tap formula regex, synthesise immediately
+    if _TAP_FORMULA_RE.fullmatch(query):
+        try:
+            entry = tap_formula_entry(query)
+            score = 100
+            with _TAP_ENTRY_CACHE_LOCK:
+                _TAP_ENTRY_CACHE[cache_key] = (now, [(entry, score)])
+            return [(entry, score)]
+        except ValueError:
+            with _TAP_ENTRY_CACHE_LOCK:
+                _TAP_ENTRY_CACHE[cache_key] = (now, [])
+            return []
+
+    # Check if query matches the safe pattern and does not start with '-'
+    if re.fullmatch(r"[A-Za-z0-9+_.@/-]+$", query) and not query.startswith("-"):
+        try:
+            env = {**os.environ, "HOMEBREW_NO_AUTO_UPDATE": "1", "HOMEBREW_NO_ANALYTICS": "1"}
+            result = subprocess.run(
+                [executable, "search", "--quiet", "--formula", query],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=8,
+                env=env,
+                check=False,
+            )
+            lines = result.stdout.splitlines()
+            # Deduplicate preserving order, limit 20
+            seen = set()
+            taps_formulae = []
+            for line in lines:
+                line = line.strip()
+                if not line:
+                    continue
+                # Keep only lines that fullmatch the tap formula regex
+                if _TAP_FORMULA_RE.fullmatch(line):
+                    if line not in seen:
+                        seen.add(line)
+                        taps_formulae.append(line)
+                        if len(taps_formulae) >= 20:
+                            break
+            # Build entries, prioritizing exact formula-basename or full-name casefold match first
+            entries = []
+            # Prioritize exact formula-basename or full-name casefold match first
+            q_lower = query.lower()
+            for tf in taps_formulae:
+                try:
+                    entry = tap_formula_entry(tf)
+                    # Score: 100 for exact formula basename match, 80 for full-name casefold match, downward
+                    if tf.casefold() == q_lower:
+                        score = 100
+                    elif tf.casefold().endswith(f"/{q_lower}") or tf.casefold() == q_lower:
+                        score = 80
+                    else:
+                        score = 50
+                    entries.append((entry, score))
+                except Exception:
+                    continue
+            # Deduplicate by entry id, preserve order
+            seen_ids = set()
+            deduped = []
+            for entry, score in entries:
+                eid = entry.get("id", "")
+                if eid not in seen_ids:
+                    seen_ids.add(eid)
+                    deduped.append((entry, score))
+            deduped.sort(key=lambda item: item[1], reverse=True)
+            with _TAP_ENTRY_CACHE_LOCK:
+                expired = [
+                    key
+                    for key, (stamp, _) in _TAP_ENTRY_CACHE.items()
+                    if now - stamp >= _TAP_ENTRY_CACHE_TTL
+                ]
+                for key in expired:
+                    _TAP_ENTRY_CACHE.pop(key, None)
+                _TAP_ENTRY_CACHE[cache_key] = (now, deduped)
+            return deduped
+        except Exception:
+            # Timeout / exception -> [] avoid noisy warnings for expected no-match exit 1
+            with _TAP_ENTRY_CACHE_LOCK:
+                _TAP_ENTRY_CACHE[cache_key] = (now, [])
+            return []
+
+    # Query does not match any known pattern
+    with _TAP_ENTRY_CACHE_LOCK:
+        _TAP_ENTRY_CACHE[cache_key] = (now, [])
+    return []

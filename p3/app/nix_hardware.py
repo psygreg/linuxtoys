@@ -52,6 +52,7 @@ _MODULE_HEADER = (
 _ATTR_RE = nix_services._ATTR_RE
 _PATH_RE = nix_services._PATH_RE
 _LOCK = threading.RLock()
+_REFRESH_LOCK = threading.Lock()
 _CACHE = {"path": None, "mtime": None, "hardware": {}}
 _ENTRY_CACHE = {"path": None, "mtime": None, "entries": ()}
 _LAST_FAILURE = 0.0
@@ -611,7 +612,9 @@ def load_or_refresh(force=False):
     global _LAST_FAILURE
     if not enabled():
         return None
-    with _LOCK:
+    if not _REFRESH_LOCK.acquire(blocking=False):
+        return HARDWARE_PATH if _path_state(HARDWARE_PATH) else None
+    try:
         if (
             not force
             and _LAST_FAILURE
@@ -655,6 +658,8 @@ def load_or_refresh(force=False):
                 "Nix hardware refresh failed; retaining cached data: %s", error
             )
             return HARDWARE_PATH if _path_state(HARDWARE_PATH) else None
+    finally:
+        _REFRESH_LOCK.release()
 
 
 # ---------------------------------------------------------------------------

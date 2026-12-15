@@ -190,6 +190,8 @@ _GPU_OFFLOAD_STATE_RE = re.compile(
 )
 _PCI_ADDRESS_RE = re.compile(r"^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$")
 _LOCK = threading.RLock()
+_REFRESH_LOCK = threading.Lock()
+_MUTATION_LOCK = threading.Lock()
 _VALIDATED_SNAPSHOT = None
 _FILTERED_EXTENSIONS = None
 _FILTERED_SERVICES = None
@@ -476,15 +478,16 @@ def binary_snapshot_available():
     expected_system = linux_arch()
     if not expected_system or not enabled():
         return False
-    snapshot_system = _snapshot_system()
-    if snapshot_system and snapshot_system != expected_system:
-        return False
-    try:
-        source = RAW_PATH.stat()
-        binary = RAW_PATH.with_suffix(".bin").stat()
-        return source.st_size > 0 and binary.st_size > 0 and binary.st_mtime_ns >= source.st_mtime_ns
-    except OSError:
-        return False
+    with _LOCK:
+        snapshot_system = _snapshot_system()
+        if snapshot_system and snapshot_system != expected_system:
+            return False
+        try:
+            source = RAW_PATH.stat()
+            binary = RAW_PATH.with_suffix(".bin").stat()
+            return source.st_size > 0 and binary.st_size > 0 and binary.st_mtime_ns >= source.st_mtime_ns
+        except OSError:
+            return False
 
 
 def needs_refresh():
@@ -531,6 +534,188 @@ def register_catalog_warmer(callback):
     """
     if callback not in _CATALOG_WARMERS:
         _CATALOG_WARMERS.append(callback)
+
+
+def _build_candidate_binary(path):
+    """Build the Rust compact binary catalog beside a candidate snapshot."""
+    try:
+        categories, nixos = catalog_metadata()
+        _catalog_rs.NixCatalog(
+            os.fspath(path),
+            scopes(),
+            json.dumps(
+                categories,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ),
+            nixos,
+        )
+    except Exception as error:
+        logger.warning("Could not build Nix binary catalog for candidate: %s", error)
+        return False
+    try:
+        return path.with_suffix(".bin").stat().st_size > 0
+    except OSError:
+        return False
+
+
+def _publish_snapshot_candidate(candidate_raw):
+    """Atomically publish a fully prepared snapshot candidate.
+
+    The old raw snapshot and compact binary stay in place until the candidate
+    has been evaluated, filtered and compacted. Readers that race the tiny
+    publish window still see a valid raw snapshot.
+    """
+    global _VALIDATED_SNAPSHOT, _FILTERED_EXTENSIONS, _FILTERED_SERVICES
+    candidate_bin = candidate_raw.with_suffix(".bin")
+    with _MUTATION_LOCK:
+        with _LOCK:
+            os.replace(os.fspath(candidate_raw), os.fspath(RAW_PATH))
+            os.replace(os.fspath(candidate_bin), os.fspath(RAW_PATH.with_suffix(".bin")))
+            _VALIDATED_SNAPSHOT = None
+            _FILTERED_EXTENSIONS = None
+            _FILTERED_SERVICES = None
+            _CATALOG_CACHE["key"] = None
+            _CATALOG_CACHE["catalog"] = None
+
+
+def _derived_cache_paths():
+    """Return files owned by the derived Nix discovery caches."""
+    from . import nix_extensions, nix_hardware, nix_services
+
+    return (
+        nix_extensions.EXTENSIONS_PATH,
+        nix_services.SERVICES_PATH,
+        nix_services.SERVICES_BINARY_PATH,
+        nix_hardware.HARDWARE_PATH,
+        _SERVICE_BACKUP_PATH,
+    )
+
+
+def _snapshot_derived_files():
+    """Capture derived cache files so a failed candidate keeps old metadata."""
+    saved = {}
+    for path in _derived_cache_paths():
+        try:
+            stat = path.stat()
+            saved[path] = (path.read_bytes(), stat.st_mode, stat.st_atime_ns, stat.st_mtime_ns)
+        except OSError:
+            saved[path] = None
+    return saved
+
+
+def _restore_derived_files(saved):
+    """Restore previously captured derived cache files and invalidate caches."""
+    for path, entry in saved.items():
+        try:
+            if entry is None:
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+                continue
+            data, mode, atime_ns, mtime_ns = entry
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = None
+            try:
+                fd, temporary = tempfile.mkstemp(
+                    dir=path.parent, prefix=f".{path.name}.", suffix=".restore"
+                )
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(data)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.chmod(temporary, mode & 0o777)
+                os.replace(temporary, path)
+                temporary = None
+                os.utime(path, ns=(atime_ns, mtime_ns))
+            finally:
+                if temporary:
+                    try:
+                        os.unlink(temporary)
+                    except OSError:
+                        pass
+        except Exception:
+            pass
+    try:
+        from . import nix_extensions, nix_hardware, nix_services
+
+        with nix_extensions._LOCK:
+            nix_extensions._CACHE.update(
+                {"path": None, "mtime": None, "capabilities": {}}
+            )
+        with nix_services._LOCK:
+            nix_services._CACHE.update(
+                {"path": None, "mtime": None, "services": {}}
+            )
+            nix_services._RUST_CACHE.update({"key": None, "catalog": None})
+            nix_services._ENTRY_CACHE.update(
+                {"path": None, "mtime": None, "scopes": (), "entries": ()}
+            )
+        with nix_hardware._LOCK:
+            nix_hardware._CACHE.update(
+                {"path": None, "mtime": None, "hardware": {}}
+            )
+            nix_hardware._ENTRY_CACHE.update(
+                {"path": None, "mtime": None, "entries": ()}
+            )
+    except Exception:
+        pass
+
+
+def _prepare_candidate(payload_path):
+    """Run derived discovery and filtering against a staged snapshot copy."""
+    candidate = Path(payload_path)
+    try:
+        from . import nix_extensions
+
+        nix_extensions.load_or_refresh(snapshot_path=candidate)
+    except Exception as error:
+        logger.warning("Nix extension discovery failed: %s", error)
+    try:
+        from . import nix_services
+
+        nix_services.load_or_refresh(snapshot_path=candidate)
+    except Exception as error:
+        logger.warning("Nix service discovery failed: %s", error)
+    try:
+        from . import nix_hardware
+
+        nix_hardware.load_or_refresh(force=True)
+    except Exception as error:
+        logger.warning("Nix hardware discovery failed: %s", error)
+    try:
+        filter_unavailable_services(path=candidate)
+    except Exception as error:
+        logger.warning(
+            "Could not remove incompatible Nix service packages: %s", error
+        )
+    if not _build_candidate_binary(candidate):
+        raise RuntimeError("Could not build Nix binary catalog")
+    # Filtering rewrites the candidate after the discovery caches were
+    # written. Keep those caches newer than the published snapshot so
+    # readiness checks do not re-run discovery immediately after publish.
+    for path in _derived_cache_paths()[:4]:
+        try:
+            if path.exists():
+                os.utime(path, None)
+        except OSError:
+            pass
+    return candidate
+
+
+def _ensure_binary_snapshot(path=None):
+    """Rebuild the compact binary if a standalone filter changed RAW_PATH."""
+    try:
+        if binary_snapshot_available():
+            return
+        with _LOCK:
+            _CATALOG_CACHE["key"] = None
+            _CATALOG_CACHE["catalog"] = None
+        _catalog()
+    except Exception:
+        pass
 
 
 def _warm_binary_snapshot(path=None):
@@ -626,13 +811,24 @@ def load_or_refresh(force=False):
     invalidate_executable_cache()
     if not enabled():
         return None
-    with _LOCK:
+    if not _REFRESH_LOCK.acquire(blocking=False):
+        # Another refresh owns the transaction. With a published catalog the
+        # UI can keep using it immediately; without one, wait for the current
+        # refresh instead of failing the first-open spinner.
+        existing = cached_path()
+        if existing is not None:
+            return existing
+        _REFRESH_LOCK.acquire()
+    temporary = None
+    candidate = None
+    derived_backup = None
+    refreshed_snapshot = False
+    try:
         try:
             fresh = not needs_refresh()
         except OSError:
             fresh = False
         if force or not fresh:
-            temporary = None
             try:
                 CACHE_DIR.mkdir(parents=True, exist_ok=True)
                 fd, temporary = tempfile.mkstemp(
@@ -682,63 +878,75 @@ def load_or_refresh(force=False):
                     )
                 if not enabled():
                     return None
-                os.replace(temporary, RAW_PATH)
+                candidate = Path(temporary)
                 temporary = None
-                _VALIDATED_SNAPSHOT = None
-                # Force the Rust binary cache to be rebuilt from the new source.
-                try:
-                    RAW_PATH.with_suffix(".bin").unlink()
-                except OSError:
-                    pass
+                derived_backup = _snapshot_derived_files()
+                _prepare_candidate(candidate)
+                _publish_snapshot_candidate(candidate)
+                candidate = None
+                derived_backup = None
+                refreshed_snapshot = True
             except Exception as error:
+                if derived_backup is not None:
+                    _restore_derived_files(derived_backup)
+                    derived_backup = None
                 logger.warning(
                     "Nix package list refresh failed; retaining cached data: %s", error
                 )
-            finally:
-                if temporary:
-                    try:
-                        os.unlink(temporary)
-                    except OSError:
-                        pass
         path = cached_path()
-    if path is not None:
-        # Extension/service discovery is much cheaper than the package
-        # snapshot but still a Nix evaluation. Refresh it alongside the
-        # catalog so app pages opened from any category already have their
-        # Extensions/Services tabs. Deliberately outside the catalog lock: a
-        # slow evaluation must not block catalog lookups on app-page/search
-        # workers.
-        try:
-            from . import nix_extensions
-
-            nix_extensions.load_or_refresh()
-        except Exception as error:
-            logger.warning("Nix extension discovery failed: %s", error)
-        try:
-            from . import nix_services
-
-            nix_services.load_or_refresh()
-        except Exception as error:
-            logger.warning("Nix service discovery failed: %s", error)
-        try:
-            from . import nix_hardware
-
-            nix_hardware.load_or_refresh()
-        except Exception as error:
-            logger.warning("Nix hardware discovery failed: %s", error)
-        try:
-            filter_unavailable_services()
-        except Exception as error:
-            logger.warning(
-                "Could not remove incompatible Nix service packages: %s", error
-            )
         if path is not None:
-            # Discovery may have filtered plugin/wrapper rows out of the raw
-            # snapshot and invalidated the compact cache. Rebuild it before
-            # callers check readiness, and warm the runtime catalog used by
-            # category views so the first Nix entry is decode-only.
+            if not refreshed_snapshot:
+                # Extension/service discovery is much cheaper than the package
+                # snapshot but still a Nix evaluation. Refresh it alongside the
+                # catalog so app pages opened from any category already have
+                # their Extensions/Services tabs. Standalone filters may rewrite
+                # RAW_PATH; rebuild its compact cache immediately so UI checks
+                # never wait for the next long discovery pass.
+                try:
+                    from . import nix_extensions
+
+                    nix_extensions.load_or_refresh()
+                    _ensure_binary_snapshot(path)
+                except Exception as error:
+                    logger.warning("Nix extension discovery failed: %s", error)
+                try:
+                    from . import nix_services
+
+                    nix_services.load_or_refresh()
+                    _ensure_binary_snapshot(path)
+                except Exception as error:
+                    logger.warning("Nix service discovery failed: %s", error)
+                try:
+                    from . import nix_hardware
+
+                    nix_hardware.load_or_refresh()
+                except Exception as error:
+                    logger.warning("Nix hardware discovery failed: %s", error)
+                try:
+                    filter_unavailable_services()
+                    _ensure_binary_snapshot(path)
+                except Exception as error:
+                    logger.warning(
+                        "Could not remove incompatible Nix service packages: %s",
+                        error,
+                    )
+            # Warm the runtime catalog used by category views so the first Nix
+            # entry is decode-only.
             _warm_binary_snapshot(path)
-    return path
+        return path
+    finally:
+        if temporary:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+        if candidate is not None:
+            for leftover in (candidate, candidate.with_suffix(".bin")):
+                try:
+                    leftover.unlink()
+                except OSError:
+                    pass
+        _REFRESH_LOCK.release()
 
 
 def _query_flakes_enabled(executable):
@@ -1865,7 +2073,7 @@ def _extension_filter_token(stat, wrappers, plugins):
     )
 
 
-def filter_extension_packages(capabilities=None):
+def filter_extension_packages(capabilities=None, path=None):
     """Remove plugin packages and host wrappers from the snapshot catalog.
 
     Members of a supported plugin set and every wrapper variant of its host
@@ -1874,8 +2082,12 @@ def filter_extension_packages(capabilities=None):
     after discovery. The Rust compact cache is invalidated; the next catalog
     load rebuilds it from the filtered snapshot.
 
+    ``path`` lets a refresh filter its staged candidate without touching the
+    currently published snapshot.
+
     Returns the number of removed rows.
     """
+    target = Path(path) if path is not None else RAW_PATH
     global _FILTERED_EXTENSIONS, _VALIDATED_SNAPSHOT
     if not enabled():
         return 0
@@ -1903,18 +2115,19 @@ def filter_extension_packages(capabilities=None):
                 excluded_plugins.setdefault(attr, []).append(plugin)
     if not excluded_wrappers and not excluded_plugins:
         return 0
-    with _LOCK:
+    globals_ok = target == RAW_PATH
+    with _MUTATION_LOCK:
         try:
-            stat = RAW_PATH.stat()
+            stat = target.stat()
         except OSError:
             return 0
         token = _extension_filter_token(
             stat, excluded_wrappers, excluded_plugins
         )
-        if _FILTERED_EXTENSIONS == token:
+        if globals_ok and _FILTERED_EXTENSIONS == token:
             return 0
         try:
-            payload = json.loads(RAW_PATH.read_text(encoding="utf-8"))
+            payload = json.loads(target.read_text(encoding="utf-8"))
         except (OSError, ValueError, TypeError, UnicodeError):
             return 0
         if not isinstance(payload, dict):
@@ -1950,10 +2163,11 @@ def filter_extension_packages(capabilities=None):
                 removed += 1
                 break
         if not removed:
-            _FILTERED_EXTENSIONS = token
+            if globals_ok:
+                _FILTERED_EXTENSIONS = token
             return 0
         atomic_write_text(
-            os.fspath(RAW_PATH),
+            os.fspath(target),
             json.dumps(
                 payload,
                 ensure_ascii=False,
@@ -1965,17 +2179,18 @@ def filter_extension_packages(capabilities=None):
             fsync=True,
         )
         try:
-            RAW_PATH.with_suffix(".bin").unlink()
+            target.with_suffix(".bin").unlink()
         except OSError:
             pass
-        _VALIDATED_SNAPSHOT = None
-        try:
-            filtered = RAW_PATH.stat()
-            _FILTERED_EXTENSIONS = _extension_filter_token(
-                filtered, excluded_wrappers, excluded_plugins
-            )
-        except OSError:
-            _FILTERED_EXTENSIONS = None
+        if globals_ok:
+            _VALIDATED_SNAPSHOT = None
+            try:
+                filtered = target.stat()
+                _FILTERED_EXTENSIONS = _extension_filter_token(
+                    filtered, excluded_wrappers, excluded_plugins
+                )
+            except OSError:
+                _FILTERED_EXTENSIONS = None
         logger.info(
             "Removed %s Nix extension package(s) from the catalog snapshot",
             removed,
@@ -2033,7 +2248,7 @@ def _write_service_backup(stat, removed):
     )
 
 
-def filter_unavailable_services(attrs=None):
+def filter_unavailable_services(attrs=None, path=None):
     """Remove (or restore) service packages this host cannot manage.
 
     On non-NixOS systems a package whose only service capability is a NixOS
@@ -2042,7 +2257,11 @@ def filter_unavailable_services(attrs=None):
     snapshot so a package that later gains a Home Manager service (or becomes
     installable after a subsystem change) reappears without waiting for the
     full nixpkgs snapshot refresh.
+
+    ``path`` lets a refresh filter its staged candidate without touching the
+    currently published snapshot.
     """
+    target = Path(path) if path is not None else RAW_PATH
     global _FILTERED_SERVICES, _VALIDATED_SNAPSHOT
     if not enabled():
         return 0
@@ -2058,16 +2277,17 @@ def filter_unavailable_services(attrs=None):
         for attr in attrs or ()
         if _ATTR_RE.fullmatch(str(attr or "").strip())
     }
-    with _LOCK:
+    globals_ok = target == RAW_PATH
+    with _MUTATION_LOCK:
         try:
-            stat = RAW_PATH.stat()
+            stat = target.stat()
         except OSError:
             return 0
         token = _service_filter_token(stat, wanted)
-        if _FILTERED_SERVICES == token:
+        if globals_ok and _FILTERED_SERVICES == token:
             return 0
         try:
-            payload = json.loads(RAW_PATH.read_text(encoding="utf-8"))
+            payload = json.loads(target.read_text(encoding="utf-8"))
         except (OSError, ValueError, TypeError, UnicodeError):
             return 0
         if not isinstance(payload, dict):
@@ -2098,12 +2318,13 @@ def filter_unavailable_services(attrs=None):
                 newly_removed += 1
 
         if not changed:
-            _FILTERED_SERVICES = token
+            if globals_ok:
+                _FILTERED_SERVICES = token
             return 0
 
         if newly_removed or restored or wanted:
             atomic_write_text(
-                os.fspath(RAW_PATH),
+                os.fspath(target),
                 json.dumps(
                     payload,
                     ensure_ascii=False,
@@ -2115,17 +2336,20 @@ def filter_unavailable_services(attrs=None):
                 fsync=True,
             )
             try:
-                RAW_PATH.with_suffix(".bin").unlink()
+                target.with_suffix(".bin").unlink()
             except OSError:
                 pass
-            _VALIDATED_SNAPSHOT = None
+            if globals_ok:
+                _VALIDATED_SNAPSHOT = None
         try:
-            filtered = RAW_PATH.stat()
+            filtered = target.stat()
         except OSError:
-            _FILTERED_SERVICES = None
+            if globals_ok:
+                _FILTERED_SERVICES = None
             return newly_removed
         _write_service_backup(filtered, removed_rows)
-        _FILTERED_SERVICES = _service_filter_token(filtered, wanted)
+        if globals_ok:
+            _FILTERED_SERVICES = _service_filter_token(filtered, wanted)
         if newly_removed:
             logger.info(
                 "Removed %s incompatible Nix service package(s) from the catalog snapshot",

@@ -4232,7 +4232,23 @@ _brew_ensure_pkgconfig () {
 }
 
 _brew_formula_valid () {
-    [[ "$1" =~ ^[[:alnum:]][[:alnum:]+_.@-]*$ ]]
+    local formula="$1"
+    # Simple formula: ^[[:alnum:]][[:alnum:]+_.@-]*$
+    # Tap-qualified: <user>/<repo>/<formula> where user/repo match ^[[:alnum:]][[:alnum:]._-]*$ and formula matches simple regex
+    if [[ "$formula" =~ ^[^/]+/[^/]+/[^/]+$ ]]; then
+        local user="${formula%%/*}"
+        local rest="${formula#*/}"
+        local repo="${rest%%/*}"
+        local frmla="${rest#*/}"
+        # user segment
+        [[ "$user" =~ ^[[:alnum:]][[:alnum:]._-]*$ ]] || return 1
+        # repo segment
+        [[ "$repo" =~ ^[[:alnum:]][[:alnum:]._-]*$ ]] || return 1
+        # formula part
+        [[ "$frmla" =~ ^[[:alnum:]][[:alnum:]+_.@-]*$ ]] || return 1
+    else
+        [[ "$formula" =~ ^[[:alnum:]][[:alnum:]+_.@-]*$ ]] || return 1
+    fi
 }
 
 # Some Homebrew formulae are keg-only or publish executable proxies outside

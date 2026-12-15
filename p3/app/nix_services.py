@@ -62,6 +62,7 @@ _MODULE_HEADER = (
 _ATTR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_'-]*$")
 _PATH_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_'-]*(\.[A-Za-z_][A-Za-z0-9_'-]*)*$")
 _LOCK = threading.RLock()
+_REFRESH_LOCK = threading.Lock()
 _CACHE = {"path": None, "mtime": None, "services": {}}
 _RUST_CACHE = {"key": None, "catalog": None}
 _ENTRY_CACHE = {"path": None, "mtime": None, "scopes": (), "entries": ()}
@@ -1076,24 +1077,34 @@ def discover_services():
     return services
 
 
-def load_or_refresh(force=False):
+def load_or_refresh(force=False, snapshot_path=None):
     """Refresh the service discovery cache; returns its path or None.
 
     The previous valid cache is retained on any failure, so a transient Nix or
-    network problem never removes the Services tabs.
+    network problem never removes the Services tabs. ``snapshot_path`` lets a
+    catalog refresh filter a staged candidate while the published snapshot
+    remains available to the UI.
     """
     global _LAST_FAILURE
     if not enabled():
         return None
-    with _LOCK:
-        if (
-            not force
-            and _LAST_FAILURE
-            and time.time() - _LAST_FAILURE < FAILURE_BACKOFF
-        ):
+    if snapshot_path is None:
+        if not _REFRESH_LOCK.acquire(blocking=False):
             return SERVICES_PATH if _path_state(SERVICES_PATH) else None
-        if not force and not needs_refresh():
-            return SERVICES_PATH if _path_state(SERVICES_PATH) else None
+    else:
+        # A catalog refresh must filter its staged snapshot against fresh
+        # services, so it waits for an already-running discovery.
+        _REFRESH_LOCK.acquire()
+    try:
+        if snapshot_path is None:
+            if (
+                not force
+                and _LAST_FAILURE
+                and time.time() - _LAST_FAILURE < FAILURE_BACKOFF
+            ):
+                return SERVICES_PATH if _path_state(SERVICES_PATH) else None
+            if not force and not needs_refresh():
+                return SERVICES_PATH if _path_state(SERVICES_PATH) else None
         try:
             services = discover_services()
             if not enabled():
@@ -1131,7 +1142,9 @@ def load_or_refresh(force=False):
                 _CACHE["services"] = services
             try:
                 hidden = unavailable_service_attrs()
-                nix_catalog.filter_unavailable_services(hidden)
+                nix_catalog.filter_unavailable_services(
+                    hidden, path=snapshot_path
+                )
                 # The snapshot filter rewrites the catalog snapshot after the
                 # service cache; keep the cache marker newer so it is not
                 # treated as stale on the very next readiness check.
@@ -1156,6 +1169,8 @@ def load_or_refresh(force=False):
                 "Nix service refresh failed; retaining cached data: %s", error
             )
             return SERVICES_PATH if _path_state(SERVICES_PATH) else None
+    finally:
+        _REFRESH_LOCK.release()
 
 
 # ---------------------------------------------------------------------------

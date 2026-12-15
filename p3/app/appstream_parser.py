@@ -1721,7 +1721,12 @@ def search_homebrew_entries(query, fuzzy=False):
                 str(query or ""), "new", "official", "homebrew"
             )
         )
-    return list(catalog.search(str(query or ""), "new", "official", "homebrew"))
+    # Rust catalog search first (direct/fuzzy).
+    results = list(catalog.search(str(query or ""), "new", "official", "homebrew"))
+    if results:
+        return results
+    # When fuzzy is False and catalog yields no results, fall back to tap search.
+    return homebrew_catalog.search_tap_entries(query)
 
 
 def _nix_catalog_index():
