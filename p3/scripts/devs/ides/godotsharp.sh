@@ -12,15 +12,24 @@ source "$SCRIPT_DIR/libs/linuxtoys.lib"
 _lang_
 prep_tmp
 get_latest_godot_mono_url() {
-    curl -s https://api.github.com/repos/godotengine/godot/releases/latest | \
-    grep browser_download_url | grep 'stable_mono_linux_x86_64.zip' | head -n 1 | cut -d '"' -f 4
+    local release_json status
+    release_json="$(mktemp)" || return 1
+    python3 "$SCRIPT_DIR/app/release_lookup.py" --json https://github.com/godotengine/godot > "$release_json" || {
+        rm -f "$release_json"
+        return 1
+    }
+    python3 "$SCRIPT_DIR/app/architecture_cli.py" release --kind zip --pattern '*stable_mono_linux_x86_64.zip' "$release_json"
+    status=$?
+    rm -f "$release_json"
+    return "$status"
 }
-GODOT_MONO_URL=$(get_latest_godot_mono_url)
+GODOT_MONO_URL=$(get_latest_godot_mono_url) || die "Could not find the latest Godot Engine .NET Linux x86_64 release."
+[ -n "$GODOT_MONO_URL" ] || die "Could not find the latest Godot Engine .NET Linux x86_64 release."
 GODOT_MONO_ZIP="Godot_latest_mono_linux.x86_64.zip"
 
 # first install
 if [ ! -d "$HOME/.local/godot" ]; then
-    wget "$GODOT_MONO_URL" -O "$GODOT_MONO_ZIP"
+    wget "$GODOT_MONO_URL" -O "$GODOT_MONO_ZIP" || die "Failed to download Godot Engine .NET."
     _architecture_check files "$GODOT_MONO_ZIP"
     prep_dir "$HOME/.local/godot"
     extract_dir="$(mktemp -d)"
@@ -42,7 +51,7 @@ if [ ! -d "$HOME/.local/godot" ]; then
     sed -i "s|\$HOME|$HOME|g" "$HOME/.local/share/applications/godotsharp.desktop"
     call_script dotnet
 else # update
-    wget "$GODOT_MONO_URL" -O "$GODOT_MONO_ZIP"
+    wget "$GODOT_MONO_URL" -O "$GODOT_MONO_ZIP" || die "Failed to download Godot Engine .NET."
     _architecture_check files "$GODOT_MONO_ZIP"
     prep_dir_edit "$HOME/.local/godot"
     unzip -d "$HOME/.local/godot" "$GODOT_MONO_ZIP"

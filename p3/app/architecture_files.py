@@ -63,6 +63,7 @@ _JAVA_CONSTANT_TAGS = frozenset(
 # AppleSingle/AppleDouble resource-fork metadata (macOS archive sidecars such
 # as ._libXss.so.1) is filesystem bookkeeping, not native code.
 _APPLE_METADATA_MAGIC = (b"\x00\x05\x16\x07", b"\x00\x05\x16\x00")
+_PE_HEADER_LIMIT = 1024 * 1024  # 1 MiB bounded read cap for PE parsing
 
 _TOOL_TIMEOUT = 60.0
 _TOOL_CHUNK = 1024**2
@@ -364,6 +365,89 @@ def _java_class(header: bytes) -> bool:
     )
 
 
+def _read_to(data: bytearray, handle: _Readable, target: int, limit: int) -> bool:
+    """Fill data from handle up to target bytes without reading past limit."""
+    if target > limit:
+        return False
+    while len(data) < target:
+        chunk = handle.read(min(target - len(data), limit - len(data)))
+        if not chunk:
+            return False
+        data.extend(chunk)
+    return True
+
+
+def _dotnet_assembly(header: bytes, handle: _Readable) -> bool:
+    """Detect IL-only .NET PE assemblies, which are portable runtime bytecode."""
+    if len(header) < 64 or not header.startswith(b"MZ"):
+        return False
+
+    pe_offset = struct.unpack("<I", header[0x3C:0x40])[0]
+    if pe_offset < 4 or pe_offset > _PE_HEADER_LIMIT - 24:
+        return False
+
+    data = bytearray(header)
+    if not _read_to(data, handle, pe_offset + 24, _PE_HEADER_LIMIT):
+        return False
+    if data[pe_offset:pe_offset + 4] != b"PE\x00\x00":
+        return False
+
+    number_of_sections = struct.unpack("<H", data[pe_offset + 6:pe_offset + 8])[0]
+    optional_header_size = struct.unpack("<H", data[pe_offset + 20:pe_offset + 22])[0]
+    if number_of_sections == 0 or optional_header_size < 2:
+        return False
+
+    optional_offset = pe_offset + 24
+    section_offset = optional_offset + optional_header_size
+    table_end = section_offset + number_of_sections * 40
+    if not _read_to(data, handle, table_end, _PE_HEADER_LIMIT):
+        return False
+
+    optional_magic = struct.unpack("<H", data[optional_offset:optional_offset + 2])[0]
+    if optional_magic == 0x10B:  # PE32
+        rva_count_offset = optional_offset + 92
+        directories_offset = optional_offset + 96
+    elif optional_magic == 0x20B:  # PE32+
+        rva_count_offset = optional_offset + 108
+        directories_offset = optional_offset + 112
+    else:
+        return False
+
+    if rva_count_offset + 4 > section_offset:
+        return False
+    rva_count = struct.unpack("<I", data[rva_count_offset:rva_count_offset + 4])[0]
+    if rva_count <= 14:
+        return False
+    if directories_offset + 14 * 8 + 8 > section_offset:
+        return False
+
+    cli_rva, cli_size = struct.unpack(
+        "<II", data[directories_offset + 14 * 8:directories_offset + 14 * 8 + 8]
+    )
+    if cli_rva == 0 or cli_size < 20:
+        return False
+
+    cli_offset = None
+    for i in range(number_of_sections):
+        section_header = data[section_offset + i * 40 : section_offset + (i + 1) * 40]
+        vs, va, rs, ro = struct.unpack("<IIII", section_header[8:24])
+        if va <= cli_rva < va + max(vs, rs):
+            delta = cli_rva - va
+            if delta + 20 > rs:
+                return False
+            cli_offset = ro + delta
+            break
+
+    if cli_offset is None or cli_offset + 20 > _PE_HEADER_LIMIT:
+        return False
+    if not _read_to(data, handle, cli_offset + 20, _PE_HEADER_LIMIT):
+        return False
+
+    flags = struct.unpack("<I", data[cli_offset + 16:cli_offset + 20])[0]
+    # Reject native entrypoints and 32-bit-only images; keep portable IL-only.
+    return bool(flags & 0x1) and not (flags & 0x2 or flags & 0x10)
+
+
 def _member(
     name: str, size: int, handle: _Readable | None, payload: Payload, depth: int = 0
 ) -> None:
@@ -395,6 +479,10 @@ def _member(
     elif _java_class(header):
         # JVM bytecode is portable data interpreted by a runtime, not native
         # code for a foreign platform, so it neither qualifies nor refuses.
+        pass
+    elif _dotnet_assembly(header, handle):
+        # Managed .NET assemblies are PE containers for portable IL bytecode
+        # interpreted by a runtime, not native code for a foreign platform.
         pass
     elif header.startswith(_APPLE_METADATA_MAGIC):
         # macOS resource-fork sidecars are metadata even when their name

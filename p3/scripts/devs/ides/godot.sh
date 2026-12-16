@@ -10,14 +10,23 @@ source "$SCRIPT_DIR/libs/linuxtoys.lib"
 _lang_
 prep_tmp
 get_latest_godot_url() {
-    curl -s https://api.github.com/repos/godotengine/godot/releases/latest | \
-    grep browser_download_url | grep 'stable_linux.x86_64.zip' | head -n 1 | cut -d '"' -f 4
+    local release_json status
+    release_json="$(mktemp)" || return 1
+    python3 "$SCRIPT_DIR/app/release_lookup.py" --json https://github.com/godotengine/godot > "$release_json" || {
+        rm -f "$release_json"
+        return 1
+    }
+    python3 "$SCRIPT_DIR/app/architecture_cli.py" release --kind zip --pattern '*stable_linux.x86_64.zip' "$release_json"
+    status=$?
+    rm -f "$release_json"
+    return "$status"
 }
-GODOT_URL=$(get_latest_godot_url)
+GODOT_URL=$(get_latest_godot_url) || die "Could not find the latest Godot Engine Linux x86_64 release."
+[ -n "$GODOT_URL" ] || die "Could not find the latest Godot Engine Linux x86_64 release."
 GODOT_ZIP="Godot_latest_linux.x86_64.zip"
 # first install
 if [ ! -d "$HOME/.local/godot" ]; then
-    wget "$GODOT_URL" -O "$GODOT_ZIP"
+    wget "$GODOT_URL" -O "$GODOT_ZIP" || die "Failed to download Godot Engine."
     _architecture_check files "$GODOT_ZIP"
     prep_dir "$HOME/.local/godot"
     unzip "$GODOT_ZIP"
@@ -31,7 +40,7 @@ if [ ! -d "$HOME/.local/godot" ]; then
     copy_ godot.desktop -f "$HOME/.local/share/applications/"
     sed -i "s|\$HOME|$HOME|g" "$HOME/.local/share/applications/godot.desktop"
 else # update
-    wget "$GODOT_URL" -O "$GODOT_ZIP"
+    wget "$GODOT_URL" -O "$GODOT_ZIP" || die "Failed to download Godot Engine."
     _architecture_check files "$GODOT_ZIP"
     unzip "$GODOT_ZIP"
     GODOT_BIN=$(ls Godot*_linux.x86_64)
