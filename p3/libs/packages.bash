@@ -373,10 +373,34 @@ _apt_repair_insecure_adduser_path () {
     [[ -z "$(_apt_insecure_adduser_dirs)" ]]
 }
 
+# Whether an APT transcript reports package-archive fetch failures caused by
+# repository metadata pointing at archives its mirror no longer serves.
+_apt_archive_fetch_failed () {
+    grep -Eq 'Unable to fetch some archives|Hash Sum mismatch|Failed to fetch .*\.(deb|ddeb)([[:space:]]|$)' "$1"
+}
+
+# Clear cached archives and package lists so an APT refresh cannot answer "Hit"
+# with the stale indexes, then fetch fresh lists with extra acquire retries.
+# Returns nonzero when the refresh fails; the caller keeps its original status.
+_apt_recover_stale_metadata () {
+    local _lists="${LINUXTOYS_APT_LISTS_DIR:-/var/lib/apt/lists}"
+    local -a _sudo=()
+    if [[ "$(id -u)" -ne 0 ]]; then
+        declare -F sudo_ >/dev/null 2>&1 || return 1
+        _sudo=(sudo_)
+    fi
+    printf '%s\n' 'The APT repositories are out of sync with their package pool: the cached package lists advertise archives that are no longer available. Clearing cached indexes and archives, refreshing repository metadata and retrying...' >&2
+    _LINUXTOYS_APT_FETCH_RECOVERY=1 _pkg_transaction apt "$APT_BUSY_WAIT_TIMEOUT" "${_sudo[@]}" apt-get clean || true
+    if [[ -d "$_lists" ]]; then
+        "${_sudo[@]}" find "$_lists" -mindepth 1 -type f -delete || true
+    fi
+    _LINUXTOYS_APT_FETCH_RECOVERY=1 _pkg_transaction apt "$APT_BUSY_WAIT_TIMEOUT" "${_sudo[@]}" apt-get update -o Acquire::Retries=5
+}
+
 _pkg_transaction () (
     # Subshell keeps cleanup, locale and temporary state away from the caller's
     # traps, including a sourced background updater's installer cleanup trap.
-    local family="$1" timeout="$2" deadline log status attempt=0 dkms_recoveries=0 adduser_recoveries=0
+    local family="$1" timeout="$2" deadline log status attempt=0 dkms_recoveries=0 adduser_recoveries=0 apt_fetch_recoveries=0
     shift 2
     case "$family" in apt|dnf|pacman|zypper) ;; *) return 2 ;; esac
     [[ "$timeout" =~ ^[0-9]+$ ]] || return 2
@@ -418,6 +442,18 @@ _pkg_transaction () (
                 continue
             fi
             printf 'Could not repair the world-writable PATH directory that makes Debian adduser fail. Verify that /bin, /usr/bin, /sbin and /usr/sbin are root-owned and not writable by others.\n' >&2
+        fi
+        # An APT archive fetch failure (for example a 404 after a mirror moved
+        # its package pool ahead of the indexes) is cured by clearing the
+        # stale cached indexes/archives, refreshing and replaying once.
+        if (( apt_fetch_recoveries == 0 )) && [[ "$family" == apt ]] &&
+            [[ -z "${_LINUXTOYS_APT_FETCH_RECOVERY:-}" ]] &&
+            _apt_archive_fetch_failed "$log"; then
+            if _apt_recover_stale_metadata; then
+                apt_fetch_recoveries=1
+                continue
+            fi
+            return "$status"
         fi
         _pkg_lock_refused "$family" "$log" || return "$status"
         (( attempt < 2 )) || return "$status"
@@ -489,7 +525,8 @@ apt_lock_standby () {
 }
 
 # Shared bounded transaction: 124 on standby timeout, original manager/signal
-# status on failure, at most two retries of diagnosed lock refusals.
+# status on failure, at most two retries of diagnosed lock refusals, and one
+# apt stale-metadata refresh replay on package-archive fetch failures.
 apt_transaction () {
     _pkg_transaction apt "$APT_BUSY_WAIT_TIMEOUT" "$@"
 }

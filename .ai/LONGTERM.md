@@ -83,3 +83,6 @@
 
 ## 2026-12-14 10:50 — session ses_d8be
 - The CachyOS mirror preflight (`_linuxtoys_prepare_session` in `p3/libs/linuxtoys.bash`) refreshes pacman databases through `_cachyos_sync_databases`, which loads `p3/libs/packages.bash` on demand (the preamble also serves raw-manager scripts without PACKAGE_OPS) and calls `pacman_transaction`, so a live db.lck holder is waited out and lock refusals are retried instead of aborting the mirror refresh; the bare `sudo_ pacman -Sy` is only the fallback when the library is unavailable.
+
+## 2026-12-16 01:38 — session ses_d838
+- Polkit-first escalation: `askpass sudo` → if polkit session exists, use broker; otherwise password prompt + sudo fallback
