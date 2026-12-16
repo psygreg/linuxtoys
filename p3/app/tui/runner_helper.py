@@ -67,26 +67,26 @@ from .helper import (
     SPECIALS_ROOT,
     ScriptResult,
     _classify_exit_code,
-    appimage_relative,
-    get_appimage_items,
     get_homebrew_items,
     get_nix_items,
+    get_other_packages_items,
     get_scripts_for_category_cached,
     get_specials_items,
-    is_appimage_path,
     is_homebrew_catalog_valid,
     is_homebrew_path,
     is_installed_entry,
     is_nix_path,
+    is_other_packages_path,
     is_registered_entry,
     is_removable,
     is_specials_path,
     nix_catalog_ready,
     refresh_homebrew_catalog,
     refresh_removable_state,
-    search_appimage_items,
+    search_aur_items,
     search_homebrew_items,
     search_nix_items,
+    search_other_packages_items,
     translations,
 )
 from .manifest_dialog import ManifestPlanDialog, ManifestReportDialog
@@ -110,7 +110,7 @@ class ScriptRunnerMixin:
     scripts, it holds the run state used by the other runner mixins, the
     terminal helpers and ``on_script_finished``, which handles the end of
     every run. It also browses the dynamic categories (Specials,
-    Homebrew, AppImage and AUR) and keeps the breadcrumb.
+    Homebrew, AUR and Other Packages) and keeps the breadcrumb.
 
     Install flow: ``handle_desc_button`` -> ``_handle_script_button`` ->
     confirmation dialog -> ``run_script`` -> ``_execute_script_info`` ->
@@ -286,8 +286,8 @@ class ScriptRunnerMixin:
     async def _navigate_to_category(self, button: InfoButton) -> None:
         """Open a category.
 
-        The AUR category asks for consent first, and Homebrew and
-        AppImage use their own loaders. Any other category is pushed on
+        The AUR category asks for consent first, while Homebrew, Nix and
+        Other Packages use their own loaders. Any other category is pushed on
         the navigation stack, rendered and shown in the breadcrumb.
         """
         if button.info.get("is_aur_category"):
@@ -302,8 +302,8 @@ class ScriptRunnerMixin:
             await self._open_nix_category(button)
             return
 
-        if is_appimage_path(button.path):
-            await self._open_appimage_category(button)
+        if is_other_packages_path(button.path):
+            await self._open_other_packages_category(button)
             return
 
         self._nav_stack.append((button.path, str(button.label)))
@@ -319,6 +319,8 @@ class ScriptRunnerMixin:
         if is_nix_path(path):
             kind = getattr(self, "_nix_top_kind", "package")
             return get_nix_items(kind=kind)
+        if is_other_packages_path(path):
+            return get_other_packages_items(path, translations)
         scripts = get_scripts_for_category_cached(path)
         hardware = nix_hardware.category_hardware_entries(path)
         return [*hardware, *scripts] if hardware else scripts
@@ -369,7 +371,7 @@ class ScriptRunnerMixin:
         nav_path=None,
         include_error_detail=False,
     ) -> None:
-        """Shared loader for the Specials catalogs (Homebrew/AppImage/AUR).
+        """Shared loader for the Specials catalogs (Homebrew/AUR/Other Packages).
 
         Fetches in a thread, revalidates the view, then renders the items or
         shows the fallback message. ``nav_path`` additionally rejects a late
@@ -409,7 +411,7 @@ class ScriptRunnerMixin:
         unavailable_text,
         empty_text,
     ) -> None:
-        """Shared search for the Specials catalogs (Homebrew/AppImage).
+        """Shared search for the Specials catalogs (Homebrew/AUR/Other Packages).
 
         An empty query falls back to the full loader; a late result is
         dropped when the view or the query changed while the thread ran.
@@ -820,6 +822,9 @@ class ScriptRunnerMixin:
                 ),
                 severity="warning",
             )
+            await self.action_reset_to_home()
+        elif self._other_packages_view_active() and not homebrew_catalog.enabled():
+            # Losing a source can dissolve the Other Packages grouping.
             await self.action_reset_to_home()
         elif not self._nav_stack:
             await self.action_reset_to_home()
@@ -1548,21 +1553,14 @@ class ScriptRunnerMixin:
                 panel.border_title = f"{specials_label} > {current_name}"
             return
 
-        if is_homebrew_path(current_path):
-            panel.border_title = current_name or "Homebrew"
+        if is_other_packages_path(current_path):
+            panel.border_title = current_name or translations.get(
+                "other_packages_category", "Other Packages"
+            )
             return
 
-        if is_appimage_path(current_path):
-            panel.border_title = " › ".join(
-                [
-                    translations.get("appimage_category", "AppImages"),
-                    *[
-                        translations.get(p, p)
-                        for p in appimage_relative(current_path).split("/")
-                        if p
-                    ],
-                ]
-            )
+        if is_homebrew_path(current_path):
+            panel.border_title = current_name or "Homebrew"
             return
 
         crumbs = get_breadcrumb_path(current_path, translations)
@@ -1665,70 +1663,103 @@ class ScriptRunnerMixin:
             ),
         )
 
-    def _appimage_view_active(self) -> bool:
-        return bool(self._nav_stack) and is_appimage_path(
-            self._nav_stack[-1][0]
+    def _schedule_aur_search(self, query: str) -> None:
+        if self._aur_search_timer:
+            self._aur_search_timer.stop()
+        self._aur_search_timer = self.set_timer(
+            SEARCH_DEBOUNCE_SECONDS,
+            partial(self._run_aur_search, query),
         )
 
-    async def _open_appimage_category(self, button: InfoButton) -> None:
-        self._nav_stack.append((button.path, str(button.label)))
-        self._update_breadcrumb()
-        await self._render_items([])
-        if self._appimage_view_active():
-            self._set_items_loading(True)
-        self._load_appimage_items()
-
-    def _load_appimage_items(self) -> None:
-        self.run_worker(
-            self._load_appimage_items_async(),
-            exclusive=True,
-            group="appimage-items",
-        )
-
-    async def _load_appimage_items_async(self) -> None:
-        if not self._appimage_view_active():
-            return
-        path = self._nav_stack[-1][0]
-        await self._catalog_load_async(
-            view_active=self._appimage_view_active,
-            fetch=partial(get_appimage_items, path),
-            unavailable_text=translations.get(
-                "appimage_unavailable",
-                "AppImage catalog is unavailable.",
-            ),
-            empty_text=translations.get("appimage_no_items", "No AppImages found."),
-            nav_path=path,
-        )
-
-    def _schedule_appimage_search(self, query: str) -> None:
-        if self._appimage_search_timer:
-            self._appimage_search_timer.stop()
-        self._appimage_search_timer = self.set_timer(
-            SEARCH_DEBOUNCE_SECONDS, partial(self._run_appimage_search, query)
-        )
-
-    def _run_appimage_search(self, query: str) -> None:
-        if not self._appimage_view_active():
+    def _run_aur_search(self, query: str) -> None:
+        if not self._aur_view_active():
             return
         self.run_worker(
-            self._appimage_search_async(query),
+            self._aur_search_async(query),
             exclusive=True,
-            group="appimage-items",
+            group="aur-items",
         )
 
-    async def _appimage_search_async(self, query: str) -> None:
+    async def _aur_search_async(self, query: str) -> None:
         filters = self._active_search_filters()
         await self._catalog_search_async(
             query=query,
-            view_active=self._appimage_view_active,
-            search=partial(search_appimage_items, filters=filters),
-            load=self._load_appimage_items_async,
+            view_active=self._aur_view_active,
+            search=partial(search_aur_items, filters=filters),
+            load=self._load_aur_items,
             unavailable_text=translations.get(
-                "appimage_unavailable",
-                "AppImage catalog is unavailable.",
+                "aur_refresh_failed_title", "AUR metadata unavailable"
+            ),
+            empty_text=translations.get("aur_no_results", "No AUR packages found."),
+        )
+
+    def _other_packages_view_active(self) -> bool:
+        return bool(self._nav_stack) and is_other_packages_path(
+            self._nav_stack[-1][0]
+        )
+
+    async def _open_other_packages_category(self, button: InfoButton) -> None:
+        self._nav_stack.append((button.path, str(button.label)))
+        self._update_breadcrumb()
+        await self._render_items([])
+        if self._other_packages_view_active():
+            self._set_items_loading(True)
+        self._load_other_packages_items()
+
+    def _load_other_packages_items(self) -> None:
+        self.run_worker(
+            self._load_other_packages_items_async(),
+            exclusive=True,
+            group="other-packages-items",
+        )
+
+    async def _load_other_packages_items_async(self) -> None:
+        if not self._other_packages_view_active():
+            return
+        path = self._nav_stack[-1][0]
+        await self._catalog_load_async(
+            view_active=self._other_packages_view_active,
+            fetch=partial(get_other_packages_items, path, translations),
+            unavailable_text=translations.get(
+                "other_packages_unavailable",
+                "Package sources are unavailable.",
             ),
             empty_text=translations.get(
-                "appimage_no_results", "No AppImages found."
+                "other_packages_no_items", "No package sources found."
+            ),
+            nav_path=path,
+        )
+
+    def _schedule_other_packages_search(self, query: str) -> None:
+        if self._other_packages_search_timer:
+            self._other_packages_search_timer.stop()
+        self._other_packages_search_timer = self.set_timer(
+            SEARCH_DEBOUNCE_SECONDS,
+            partial(self._run_other_packages_search, query),
+        )
+
+    def _run_other_packages_search(self, query: str) -> None:
+        if not self._other_packages_view_active():
+            return
+        self.run_worker(
+            self._other_packages_search_async(query),
+            exclusive=True,
+            group="other-packages-items",
+        )
+
+    async def _other_packages_search_async(self, query: str) -> None:
+        filters = self._active_search_filters()
+        await self._catalog_search_async(
+            query=query,
+            view_active=self._other_packages_view_active,
+            search=partial(search_other_packages_items, filters=filters),
+            load=self._load_other_packages_items_async,
+            unavailable_text=translations.get(
+                "other_packages_unavailable",
+                "Package sources are unavailable.",
+            ),
+            empty_text=translations.get(
+                "other_packages_no_results", "No other packages found."
             ),
         )
 

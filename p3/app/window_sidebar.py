@@ -14,7 +14,7 @@ import os
 import logging
 
 from .gtk_common import GLib, Gtk
-from . import get_icon_path, gui_rs, homebrew_catalog, nix_catalog, parser
+from . import get_icon_path, gui_rs, homebrew_catalog, nix_catalog, package_sources, parser
 
 SIDEBAR_EXCLUDED_VIEWS = frozenset({
     "app_page",
@@ -43,8 +43,8 @@ class SidebarCtl:
         path = str(info.get("path", "") or "")
         if path and "://" not in path:
             return os.path.abspath(path)
-        if info.get("is_appimage_category"):
-            return "synthetic:appimages:" + str(info.get("appimage_relative_category") or "root")
+        if info.get("is_other_packages_category"):
+            return "synthetic:other-packages"
         if info.get("is_homebrew_category"):
             return "synthetic:homebrew"
         if info.get("is_nix_category"):
@@ -129,39 +129,36 @@ class SidebarCtl:
             # categories and must not appear in the sidebar.
             if category.get("is_script") or category.get("is_create_script"):
                 continue
-            if category.get("is_homebrew_category"):
-                continue  # appended separately while Homebrew is applicable
-            if category.get("is_nix_category"):
-                continue  # appended separately while Nix is applicable
+            if package_sources.is_package_source_category(category):
+                continue  # aggregated into Other Packages synthetic card
             self._append_sidebar_entry(category, 0, entries, used_keys, ())
 
         # Synthetic categories, only while they are applicable.
+        extra_sources = []
         if homebrew_catalog.enabled():
-            self._append_sidebar_entry(
-                self._homebrew_category_info(), 0, entries, used_keys, ()
-            )
-        self._append_sidebar_entry(
-            self._appimage_category_info(), 0, entries, used_keys, ()
-        )
+            extra_sources.append(self._homebrew_category_info())
         if nix_catalog.enabled():
-            self._append_sidebar_entry(
-                self._nix_category_info(), 0, entries, used_keys, ()
-            )
+            extra_sources.append(self._nix_category_info())
+        sources = [
+            *package_sources.package_source_categories(categories),
+            *extra_sources,
+        ]
+        for category in package_sources.group_package_source_categories(
+            sources, self.translations
+        ):
+            self._append_sidebar_entry(category, 0, entries, used_keys, ())
         return entries
 
     def _sidebar_subcategories(self, category, depth):
         """File-backed subcategories eligible for rows; [] past the depth cap."""
         if depth >= SIDEBAR_MAX_DEPTH:
             return []
-        if category.get("is_appimage_category"):
-            try:
-                return [item for item in self._appimage_category_items(category)
-                        if item.get("is_appimage_category") and item.get("is_subcategory")]
-            except Exception:
-                logging.exception("Unable to populate AppImages sidebar subcategories")
-                return []
         path = str(category.get("path", "") or "")
         if not path or "://" in path:
+            if package_sources.is_other_packages_category(category):
+                return package_sources.other_packages_source_infos(
+                    category, self.translations
+                )
             return []  # synthetic categories have no file-backed children
         try:
             subcategories = parser.get_subcategories_for_category(
@@ -437,27 +434,34 @@ class SidebarCtl:
                     in self._sidebar_expanded_keys,
                 )
 
-        for category in parser.get_categories(self.translations):
+        categories = parser.get_categories(self.translations)
+        for category in categories:
             if category.get("is_script") or category.get("is_create_script"):
                 continue
-            if category.get("is_homebrew_category"):
-                continue  # appended separately while Homebrew is applicable
-            if category.get("is_nix_category"):
-                continue  # appended separately while Nix is applicable
+            if package_sources.is_package_source_category(category):
+                continue  # names come from the aggregated source list below
             absorb(
                 category,
                 0,
                 self._sidebar_entry_key(category) in self._sidebar_expanded_keys,
             )
+        extra_sources = []
         if homebrew_catalog.enabled():
-            info = self._homebrew_category_info()
-            names[self._sidebar_entry_key(info)] = str(info.get("name", "") or "")
-        absorb(self._appimage_category_info(), 0,
-               self._sidebar_entry_key(self._appimage_category_info())
-               in self._sidebar_expanded_keys)
+            extra_sources.append(self._homebrew_category_info())
         if nix_catalog.enabled():
-            info = self._nix_category_info()
-            names[self._sidebar_entry_key(info)] = str(info.get("name", "") or "")
+            extra_sources.append(self._nix_category_info())
+        sources = [
+            *package_sources.package_source_categories(categories),
+            *extra_sources,
+        ]
+        for info in package_sources.group_package_source_categories(
+            sources, self.translations
+        ):
+            absorb(
+                info,
+                0,
+                self._sidebar_entry_key(info) in self._sidebar_expanded_keys,
+            )
         return names
 
     @classmethod

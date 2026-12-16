@@ -41,9 +41,9 @@ class SearchCtl:
             return "package"
         return None
 
-    def _appimage_search_mode_active(self):
+    def _other_packages_search_mode_active(self):
         category = getattr(self, "current_category_info", None)
-        return bool(category and category.get("is_appimage_category"))
+        return bool(category and category.get("is_other_packages_category"))
 
     def _installed_features_search_mode_active(self):
         """Return whether the search field is scoped to Installed Features."""
@@ -605,7 +605,7 @@ class SearchCtl:
             # smart navigation or activate the first installed row.
             return
         query = search_entry.get_text().strip()
-        if not (self._aur_search_mode_active() or self._homebrew_search_mode_active() or self._nix_search_mode_active() or self._appimage_search_mode_active()):
+        if not (self._aur_search_mode_active() or self._homebrew_search_mode_active() or self._nix_search_mode_active() or self._other_packages_search_mode_active()):
             if self._try_smart_search_navigation(query):
                 return
 
@@ -749,8 +749,8 @@ class SearchCtl:
             self.search_results = self.search_engine.search_nix_only(
                 query, kind=self._nix_search_kind(), filters=filters
             )
-        elif self._appimage_search_mode_active():
-            self.search_results = self.search_engine.search_appimage_only(
+        elif self._other_packages_search_mode_active():
+            self.search_results = self.search_engine.search_other_packages_only(
                 query, filters=filters
             )
         else:

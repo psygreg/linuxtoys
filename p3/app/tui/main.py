@@ -13,7 +13,7 @@ Constants:
     HOMEBREW_STARTUP_DELAY: Seconds after startup before the first
         Homebrew catalog refresh.
     HOMEBREW_PAGE_SIZE: Items mounted per page in lazy lists. It is used
-        by every lazy list (search results, Homebrew, AppImage and AUR),
+        by every lazy list (search results, Homebrew, AUR and Other Packages),
         not only by Homebrew.
     RENDER_CHUNK_SIZE: Items mounted per batch while rendering.
     SCROLL_LOAD_MARGIN: Distance from the end of the list, in rows,
@@ -51,6 +51,7 @@ from app import (
     homebrew_catalog,
     nix_catalog,
     nix_hardware,
+    package_sources,
     search_filters,
 )
 from app.lang_utils import detect_system_language
@@ -66,15 +67,14 @@ from .app_page_translate import (
 from .dialog_screen import ReportBugDialog
 from .helper import (
     SEARCH_DEBOUNCE_SECONDS,
-    appimage_category_info,
     get_categories,
     get_category_cache,
     get_specials_root_item,
     homebrew_category_info,
     invalidate_search_caches,
-    is_appimage_path,
     is_installed_entry,
     is_nix_path,
+    is_other_packages_path,
     is_search_ready,
     make_widget_id,
     nix_category_info,
@@ -214,7 +214,8 @@ class HomeScreen(
         self._registry_data = None
         self._skills_search_timer = None
         self._homebrew_search_timer = None
-        self._appimage_search_timer = None
+        self._aur_search_timer = None
+        self._other_packages_search_timer = None
         self._skills_prev_display: dict[str, bool] = {}
         self._skills_prev_placeholder = ""
         self._skills_prev_panel_title = ""
@@ -653,12 +654,12 @@ class HomeScreen(
     def _search_filter_scope(self) -> str:
         if self.is_skills_seeker_showing or self._is_app_page_showing:
             return search_filters.SCOPE_NONE
+        if self._other_packages_view_active():
+            return search_filters.SCOPE_OTHER
         if self._homebrew_view_active():
             return search_filters.SCOPE_HOMEBREW
         if self._nix_view_active():
             return search_filters.SCOPE_NIX
-        if self._appimage_view_active():
-            return search_filters.SCOPE_APPIMAGE
         if self._aur_view_active():
             return search_filters.SCOPE_AUR
         return search_filters.SCOPE_STANDARD
@@ -758,12 +759,14 @@ class HomeScreen(
         query = self.query_one("#search-input", Input).value.strip()
         if not query:
             return
-        if self._homebrew_view_active():
+        if self._other_packages_view_active():
+            self._schedule_other_packages_search(query)
+        elif self._homebrew_view_active():
             self._schedule_homebrew_search(query)
         elif self._nix_view_active():
             self._schedule_nix_search(query)
-        elif self._appimage_view_active():
-            self._schedule_appimage_search(query)
+        elif self._aur_view_active():
+            self._schedule_aur_search(query)
         else:
             if self._search_timer:
                 self._search_timer.cancel()
@@ -790,6 +793,10 @@ class HomeScreen(
             self._schedule_skills_search(query)
             return
 
+        if self._other_packages_view_active():
+            self._schedule_other_packages_search(query)
+            return
+
         if self._homebrew_view_active():
             if not self._homebrew_awaiting_refresh:
                 self._schedule_homebrew_search(query)
@@ -800,8 +807,8 @@ class HomeScreen(
                 self._schedule_nix_search(query)
             return
 
-        if self._appimage_view_active():
-            self._schedule_appimage_search(query)
+        if self._aur_view_active():
+            self._schedule_aur_search(query)
             return
 
         if self._search_timer:
@@ -907,10 +914,11 @@ class HomeScreen(
         ]
         if homebrew_catalog.enabled():
             category_snapshot.append(homebrew_category_info())
-        category_snapshot.append(appimage_category_info())
         if nix_catalog.enabled():
             category_snapshot.append(nix_category_info())
-        return category_snapshot
+        return package_sources.group_package_source_categories(
+            category_snapshot, translations
+        )
 
     async def action_go_back(self) -> None:
         if self._is_app_page_showing:
@@ -938,11 +946,11 @@ class HomeScreen(
         self._nav_stack.pop()
         if self._nav_stack:
             current_path, _ = self._nav_stack[-1]
-            if is_appimage_path(current_path):
+            if is_other_packages_path(current_path):
                 self._update_breadcrumb()
                 await self._render_items([])
                 self._set_items_loading(True)
-                self._load_appimage_items()
+                self._load_other_packages_items()
                 return
             await self._render_items(self._items_for_path(current_path))
         else:

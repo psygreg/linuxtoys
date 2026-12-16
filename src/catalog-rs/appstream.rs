@@ -2589,7 +2589,7 @@ impl AppStreamCatalog {
         if let Some(indices) = self.by_category.get(category.trim_matches('/')) {
             for &index in indices {
                 if let Some(value) = self.entries.get(index).and_then(RuntimeAppStreamEntry::decode) {
-                    if value.get("appstream_source").and_then(Value::as_str) != Some("appimage") { values.push(value); }
+                    values.push(value);
                 }
             }
         }

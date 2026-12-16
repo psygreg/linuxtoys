@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from enum import Enum, auto
 from typing import Any
 
-from app import appstream_cache, installed_packages, search_filters
+from app import appstream_cache, installed_packages, package_sources, search_filters
 from app.lang_utils import load_translations
 from app.search_helper import (
     CategoryCache,
@@ -56,8 +56,6 @@ SPECIALS_PREFIX = "specials://"
 SPECIALS_ROOT = "specials://root"
 HOMEBREW_PREFIX = "homebrew://"
 NIX_PREFIX = "nix://"
-APPIMAGE_PREFIX = "appimages://"
-APPIMAGE_ROOT = "appimages://root"
 
 
 def make_widget_id(identifier: str) -> str:
@@ -256,8 +254,8 @@ def is_nix_path(path: str) -> bool:
     return path.startswith(NIX_PREFIX)
 
 
-def is_appimage_path(path: str) -> bool:
-    return path.startswith(APPIMAGE_PREFIX)
+def is_other_packages_path(path: str) -> bool:
+    return package_sources.is_other_packages_path(path)
 
 
 def get_specials_items(path: str, trans=None) -> list[dict]:
@@ -345,6 +343,31 @@ def get_homebrew_items() -> list[dict]:
 
     ensure_homebrew_context()
     return appstream_parser.get_homebrew_entries()
+
+
+def get_other_packages_items(path: str = "", translations_snapshot=None) -> list[dict]:
+    """Return one card per package source aggregated by Other Packages.
+
+    BLOCKING: call from a worker thread.
+    """
+    from app import homebrew_catalog, nix_catalog
+
+    active_translations = translations_snapshot or translations
+    sources = []
+    if homebrew_catalog.enabled():
+        sources.append(homebrew_category_info(active_translations))
+    if nix_catalog.enabled():
+        sources.append(nix_category_info(active_translations))
+    sources = [
+        *package_sources.package_source_categories(get_categories(active_translations)),
+        *sources,
+    ]
+    by_path = {}
+    for source in package_sources.package_source_categories(sources):
+        path_key = str(source.get("path", "") or "")
+        if path_key:
+            by_path.setdefault(path_key, source)
+    return list(by_path.values())
 
 
 def search_homebrew_items(
@@ -510,57 +533,6 @@ def _classify_exit_code(exit_code: int | None) -> ScriptResult:
     return ScriptResult.ERROR
 
 
-def appimage_relative(path: str) -> str:
-    """Strip the ``appimages://`` prefix from a virtual path.
-
-    Assumes ``path`` starts with the prefix (see
-    ``is_appimage_path``).
-
-    Examples:
-        >>> appimage_relative("appimages://root")
-        ''
-        >>> appimage_relative("appimages://a/b")
-        'a/b'
-    """
-    rel = path[len(APPIMAGE_PREFIX) :].strip("/")
-    return "" if rel == "root" else rel
-
-
-def appimage_category_info(relative: str = "", trans=None) -> dict:
-    from app import parser
-
-    active = trans or translations
-    relative = str(relative or "").strip("/")
-    leaf = relative.rsplit("/", 1)[-1] if relative else ""
-    name = active.get("appimage_category", "AppImages")
-    icon = "appimages.webp"
-    description = active.get(
-        "appimage_category_desc",
-        "Browse applications distributed as AppImages.",
-    )
-    if leaf:
-        category_dir = os.path.join(parser.SCRIPTS_DIR, *relative.split("/"))
-        metadata = parser._parse_metadata_file(
-            os.path.join(category_dir, "category-info.txt"),
-            {"icon": "folder-open", "description": ""},
-            active,
-        )
-        name = active.get(leaf, leaf)
-        icon = metadata.get("icon") or "folder-open"
-        description = metadata.get("description") or ""
-    return {
-        "name": name,
-        "description": description,
-        "icon": icon,
-        "path": "appimages://" + (relative or "root"),
-        "type": "category",
-        "is_script": False,
-        "is_subcategory": bool(leaf),
-        "is_appimage_category": True,
-        "appimage_relative_category": relative,
-    }
-
-
 def _unwrap_entries(results) -> list[dict]:
     """Normalize parser results into a list of entry dicts.
 
@@ -576,43 +548,52 @@ def _unwrap_entries(results) -> list[dict]:
     return [e[0] if isinstance(e, tuple) else e for e in results]
 
 
-def get_appimage_items(path: str) -> list[dict]:
-    """Espelha a hierarquia LT. BLOQUEANTE: executar em thread."""
-    from app import appstream_parser
-
-    ensure_homebrew_context()
-    prefix = appimage_relative(path)
-    children = appstream_parser.get_appimage_subcategories(prefix)
-    entries = []
-    if not children or prefix:
-        entries = _unwrap_entries(
-            appstream_parser.get_appimage_entries(prefix)
-        )
-    entries.sort(key=lambda item: str(item.get("name") or "").casefold())
-    return [appimage_category_info(c) for c in sorted(children)] + entries
-
-
-def search_appimage_items(
+def search_aur_items(
     query: str, filters: dict[str, str] | None = None
 ) -> list[dict]:
-    """Search AppImage entries only.
+    """Search AUR entries only.
 
     BLOCKING: call from a worker thread.
-
-    Args:
-        query: Search text.
-        filters: Category/source/installation filter state.
-
-    Returns:
-        Matching entry dicts without scores.
     """
-    from app import appstream_parser
+    from app import parser
 
-    ensure_homebrew_context()
-    results = appstream_parser.search_appimage_entries(query)
+    normalized = query.strip()
+    if not normalized:
+        return []
+    results = parser.search_aur_entries(normalized)
     if not results:
-        results = appstream_parser.search_appimage_entries(query, fuzzy=True)
+        results = parser.search_aur_entries(normalized, fuzzy=True)
     results = search_filters.filter_scored_entries(
-        results, filters, scope=search_filters.SCOPE_APPIMAGE
+        results, filters, scope=search_filters.SCOPE_AUR
     )
     return _unwrap_entries(results)
+
+
+def search_other_packages_items(
+    query: str, filters: dict[str, str] | None = None
+) -> list[dict]:
+    """Search every package source aggregated by Other Packages.
+
+    BLOCKING: call from a worker thread.
+    """
+    normalized = query.strip()
+    if len(normalized) < 2:
+        return []
+    results = [
+        *search_aur_items(normalized, filters),
+        *search_homebrew_items(normalized, filters),
+        *search_nix_items(normalized, kind="package", filters=filters),
+    ]
+    seen_keys = set()
+    unique = []
+    for entry in results:
+        key = (
+            str(entry.get("appstream_id") or ""),
+            str(entry.get("path") or ""),
+            str(entry.get("name") or ""),
+        )
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        unique.append(entry)
+    return unique

@@ -20,6 +20,7 @@ from . import (
     homebrew_catalog,
     installed_packages,
     nix_catalog,
+    package_sources,
     parser,
 )
 from .registry_utils import parse_registry_file
@@ -29,11 +30,11 @@ INSTALLATION_INSTALLED = "installed"
 INSTALLATION_AVAILABLE = "available"
 
 SCOPE_STANDARD = "standard"
-SCOPE_APPIMAGE = "appimage"
 SCOPE_AUR = "aur"
 SCOPE_HOMEBREW = "homebrew"
 SCOPE_NIX = "nix"
 SCOPE_NONE = "none"
+SCOPE_OTHER = "other"
 
 _SOURCE_LOCK = threading.RLock()
 _SOURCE_CACHE = {"catalog": None, "descriptors": []}
@@ -62,28 +63,28 @@ def scope_from_category_info(category_info) -> str:
     """Return the special search scope implied by a category, if any."""
     if not isinstance(category_info, Mapping):
         return SCOPE_STANDARD
+    if package_sources.is_other_packages_category(category_info):
+        return SCOPE_OTHER
     if category_info.get("is_aur_category"):
         return SCOPE_AUR
     if category_info.get("is_homebrew_category"):
         return SCOPE_HOMEBREW
     if category_info.get("is_nix_category"):
         return SCOPE_NIX
-    if category_info.get("is_appimage_category"):
-        return SCOPE_APPIMAGE
     return SCOPE_STANDARD
 
 
 def availability(scope: str) -> dict[str, bool]:
     """Return which filter groups make sense for one search scope."""
     return {
-        "category": scope in (SCOPE_STANDARD, SCOPE_APPIMAGE),
+        "category": scope == SCOPE_STANDARD,
         "source": scope == SCOPE_STANDARD,
         "installation": scope in (
             SCOPE_STANDARD,
-            SCOPE_APPIMAGE,
             SCOPE_AUR,
             SCOPE_HOMEBREW,
             SCOPE_NIX,
+            SCOPE_OTHER,
         ),
     }
 
@@ -167,7 +168,7 @@ def available_category_options(category_cache=None, translations=None) -> list[d
                 "is_aur_category",
                 "is_homebrew_category",
                 "is_nix_category",
-                "is_appimage_category",
+                "is_other_packages_category",
             )
         ):
             continue
@@ -548,11 +549,11 @@ def filter_scored_entries(
 __all__ = [
     "INSTALLATION_AVAILABLE",
     "INSTALLATION_INSTALLED",
-    "SCOPE_APPIMAGE",
     "SCOPE_AUR",
     "SCOPE_HOMEBREW",
     "SCOPE_NONE",
     "SCOPE_NIX",
+    "SCOPE_OTHER",
     "SCOPE_STANDARD",
     "available_category_options",
     "available_source_options",

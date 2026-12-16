@@ -866,23 +866,6 @@ class SearchEngine:
         results = self._filter_results(results, filters, search_filters.SCOPE_AUR)
         return self._group_results_by_category(results, max_results)
 
-    def search_appimage_only(self, query, max_results=50, filters=None):
-        """Search the AppImage catalog without global category navigation."""
-        if not query or len(query.strip()) < 2:
-            return []
-        normalized = query.strip().casefold()
-        results = [SearchResult(info, "script", int(score))
-                   for info, score in appstream_parser.search_appimage_entries(normalized)]
-        if not results:
-            results = [SearchResult(info, "script", int(score))
-                       for info, score in appstream_parser.search_appimage_entries(
-                           normalized, fuzzy=True
-                       )]
-        results = self._filter_results(
-            results, filters, search_filters.SCOPE_APPIMAGE
-        )
-        return self._group_results_by_category(results, max_results)
-
     def search_homebrew_only(self, query, max_results=50, filters=None):
         """Filter the current Homebrew category without global discovery/navigation."""
         if not query or len(query.strip()) < 2:
@@ -934,6 +917,34 @@ class SearchEngine:
         # results in that catalog even when the API also gives each package an
         # application category.
         return self._group_results_by_category(results, limit, force_nix_group=True)
+
+    def search_other_packages_only(
+        self,
+        query: str,
+        max_results: int = 50,
+        filters: dict[str, str] | None = None,
+    ) -> list[dict]:
+        """Search AUR, Homebrew and Nix sources together for Other Packages.
+
+        max_results is applied per source so no single large catalog starves
+        the others. Each source keeps its existing result-group shape, including
+        its category path and localized title, so the regular result renderer can
+        display the groups unchanged.
+        """
+        if not query or len(query.strip()) < 2:
+            return []
+        # Keep the same AUR, Homebrew, Nix order as the category's source cards.
+        # Other Packages contains the Nix package catalog only; services and
+        # hardware live inside the Nix category itself.
+        return [
+            *self.search_aur_only(query, max_results=max_results, filters=filters),
+            *self.search_homebrew_only(
+                query, max_results=max_results, filters=filters
+            ),
+            *self.search_nix_only(
+                query, max_results=max_results, kind="package", filters=filters
+            ),
+        ]
 
     def _filter_results(self, results, filters, scope):
         """Apply the shared category/source/installation filters."""

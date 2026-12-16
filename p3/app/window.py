@@ -54,6 +54,7 @@ from . import (
     gtk_dialogs,
     gui_rs,
     package_guard,
+    package_sources,
     package_view
 )
 from .atomic_io import atomic_write_json
@@ -857,49 +858,6 @@ class AppWindow(
 
         GLib.timeout_add(100, finish_loading)
 
-    def _appimage_category_info(self, relative=""):
-        """Use the actual LT category metadata, including its declared icon.
-
-        Category names are not guaranteed to match icon filenames; in particular
-        nested directories often use a different icon specified in category-info.txt.
-        """
-        relative = str(relative or "").strip("/")
-        leaf = relative.rsplit("/", 1)[-1] if relative else ""
-        name = self.translations.get("appimage_category", "AppImages")
-        icon = "appimages.webp"
-        description = self.translations.get(
-            "appimage_category_desc", "Browse applications distributed as AppImages."
-        )
-        if leaf:
-            category_dir = os.path.join(parser.SCRIPTS_DIR, *relative.split("/"))
-            metadata = parser._parse_metadata_file(
-                os.path.join(category_dir, "category-info.txt"),
-                {"icon": "folder-open", "description": ""},
-                self.translations,
-            )
-            name = self.translations.get(leaf, leaf)
-            icon = metadata.get("icon") or "folder-open"
-            description = metadata.get("description") or ""
-        return {
-            "name": name, "description": description, "icon": icon,
-            "path": "appimages://" + (relative or "root"),
-            "type": "category", "is_script": False, "is_subcategory": bool(leaf),
-            "is_appimage_category": True, "appimage_relative_category": relative,
-        }
-
-    def _appimage_category_items(self, category_info):
-        """Mirror the LT directory hierarchy, retaining only populated branches."""
-        prefix = str(category_info.get("appimage_relative_category") or "").strip("/")
-        children = appstream_parser.get_appimage_subcategories(prefix)
-        # The root level only ever holds subcategories: every catalog entry
-        # carries a resolved category, so materializing the whole pool here
-        # would decode every payload just to render subcategory cards.
-        selected = []
-        if not children or prefix:
-            selected = appstream_parser.get_appimage_entries(prefix)
-        return [self._appimage_category_info(child) for child in sorted(children)] + sorted(
-            selected, key=lambda item: str(item.get("name") or "").casefold())
-
     def _homebrew_category_info(self):
         return {
             "name": "Homebrew",
@@ -924,7 +882,11 @@ class AppWindow(
         self._homebrew_refresh_pending = True
         self._discard_retained_category_views()
         self.load_categories()
-        if not homebrew_catalog.enabled() and (self.current_category_info or {}).get("is_homebrew_category"):
+        current = self.current_category_info or {}
+        if not homebrew_catalog.enabled() and (
+            current.get("is_homebrew_category")
+            or current.get("is_other_packages_category")
+        ):
             self.show_categories_view()
         if homebrew_catalog.enabled():
             self._refresh_homebrew_catalog()
@@ -1036,7 +998,10 @@ class AppWindow(
             return True
         self._nix_source_fingerprint = fingerprint
         current = self.current_category_info or {}
-        if not nix_catalog.enabled() and current.get("is_nix_category"):
+        if not nix_catalog.enabled() and (
+            current.get("is_nix_category")
+            or current.get("is_other_packages_category")
+        ):
             self.show_categories_view()
         self.load_categories()
         return True
@@ -3755,12 +3720,14 @@ class AppWindow(
             "is_subcategory": False,
             "is_linuxtoys_specials": True,
         }
-        category_snapshot = [specials_category, *categories]
+        extra_sources = []
         if homebrew_catalog.enabled():
-            category_snapshot.append(self._homebrew_category_info())
-        category_snapshot.append(self._appimage_category_info())
+            extra_sources.append(self._homebrew_category_info())
         if nix_catalog.enabled():
-            category_snapshot.append(self._nix_category_info())
+            extra_sources.append(self._nix_category_info())
+        category_snapshot = package_sources.group_package_source_categories(
+            [specials_category, *categories, *extra_sources], self.translations
+        )
 
         # A language change only changes translated card metadata; the root category
         # structure and artwork normally remain identical. Rebind those native cards
@@ -3896,8 +3863,8 @@ class AppWindow(
     def _category_items_for_display(self, category_info):
         """Return the exact item list used by normal category browsing."""
         category_path = category_info["path"]
-        if category_info.get("is_appimage_category"):
-            return self._appimage_category_items(category_info)
+        if category_info.get("is_other_packages_category"):
+            return self._other_packages_category_items(category_info)
         if category_info.get("is_homebrew_category"):
             return appstream_parser.get_homebrew_available_entries()
         if category_info.get("is_nix_category"):
@@ -3928,6 +3895,26 @@ class AppWindow(
         hardware = nix_hardware.category_hardware_entries(category_path)
         return [*hardware, *scripts] if hardware else scripts
 
+    def _other_packages_category_items(self, category_info):
+        """Build one card per aggregated package source for Other Packages."""
+        sources = package_sources.package_source_categories(
+            parser.get_categories(self.translations)
+        )
+        if homebrew_catalog.enabled():
+            sources.append(self._homebrew_category_info())
+        if nix_catalog.enabled():
+            sources.append(self._nix_category_info())
+        by_path = {
+            str(info.get("path", "")): info
+            for info in sources
+            if info.get("path")
+        }
+        return [
+            by_path[path]
+            for path in category_info.get("package_source_categories", ()) or ()
+            if path in by_path
+        ]
+
     def _partition_category_items(self, category_info, items=None):
         """Split one category into Available and Installed without changing order."""
         available = []
@@ -3952,6 +3939,8 @@ class AppWindow(
         # defeat paged browsing. Individual AUR cards still refresh their normal
         # installed/removable state after transactions.
         if category_info.get("is_aur_category"):
+            return False
+        if category_info.get("is_other_packages_category"):
             return False
         if category_info.get("is_homebrew_category"):
             try:
@@ -6680,8 +6669,17 @@ class AppWindow(
             )
             return refreshed
 
-        if self.current_category_info.get("is_appimage_category"):
-            return self._appimage_category_info(self.current_category_info.get("appimage_relative_category", ""))
+        if (
+            self.current_category_info.get("is_other_packages_category")
+            or current_path == package_sources.OTHER_PACKAGES_PATH
+        ):
+            refreshed = package_sources.other_packages_category_info(
+                self.translations
+            )
+            refreshed["package_source_categories"] = list(
+                self.current_category_info.get("package_source_categories", ()) or ()
+            )
+            return refreshed
 
         if self.current_category_info.get("is_homebrew_category"):
             return self._homebrew_category_info() if homebrew_catalog.enabled() else None
@@ -6767,6 +6765,19 @@ class AppWindow(
         for i, category_info in enumerate(self.navigation_stack):
             current_path = category_info.get("path", "")
             if not current_path:
+                continue
+
+            if (
+                category_info.get("is_other_packages_category")
+                or current_path == package_sources.OTHER_PACKAGES_PATH
+            ):
+                refreshed = package_sources.other_packages_category_info(
+                    self.translations
+                )
+                refreshed["package_source_categories"] = list(
+                    category_info.get("package_source_categories", ()) or ()
+                )
+                self.navigation_stack[i] = refreshed
                 continue
 
             from . import parser
