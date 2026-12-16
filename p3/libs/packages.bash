@@ -44,6 +44,12 @@ _pkg_guard_apt_failure () {
     printf '%s' "$_message"
 }
 
+# Recognize pacman repository database signature failures, where a mirror
+# served an outdated/corrupt database or the local keyring needs refreshing.
+_pkg_signature_invalid () {
+    grep -Eqi 'signature from .* is invalid|invalid signature' "$1" 2>/dev/null
+}
+
 _pkg_guard_l10n () {
     [[ -n "${_PKG_GUARD_L10N_DONE:-}" ]] && return 0
     _PKG_GUARD_L10N_DONE=1
@@ -76,6 +82,7 @@ _pkg_guard_l10n () {
             ["PKG_GUARD_AUDIT_FAIL", "pkg_guard_audit_fail"],
             ["PKG_GUARD_BROKEN_FAIL", "pkg_guard_broken_fail"],
             ["PKG_GUARD_BROKEN_PENDING", "pkg_guard_broken_pending"],
+            ["PKG_GUARD_CACHYOS_SIGNATURE_FAIL", "pkg_guard_cachyos_signature_fail"],
             ["PKG_FLAT_INVALID_SCOPE", "pkg_flat_invalid_scope"],
             ["PKG_FLAT_ARG_REQUIRES_VALUE", "pkg_flat_arg_requires_value"],
             ["PKG_FLAT_SETUP_REQUIRED", "pkg_flat_setup_required"],
@@ -132,6 +139,22 @@ Close other package managers, open a terminal, and run:
     sudo apt-get --fix-broken install
 
 Then try again. If these commands report errors, resolve them before retrying.'
+PKG_GUARD_CACHYOS_SIGNATURE_FAIL='CachyOS package database signature verification failed. This usually means a mirror served an outdated database or the keyring needs refreshing. Manual intervention is required.
+
+Close other package managers, open a terminal, and run:
+
+    sudo cachyos-rate-mirrors
+    sudo pacman -Syy
+
+If the error persists, refresh the keyring and clear the cached databases:
+
+    sudo pacman-key --populate archlinux cachyos
+    sudo pacman-key --refresh-keys
+    sudo rm -f /var/lib/pacman/sync/*.db*
+    sudo pacman -Syy
+
+CachyOS package database signature is invalid. Run "sudo cachyos-rate-mirrors && sudo pacman -Syy" in a terminal, then try again.'
+
 PKG_GUARD_APT_MANUAL_FIX='Close other package managers, open a terminal, and run:
 
     sudo dpkg --configure -a

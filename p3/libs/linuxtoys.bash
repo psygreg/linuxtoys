@@ -1824,6 +1824,34 @@ _linuxtoys_prepare_session() (
            ! _pacman_lock_actively_held; then
             printf 'Stale pacman database lock: /var/lib/pacman/db.lck is present but no running package manager holds it. If no package operation is running, remove it with "sudo rm /var/lib/pacman/db.lck".\n' >&2
         fi
+        local _signature_failed=0 _signature_msg
+        if declare -F _pkg_signature_invalid >/dev/null 2>&1; then
+            _pkg_signature_invalid "$rating_log" && _signature_failed=1
+        elif grep -Eqi 'signature from .* is invalid|invalid signature' "$rating_log" 2>/dev/null; then
+            _signature_failed=1
+        fi
+        if (( _signature_failed )); then
+            _signature_msg='CachyOS package database signature verification failed. This usually means a mirror served an outdated database or the keyring needs refreshing. Manual intervention is required.
+
+Close other package managers, open a terminal, and run:
+
+    sudo cachyos-rate-mirrors
+    sudo pacman -Syy
+
+If the error persists, refresh the keyring and clear the cached databases:
+
+    sudo pacman-key --populate archlinux cachyos
+    sudo pacman-key --refresh-keys
+    sudo rm -f /var/lib/pacman/sync/*.db*
+    sudo pacman -Syy
+
+CachyOS package database signature is invalid. Run "sudo cachyos-rate-mirrors && sudo pacman -Syy" in a terminal, then try again.'
+            if declare -p PKG_GUARD_CACHYOS_SIGNATURE_FAIL >/dev/null 2>&1 &&
+               [[ -n "${PKG_GUARD_CACHYOS_SIGNATURE_FAIL:-}" ]]; then
+                _signature_msg="$PKG_GUARD_CACHYOS_SIGNATURE_FAIL"
+            fi
+            printf '%s\n' "$_signature_msg" >&2
+        fi
         [[ "$rating_log" == /dev/null ]] || rm -f -- "$rating_log"
     fi
     runner_unlock

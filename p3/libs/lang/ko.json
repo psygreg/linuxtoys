@@ -776,6 +776,7 @@
   "pkg_guard_audit_fail": "중단된 dpkg 작업을 복구하지 못했습니다. 사용자의 수동 개입이 필요합니다.\n\n다른 패키지 관리자를 닫고 터미널을 열어 다음을 실행하세요:\n\n    sudo dpkg --configure -a\n    sudo apt-get --fix-broken install\n\n그런 다음 다시 시도하세요. 이 명령이 오류를 보고하면 다시 시도하기 전에 해결하세요.",
   "pkg_guard_broken": "손상된 패키지 의존성이 감지되었습니다. 복구를 시도하고 있습니다...",
   "pkg_guard_broken_fail": "손상된 패키지를 수정하지 못했습니다. 사용자의 수동 개입이 필요합니다.\n\n다른 패키지 관리자를 닫고 터미널을 열어 다음을 실행하세요:\n\n    sudo dpkg --configure -a\n    sudo apt-get --fix-broken install\n\n그런 다음 다시 시도하세요. 이 명령이 오류를 보고하면 다시 시도하기 전에 해결하세요.",
+  "pkg_guard_cachyos_signature_fail": "CachyOS 패키지 데이터베이스 서명 확인에 실패했습니다. 보통 미러가 오래된 데이터베이스를 제공했거나 키링을 새로 고쳐야 함을 의미합니다. 수동 개입이 필요합니다.\n\n다른 패키지 관리자를 닫고 터미널을 연 다음 실행하세요:\n\n    sudo cachyos-rate-mirrors\n    sudo pacman -Syy\n\n오류가 계속되면 키링을 새로 고치고 캐시된 데이터베이스를 지우세요:\n\n    sudo pacman-key --populate archlinux cachyos\n    sudo pacman-key --refresh-keys\n    sudo rm -f /var/lib/pacman/sync/*.db*\n    sudo pacman -Syy\n\nCachyOS 패키지 데이터베이스 서명이 유효하지 않습니다. 터미널에서 \"sudo cachyos-rate-mirrors && sudo pacman -Syy\"를 실행한 후 다시 시도하세요.",
   "pkg_guard_broken_pending": "패키지 의존성이 여전히 손상되어 있습니다. 사용자의 수동 개입이 필요합니다.\n\n다른 패키지 관리자를 닫고 터미널을 열어 다음을 실행하세요:\n\n    sudo dpkg --configure -a\n    sudo apt-get --fix-broken install\n\n그런 다음 다시 시도하세요. 이 명령이 오류를 보고하면 다시 시도하기 전에 해결하세요.",
   "privilege_required_title": "관리자 권한이 필요합니다",
   "privilege_required_message": "이 사용자는 sudo를 사용할 수 없으므로 LinuxToys는 소프트웨어를 설치, 업데이트 또는 제거할 수 없습니다. sudo가 설치되어 있는지 확인하고, 사용자를 sudo 그룹(Debian, Ubuntu) 또는 wheel 그룹(Fedora, Arch, openSUSE)에 추가한 다음 LinuxToys를 다시 여십시오.",

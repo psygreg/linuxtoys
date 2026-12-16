@@ -776,6 +776,7 @@
   "pkg_guard_audit_fail": "中断された dpkg 操作の復旧に失敗しました。ユーザーによる手動での対処が必要です。\n\n他のパッケージマネージャーを閉じ、ターミナルを開いて実行してください：\n\n    sudo dpkg --configure -a\n    sudo apt-get --fix-broken install\n\nその後、もう一度お試しください。これらのコマンドでエラーが報告された場合は、再試行する前に解決してください。",
   "pkg_guard_broken": "壊れたパッケージの依存関係を検出しました。復旧を試みています...",
   "pkg_guard_broken_fail": "壊れたパッケージの修復に失敗しました。ユーザーによる手動での対処が必要です。\n\n他のパッケージマネージャーを閉じ、ターミナルを開いて実行してください：\n\n    sudo dpkg --configure -a\n    sudo apt-get --fix-broken install\n\nその後、もう一度お試しください。これらのコマンドでエラーが報告された場合は、再試行する前に解決してください。",
+  "pkg_guard_cachyos_signature_fail": "CachyOS パッケージデータベースの署名検証に失敗しました。通常、ミラーが古いデータベースを配信したか、キーリングの更新が必要であることを意味します。手動での対処が必要です。\n\n他のパッケージマネージャーを閉じ、ターミナルを開いて実行してください：\n\n    sudo cachyos-rate-mirrors\n    sudo pacman -Syy\n\nエラーが続く場合は、キーリングを更新し、キャッシュされたデータベースを削除してください：\n\n    sudo pacman-key --populate archlinux cachyos\n    sudo pacman-key --refresh-keys\n    sudo rm -f /var/lib/pacman/sync/*.db*\n    sudo pacman -Syy\n\nCachyOS パッケージデータベースの署名が無効です。ターミナルで \"sudo cachyos-rate-mirrors && sudo pacman -Syy\" を実行してから、もう一度お試しください。",
   "pkg_guard_broken_pending": "パッケージの依存関係はまだ壊れています。ユーザーによる手動での対処が必要です。\n\n他のパッケージマネージャーを閉じ、ターミナルを開いて実行してください：\n\n    sudo dpkg --configure -a\n    sudo apt-get --fix-broken install\n\nその後、もう一度お試しください。これらのコマンドでエラーが報告された場合は、再試行する前に解決してください。",
   "privilege_required_title": "管理者権限が必要です",
   "privilege_required_message": "このユーザーは sudo を使用できないため、LinuxToys はソフトウェアのインストール、更新、削除ができません。sudo がインストールされていることを確認し、ユーザーを sudo グループ（Debian、Ubuntu）または wheel グループ（Fedora、Arch、openSUSE）に追加してから、LinuxToys を再度開いてください。",
