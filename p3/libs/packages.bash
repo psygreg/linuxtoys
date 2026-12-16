@@ -32,6 +32,18 @@ _pkg_guard_fmt () {
     printf '%s' "${1//\$\{manager\}/$2}"
 }
 
+# Ensure an apt recovery failure message carried into die()/the dialog includes
+# the concrete terminal commands a user needs. The English guard keys carry
+# them already; older translations gain the English command block instead of a
+# dead-end sentence.
+_pkg_guard_apt_failure () {
+    local _message="$1"
+    if [[ "$_message" != *"dpkg --configure -a"* ]]; then
+        _message+=$'\n\n'"$PKG_GUARD_APT_MANUAL_FIX"
+    fi
+    printf '%s' "$_message"
+}
+
 _pkg_guard_l10n () {
     [[ -n "${_PKG_GUARD_L10N_DONE:-}" ]] && return 0
     _PKG_GUARD_L10N_DONE=1
@@ -96,9 +108,36 @@ PKG_GUARD_TIMEOUT_NAMED='Another package operation (${manager}) is still running
 PKG_GUARD_TIMEOUT='Another package operation is still running and is taking too long. Please wait for the ongoing operation to finish, then try again.'
 PKG_GUARD_AUDIT='An interrupted package operation was detected. Attempting recovery...'
 PKG_GUARD_BROKEN='Broken package dependencies were detected. Attempting recovery...'
-PKG_GUARD_AUDIT_FAIL='Failed to recover interrupted dpkg operation. Manual user intervention required.'
-PKG_GUARD_BROKEN_FAIL='Failed to fix broken packages. Manual user intervention required.'
-PKG_GUARD_BROKEN_PENDING='Package dependencies remain broken. Manual user intervention required.'
+PKG_GUARD_AUDIT_FAIL='Automatic recovery of the interrupted package operation failed. Manual intervention is required.
+
+Close other package managers, open a terminal, and run:
+
+    sudo dpkg --configure -a
+    sudo apt-get --fix-broken install
+
+Then try again. If these commands report errors, resolve them before retrying.'
+PKG_GUARD_BROKEN_FAIL='Could not repair the broken package dependencies automatically. Manual intervention is required.
+
+Close other package managers, open a terminal, and run:
+
+    sudo dpkg --configure -a
+    sudo apt-get --fix-broken install
+
+Then try again. If these commands report errors, resolve them before retrying.'
+PKG_GUARD_BROKEN_PENDING='Broken package dependencies remain after the automatic repair attempt. Manual intervention is required.
+
+Close other package managers, open a terminal, and run:
+
+    sudo dpkg --configure -a
+    sudo apt-get --fix-broken install
+
+Then try again. If these commands report errors, resolve them before retrying.'
+PKG_GUARD_APT_MANUAL_FIX='Close other package managers, open a terminal, and run:
+
+    sudo dpkg --configure -a
+    sudo apt-get --fix-broken install
+
+Then try again. If these commands report errors, resolve them before retrying.'
 
 # Native-route refusal lines (ARM64 ISA gates and Flatpak preflights).
 PKG_FLAT_INVALID_SCOPE='Invalid Flatpak scope'
@@ -924,6 +963,56 @@ _dnf_architecture_check () {
     die "$arch_preflight_refused"
 }
 
+# Run `apt-get check` with the guard's UPD_SERVICE/sudo_ split, echoing its
+# diagnostics so callers can recognize an interrupted dpkg frontend while
+# keeping the exit status intact.
+_apt_check_output () (
+    export LC_ALL=C
+    local _out _status=0
+    if [ "${UPD_SERVICE:-0}" = "1" ]; then
+        _out=$(apt-get check 2>&1) || _status=$?
+        if (( _status == 0 )); then
+            printf '%s' "$_out"
+            return 0
+        fi
+        _status=0
+    fi
+    _out=$(sudo_ apt-get check 2>&1) || _status=$?
+    printf '%s' "$_out"
+    return "$_status"
+)
+
+# True when apt's own diagnostics identify the interrupted-dpkg state that
+# only `dpkg --configure -a` can clear. `dpkg --audit` can be silent for this
+# state (notably after a killed frontend), so the apt verdict is authoritative.
+_apt_dpkg_interrupted () {
+    local _output="$1"
+    [[ "$_output" == *"dpkg was interrupted"* || "$_output" == *"dpkg --configure -a"* ]]
+}
+
+# Run `dpkg --configure -a` through the bounded apt transaction wrapper,
+# preserving the guard's UPD_SERVICE/sudo_ fallback.
+_apt_configure_dpkg () {
+    if [ "${UPD_SERVICE:-0}" = "1" ]; then
+        if apt_transaction dpkg --configure -a; then
+            return 0
+        fi
+    fi
+    apt_transaction sudo_ dpkg --configure -a
+}
+
+# Run `apt-get --fix-broken install -y` with the same service/sudo split,
+# echoing the transaction output so callers can classify a dpkg interruption
+# and show the apt diagnostics.
+_apt_fix_broken_output () (
+    export LC_ALL=C
+    if [ "${UPD_SERVICE:-0}" = "1" ]; then
+        apt_transaction apt-get --fix-broken install -y 2>&1
+    else
+        apt_transaction sudo_ apt-get --fix-broken install -y 2>&1
+    fi
+)
+
 interrupted_apt_guard () {
     apt_busy_wait
     # Repair the adduser PATH precondition before dpkg runs any postinst. A
@@ -931,12 +1020,12 @@ interrupted_apt_guard () {
     # that calls adduser and leaves dpkg half-configured before we even get a
     # transaction log to react to.
     _apt_repair_insecure_adduser_path || true
-    local needs_repair=0
+    local needs_repair=0 dpkg_recoveries=0 check_output check_status fix_output fix_status
 
     if [ -n "$(dpkg --audit 2>/dev/null)" ]; then
         info "$PKG_GUARD_AUDIT"
-        { { [ "$UPD_SERVICE" = "1" ] && apt_transaction dpkg --configure -a; } || apt_transaction sudo_ dpkg --configure -a; } || \
-            die "$PKG_GUARD_AUDIT_FAIL"
+        _apt_configure_dpkg || die "$(_pkg_guard_apt_failure "$PKG_GUARD_AUDIT_FAIL")"
+        dpkg_recoveries=1
         needs_repair=1
     fi
     # A failing apt-get check is ambiguous: broken dependencies look the
@@ -948,8 +1037,16 @@ interrupted_apt_guard () {
     # (or raced against) a live lock, which is how a healthy system got
     # the "manual intervention required" failure.
     while true; do
-        if { { [ "$UPD_SERVICE" = "1" ] && apt-get check; } || sudo_ apt-get check; } >/dev/null 2>&1; then
+        check_status=0
+        check_output=$(_apt_check_output) || check_status=$?
+        if (( check_status == 0 )); then
             break
+        fi
+        if (( dpkg_recoveries == 0 )) && _apt_dpkg_interrupted "$check_output"; then
+            dpkg_recoveries=1
+            info "$PKG_GUARD_AUDIT"
+            _apt_configure_dpkg || die "$(_pkg_guard_apt_failure "$PKG_GUARD_AUDIT_FAIL")"
+            continue
         fi
         apt_busy_wait
         if _apt_lock_actively_held; then
@@ -962,7 +1059,15 @@ interrupted_apt_guard () {
         # The wait is over with no verifiable holder: re-run the verdict once,
         # since the wait may have covered exactly the transaction that failed
         # the previous attempt.
-        if ! { { [ "$UPD_SERVICE" = "1" ] && apt-get check; } || sudo_ apt-get check; } >/dev/null 2>&1; then
+        check_status=0
+        check_output=$(_apt_check_output) || check_status=$?
+        if (( check_status != 0 )); then
+            if (( dpkg_recoveries == 0 )) && _apt_dpkg_interrupted "$check_output"; then
+                dpkg_recoveries=1
+                info "$PKG_GUARD_AUDIT"
+                _apt_configure_dpkg || die "$(_pkg_guard_apt_failure "$PKG_GUARD_AUDIT_FAIL")"
+                continue
+            fi
             info "$PKG_GUARD_BROKEN"
             needs_repair=1
         fi
@@ -971,15 +1076,21 @@ interrupted_apt_guard () {
 
     if [ "$needs_repair" -eq 1 ]; then
         apt_busy_wait
-        if [ "$UPD_SERVICE" = "1" ]; then
-            apt_transaction apt-get --fix-broken install -y ||
-                die "$PKG_GUARD_BROKEN_FAIL"
-        else
-            apt_transaction sudo_ apt-get --fix-broken install -y ||
-                die "$PKG_GUARD_BROKEN_FAIL"
+        fix_status=0
+        fix_output=$(_apt_fix_broken_output) || fix_status=$?
+        [[ -z "$fix_output" ]] || printf '%s\n' "$fix_output"
+        if (( fix_status != 0 )) && (( dpkg_recoveries == 0 )) && _apt_dpkg_interrupted "$fix_output"; then
+            dpkg_recoveries=1
+            info "$PKG_GUARD_AUDIT"
+            _apt_configure_dpkg || die "$(_pkg_guard_apt_failure "$PKG_GUARD_AUDIT_FAIL")"
+            fix_status=0
+            fix_output=$(_apt_fix_broken_output) || fix_status=$?
+            [[ -z "$fix_output" ]] || printf '%s\n' "$fix_output"
         fi
-        { { [ "$UPD_SERVICE" = "1" ] && apt-get check; } || sudo_ apt-get check; } >/dev/null 2>&1 || \
-            die "$PKG_GUARD_BROKEN_PENDING"
+        (( fix_status == 0 )) || die "$(_pkg_guard_apt_failure "$PKG_GUARD_BROKEN_FAIL")"
+        check_status=0
+        _apt_check_output >/dev/null || check_status=$?
+        (( check_status == 0 )) || die "$(_pkg_guard_apt_failure "$PKG_GUARD_BROKEN_PENDING")"
     fi
 }
 
