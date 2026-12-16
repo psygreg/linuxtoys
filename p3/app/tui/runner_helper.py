@@ -849,8 +849,12 @@ class ScriptRunnerMixin:
 
         Repository entries are materialized first. On failure an error
         is shown, the button is cleared and, during a manifest run, the
-        failure is reported to ``_manifest_start_failed``. In dev mode
-        the original script runs directly. Otherwise a copy made by
+        failure is reported to ``_manifest_start_failed``. API-guarded
+        originals (``# requires-script-api:`` scripts where
+        ``create_temp_file`` returns the path unchanged) and dev-mode runs
+        use ``script_command`` on the original path so the preamble/library
+        loader and compatibility/architecture gates apply; originals are
+        never scheduled for cleanup. Otherwise a copy made by
         ``create_temp_file`` runs, and the transmap file is emptied.
 
         Side effects: sets ``DISABLE_ZENITY=1`` in the process
@@ -924,15 +928,36 @@ class ScriptRunnerMixin:
             except (IOError, OSError):
                 pass
 
+        # Determine whether the selected path is the original script path.
+        # create_temp_file() returns the original path unchanged for
+        # # requires-script-api: scripts (API guards validate BASH_SOURCE).
+        runs_original = os.path.abspath(temp_path) == os.path.abspath(
+            script_info["path"]
+        )
+
+        name = script_info.get("name", "unknown")
+        command = temp_path
+        if runs_original:
+            try:
+                command = script_command(temp_path, resolve_script_dir())
+            except Exception as exc:  # noqa: BLE001
+                self.notify(
+                    f"✗ Could not prepare '{name}': {exc}", severity="error"
+                )
+                self._running_button = None
+                if self._is_manifest_run:
+                    self._manifest_start_failed(name, 1)
+                return
+
         self._running_script_info = script_info
-        self._running_temp_path = temp_path
+        self._running_temp_path = None if runs_original else temp_path
         self._running_dev_mode = dev_mode
         self._running_is_uninstall = False
         self._running_is_appstream = False
         # Disable GUI dialogs so EASY_CLI keeps every prompt in the terminal
         os.environ["DISABLE_ZENITY"] = "1"
 
-        env = self._script_env(script_info.get("name", "unknown"))
+        env = self._script_env(name)
         env.update(self._app_identity_env(script_info))
         if self._is_manifest_run and not script_info.get("is_batch"):
             env.update(self._manifest_script_env(script_info))
@@ -940,7 +965,7 @@ class ScriptRunnerMixin:
         self._show_terminal()
         terminal = self.query_one("#terminal", Terminal)
         terminal.run_script(
-            temp_path,
+            command,
             env=env,
         )
 

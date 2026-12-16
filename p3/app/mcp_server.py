@@ -3243,10 +3243,18 @@ class JobManager:
 
         AppStream entries were already prepared by the caller; plain curated
         scripts go through the same xdg-open filter as the CLI.
+
+        API-guarded originals (``# requires-script-api:`` scripts where
+        ``create_temp_file`` returns the path unchanged) are not scheduled
+        for cleanup; ``None`` is returned as the cleanup path in that case.
         """
         if entry.get("is_appstream_entry"):
             return entry.get("path"), None
         path = easy_cli.create_temp_file(entry["path"])
+        if os.path.abspath(path) == os.path.abspath(entry["path"]):
+            # Original path returned unchanged by create_temp_file (API-guarded
+            # script); do not schedule it for cleanup.
+            return path, None
         return path, path
 
     def _install_aur(self, job, entry):
