@@ -234,6 +234,8 @@ def _requires_cachyos_mirrors(script_info):
 def script_environment(script_info, base_env=None):
     """Return a child environment enriched with invocation-local app metadata."""
     env = dict(os.environ if base_env is None else base_env)
+    # Automated catalog jobs have no interactive debconf frontend.
+    env["DEBIAN_FRONTEND"] = "noninteractive"
     if __package__:
         from .architecture import require_overrides
     else:

@@ -131,6 +131,8 @@ def _clean_environment(request_env: Any, uid: int) -> dict[str, str]:
         "SUDO_USER": account.pw_name,
         "SUDO_UID": str(uid),
         "SUDO_GID": str(account.pw_gid),
+        # Elevated commands run without a controlling tty; keep debconf noninteractive.
+        "DEBIAN_FRONTEND": "noninteractive",
     }
     if not isinstance(request_env, dict):
         return env

@@ -29,6 +29,10 @@ if [ "${XDG_SESSION_TYPE:-}" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; the
         pkg_install python3-venv
     fi
     pkg_install --ostreecheck waydroid python3
+    if ! command -v iptables &> /dev/null; then
+        # Do not record iptables for removal; other services may rely on it.
+        pkg_install --ostreecheck --ignore-appends iptables
+    fi
     sudo waydroid init -c https://ota.waydro.id/system -v https://ota.waydro.id/vendor -s GAPPS
     sysd_enable waydroid-container
     if command -v firewall-cmd &> /dev/null; then # fedora rules for waydroid networking
@@ -38,7 +42,11 @@ if [ "${XDG_SESSION_TYPE:-}" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; the
         sudo ufw allow 67
         sudo ufw default allow FORWARD
     fi
-    sudo iptables -P FORWARD ACCEPT # forward policy accept for iptables
+    if command -v iptables &> /dev/null; then
+        sudo iptables -P FORWARD ACCEPT # forward policy accept for iptables
+    else
+        warn "iptables is not available; Waydroid networking may not work properly."
+    fi
     if question "Waydroid" "$msg283" 300 300; then
         waydroid session stop
         sudo waydroid container stop

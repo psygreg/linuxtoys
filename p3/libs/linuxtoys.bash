@@ -772,9 +772,11 @@ sudo_() {
 
     if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
         "$sudo_cmd" env DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
-            XDG_DATA_DIRS="$elevated_dirs" "$@"
+            XDG_DATA_DIRS="$elevated_dirs" \
+            DEBIAN_FRONTEND="${DEBIAN_FRONTEND:-noninteractive}" "$@"
     else
-        "$sudo_cmd" env XDG_DATA_DIRS="$elevated_dirs" "$@"
+        "$sudo_cmd" env XDG_DATA_DIRS="$elevated_dirs" \
+            DEBIAN_FRONTEND="${DEBIAN_FRONTEND:-noninteractive}" "$@"
     fi
 }
 
