@@ -12,6 +12,7 @@
 source "$SCRIPT_DIR/libs/linuxtoys.lib"
 _lang_
 sudo_rq
+manjaro_kernel_headers_install
 pkg_install nvidia-470xx-dkms nvidia-470xx-utils nvidia-470xx-settings
 prep_tmp
 # set proper DRM mode on systemd

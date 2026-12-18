@@ -1666,6 +1666,23 @@ pkg_install () {
     (( _bypass )) || runner_unlock
 }
 
+# Manjaro splits kernel headers into per-series packages (linux612-headers).
+# DKMS needs the matching build tree, and pkg_install would otherwise route a
+# missing package to AUR, so verify the sync DB and resulting tree explicitly.
+manjaro_kernel_headers_install() {
+    is_manjaro || return 0
+    local kernel_release kernel_series headers_pkg
+    kernel_release=$(uname -r)
+    [[ -d "/usr/lib/modules/$kernel_release/build" ]] && return 0
+    kernel_series=$(printf '%s\n' "$kernel_release" | cut -d. -f1,2 | tr -d '.')
+    headers_pkg="linux${kernel_series}-headers"
+    pacman -Si "$headers_pkg" >/dev/null 2>&1 ||
+        die "No matching kernel headers package '$headers_pkg' for $kernel_release"
+    pkg_install "$headers_pkg"
+    [[ -d "/usr/lib/modules/$kernel_release/build" ]] ||
+        die "Kernel headers for $kernel_release are still missing after installing $headers_pkg"
+}
+
 # List installed Freedesktop runtime-extension refs in a stable, registry-friendly form.
 # Runtime extensions may exist for several branches at once, so callers can use
 # snapshots of this list to record what a single Flatpak transaction actually added.

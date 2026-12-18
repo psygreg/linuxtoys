@@ -26,6 +26,7 @@ if _legacy_gpu_chk; then
     exit 100
 fi
 sudo_rq
+manjaro_kernel_headers_install
 pkg_install nvidia-open-dkms nvidia-utils nvidia-settings
 initramfs_upd
 info "$rebootmsg"

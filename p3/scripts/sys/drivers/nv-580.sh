@@ -12,6 +12,7 @@ source "$SCRIPT_DIR/libs/helpers.lib"
 _lang_
 sudo_rq
 if is_arch || is_cachy; then
+    manjaro_kernel_headers_install
     pkg_remove nvidia-open nvidia-open-dkms nvidia-open-lts nvidia-settings nvidia-utils
     pkg_install nvidia-580xx-dkms nvidia-580xx-utils nvidia-580xx-settings
     initramfs_upd

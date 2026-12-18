@@ -87,6 +87,15 @@ bootloader_upd() {
 initramfs_upd() {
     if is_debian || is_ubuntu; then
         sudo_ update-initramfs -u -k all || die "Failed to update initramfs"
+    elif is_manjaro; then
+        if command -v dracut &> /dev/null; then
+            sudo_ dracut -f --regenerate-all || die "Failed to update dracut"
+        elif compgen -G "/etc/mkinitcpio.d/*.preset" > /dev/null; then
+            sudo_ mkinitcpio -P || die "Failed to update mkinitcpio"
+        else
+            warn "No mkinitcpio presets found in /etc/mkinitcpio.d; skipping initramfs update"
+            return 0
+        fi
     elif is_arch || is_cachy; then
         if command -v dracut &> /dev/null; then
             sudo_ dracut -f --regenerate-all || die "Failed to update dracut"
