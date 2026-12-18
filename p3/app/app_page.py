@@ -618,36 +618,72 @@ class AppPageView(Gtk.Box):
             count = min(eligible_count, max(count, max_columns))
 
         current_key = parent._featured_script_key(self.script_info)
-        scripts = parent.select_featured_scripts_for_app_page(
-            count,
-            exclude_keys={current_key},
-            category=self.script_info.get("category"),
-        )
+        if measuring_columns:
+            scripts = parent.select_featured_scripts_for_app_page(
+                count,
+                exclude_keys={current_key},
+                category=self.script_info.get("category"),
+            )
+            big_count = 0
+        else:
+            planned_big_count = big_count
+            for _ in range(3):
+                scripts = parent.select_featured_scripts_for_app_page(
+                    count,
+                    exclude_keys={current_key},
+                    category=self.script_info.get("category"),
+                )
+                if not scripts:
+                    break
+
+                # Clamp big_count based on available ordinary cards for the
+                # first FlowBox row, then refit the selection if the lower grid
+                # cannot provide the planned number of big-eligible cards.
+                requested_big_count = min(
+                    planned_big_count,
+                    max(0, len(scripts) - min(columns, len(scripts))),
+                )
+                scripts, actual_big_count = parent.assign_featured_big_scripts(
+                    scripts, requested_big_count, exclude_keys={current_key}
+                )
+                blocked = parent._featured_big_reserved_cells(columns, actual_big_count)
+                trial_large_count = min(
+                    large_count,
+                    parent._max_featured_large_slots(grid_rows, columns, blocked),
+                    max(0, len(scripts) - actual_big_count - columns),
+                    max(0, grid_slot_count - 10 * actual_big_count),
+                    max(0, (grid_rows // 2) * columns),
+                )
+                needed_grid_items = max(
+                    0,
+                    grid_slot_count - trial_large_count - 9 * actual_big_count,
+                )
+                needed_count = min(
+                    eligible_count,
+                    first_row_count + needed_grid_items,
+                )
+                if needed_count > len(scripts):
+                    count = needed_count
+                    continue
+                if needed_count < len(scripts):
+                    scripts = scripts[:needed_count]
+                big_count = actual_big_count
+                large_count = trial_large_count
+                break
+            else:
+                if scripts:
+                    big_count = actual_big_count
+                    large_count = trial_large_count
         if not scripts:
             self._clear_featured_fill()
             self._featured_fill_signature = None
             return False
 
-        # Clamp big_count based on available ordinary cards for the first FlowBox row.
-        if measuring_columns:
-            big_count = 0
-        else:
-            big_count = min(
-                big_count,
-                max(0, len(scripts) - min(columns, len(scripts))),
-            )
-
-        scripts, actual_big_count = parent.assign_featured_big_scripts(
-            scripts, big_count, exclude_keys={current_key}
-        )
-        if actual_big_count != big_count:
-            big_count = actual_big_count
-
         # Reclamp large_count after actual big_count with blocked cells, the
         # first ordinary FlowBox row, and the lower-grid slot capacity.
         blocked = parent._featured_big_reserved_cells(columns, big_count)
         large_count = min(
-            large_count,
+            0 if measuring_columns else large_count,
             parent._max_featured_large_slots(grid_rows, columns, blocked),
             max(0, len(scripts) - big_count - columns),
             max(0, grid_slot_count - 10 * big_count),

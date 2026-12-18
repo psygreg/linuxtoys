@@ -456,17 +456,21 @@ class FeaturedCtl:
     def _featured_big_reserved_cells(columns, big_count):
         """Return the set of (column,row) cells occupied by big cards (5x2).
 
-        Big cards are 5 rows by 2 columns: one at top-left (cols 0-1, rows 0-4),
-        a second at (cols 2-3, rows 0-4) when there are two big cards and
-        columns >= 6.
+        Big cards are 5 rows by 2 columns placed side by side at the top:
+        first at cols 0-1 rows 0-4, second at cols 2-3 when columns >= 4,
+        third at cols 4-5 when big_count >= 3 and columns >= 6.
         """
         cells = set()
         if big_count >= 1:
             for c in range(2):
                 for r in range(5):
                     cells.add((c, r))
-        if big_count >= 2 and columns >= 6:
+        if big_count >= 2 and columns >= 4:
             for c in range(2, 4):
+                for r in range(5):
+                    cells.add((c, r))
+        if big_count >= 3 and columns >= 6:
+            for c in range(4, 6):
                 for r in range(5):
                     cells.add((c, r))
         return cells
@@ -573,11 +577,13 @@ class FeaturedCtl:
         rows = min(rows, window_rows)
 
         # The big-card allowance depends on whether the current window has at
-        # least a 5x4 grid for one card or a 10x6 grid for two cards, not on
+        # least a 5x4 grid for one card, 7x5 for two, or 9x7 for three, not on
         # how many candidates happen to be eligible.
         target_big = self._calculate_featured_big_count(window_rows, columns)
         target_big = min(target_big, max(0, (eligible_count - 1) // 2))
-        min_rows_for_big = 10 if target_big >= 2 else 5 if target_big > 0 else 1
+        min_rows_for_big = (
+            9 if target_big >= 3 else 7 if target_big >= 2 else 5 if target_big > 0 else 1
+        )
 
         for _ in range(8):
             slot_count = rows * columns
@@ -1309,14 +1315,18 @@ class FeaturedCtl:
         rows = int(layout.get("rows", 0) or 0)
         big_count = min(int(layout.get("big_count", 0) or 0), len(scripts))
         blocked = self._featured_big_reserved_cells(columns, big_count)
+        # Keep the large-card allowance used by the capacity calculation. Recomputing
+        # it from the final item count applies the population cap a second time and
+        # downgrades chosen large cards to ordinary ones, leaving trailing grid holes.
+        planned_large_count = layout.get("large_count")
+        if planned_large_count is None:
+            planned_large_count = self._calculate_featured_large_count(
+                rows, columns, len(scripts)
+            )
         large_count = min(
-            self._calculate_featured_large_count(
-                rows,
-                columns,
-                len(scripts),
-            ),
+            int(planned_large_count or 0),
             self._max_featured_large_slots(rows, columns, blocked),
-            len(scripts),
+            max(0, len(scripts) - big_count),
         )
 
         # Materialization should normally preserve the requested count. If a
@@ -1325,10 +1335,12 @@ class FeaturedCtl:
         planned_count = int(layout.get("item_count", count) or count)
         if count < planned_count and rows > 0 and columns > 0:
             rows = min(rows, max(1, (count + columns - 1) // columns))
+            blocked = self._featured_big_reserved_cells(columns, big_count)
             for _ in range(4):
                 large_count = min(
-                    self._calculate_featured_large_count(rows, columns, count),
-                    count,
+                    large_count,
+                    self._max_featured_large_slots(rows, columns, blocked),
+                    max(0, count - big_count),
                 )
                 required_slots = count + large_count + 9 * big_count
                 compact_rows = min(
@@ -1338,23 +1350,57 @@ class FeaturedCtl:
                 if compact_rows == rows:
                     break
                 rows = compact_rows
+            blocked = self._featured_big_reserved_cells(columns, big_count)
             large_count = min(
-                self._calculate_featured_large_count(rows, columns, count),
-                count,
+                large_count,
+                self._max_featured_large_slots(rows, columns, blocked),
+                max(0, count - big_count),
             )
 
         # Reorder scripts so big cards are first, chosen by popularity eligibility.
+        # If fewer big-eligible cards are available than the grid allowance assumed,
+        # refit the selection to the actual big count instead of leaving the cells
+        # those big cards would have occupied empty.
         planned_big_count = big_count
-        scripts, actual_big_count = self.assign_featured_big_scripts(
-            scripts, big_count
-        )
+        requested_big_count = big_count
+        if rows > 0 and columns > 0:
+            for _ in range(3):
+                scripts, actual_big_count = self.assign_featured_big_scripts(
+                    scripts, requested_big_count
+                )
+                blocked = self._featured_big_reserved_cells(columns, actual_big_count)
+                large_count = min(
+                    large_count,
+                    self._max_featured_large_slots(rows, columns, blocked),
+                    max(0, len(scripts) - actual_big_count),
+                )
+                needed_count = max(
+                    0,
+                    rows * columns - large_count - 9 * actual_big_count,
+                )
+                if needed_count > len(scripts):
+                    expanded = self._select_random_scripts(needed_count)
+                    if len(expanded) <= len(scripts):
+                        break
+                    scripts = expanded[:needed_count]
+                    continue
+                if needed_count < len(scripts):
+                    scripts = scripts[:needed_count]
+                break
+        else:
+            scripts, actual_big_count = self.assign_featured_big_scripts(
+                scripts, requested_big_count
+            )
         big_count = actual_big_count
+        count = len(scripts)
         if big_count != planned_big_count and rows > 0 and columns > 0:
-            min_rows = 10 if big_count >= 2 else 5 if big_count > 0 else 1
+            min_rows = (
+                9 if big_count >= 3 else 7 if big_count >= 2 else 5 if big_count > 0 else 1
+            )
             for _ in range(4):
                 blocked = self._featured_big_reserved_cells(columns, big_count)
                 large_count = min(
-                    self._calculate_featured_large_count(rows, columns, count),
+                    large_count,
                     self._max_featured_large_slots(rows, columns, blocked),
                     max(0, count - big_count),
                 )
@@ -1377,6 +1423,7 @@ class FeaturedCtl:
             layout = dict(layout)
             layout["big_count"] = actual_big_count
         if isinstance(getattr(self, "_featured_layout_metrics", None), dict):
+            self._featured_layout_metrics["item_count"] = count
             self._featured_layout_metrics["big_count"] = big_count
             self._featured_layout_metrics["large_count"] = large_count
 

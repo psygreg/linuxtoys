@@ -197,11 +197,14 @@ pub(crate) fn featured_large_count(rows: i32, columns: i32, eligible_count: usiz
         .min(eligible_count)
 }
 
-/// Return 2 when the grid is at least 10 rows by 6 columns, 1 when it is at
-/// least 5 rows by 4 columns, otherwise 0. Never more than 2.
+/// Return 3 when the grid is at least 9 rows by 7 columns, 2 when it is at
+/// least 7 rows by 5 columns, 1 when it is at least 5 rows by 4 columns,
+/// otherwise 0. Never more than 3.
 #[pyfunction]
 pub(crate) fn featured_big_count(rows: i32, columns: i32) -> usize {
-    if rows >= 10 && columns >= 6 {
+    if rows >= 9 && columns >= 7 {
+        3
+    } else if rows >= 7 && columns >= 5 {
         2
     } else if rows >= 5 && columns >= 4 {
         1
@@ -313,7 +316,9 @@ pub(crate) fn featured_big_layout_plan(
     // decide the window-level thresholds; app-page grids exclude their
     // measuring FlowBox row, so they pass one fewer row here.
     // Big cards span 2 columns by 5 rows.
-    let max_possible_big = if rows >= 10 && columns >= 6 {
+    let max_possible_big = if rows >= 9 && columns >= 7 {
+        3
+    } else if rows >= 7 && columns >= 5 {
         2
     } else if rows >= 5 && columns >= 4 {
         1
@@ -329,8 +334,11 @@ pub(crate) fn featured_big_layout_plan(
     } else {
         Vec::new()
     };
-    if actual_big >= 2 && columns >= 6 {
+    if actual_big >= 2 {
         big_positions.push((2, 0));
+    }
+    if actual_big >= 3 {
+        big_positions.push((4, 0));
     }
     for &(col, row) in &big_positions {
         for dc in 0..2 {
@@ -423,10 +431,8 @@ pub(crate) fn featured_big_layout_plan(
 
     let mut plan: Vec<(usize, i32, i32, i32, i32)> = Vec::new();
 
-    // Big cards first.
-    for ci in 0..actual_big {
-        let col = if ci == 0 { 0 } else { 2 }; // second big at column 2 if applicable
-        let row = 0;
+    // Big cards first, at their reserved top-row positions.
+    for (ci, &(col, row)) in big_positions.iter().enumerate() {
         plan.push((ci, col, row, 2, 5));
     }
 
