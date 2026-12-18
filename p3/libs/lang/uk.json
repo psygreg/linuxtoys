@@ -319,6 +319,7 @@
   "new_spec_key": "новий",
   "auto_error_reports": "Автоматичні Звіти про Помилки",
   "auto_error_reports_tooltip": "Невдалі скрипти та збої завантажують очищені журнали й системну інформацію до публічного трекера проблем LinuxToys. Завантаження збоїв відбувається лише коли цю опцію ввімкнено.",
+  "big_cards": "Великі картки",
   "waylume_desc": "Мінімалістичний менеджер шпалер для GNOME/Wayland. Автоматично встановлює щоденні шпалери з Bing, Unsplash, NASA APOD та Wikimedia POTD.",
   "scripts_init_title": "Ініціалізація LinuxToys",
   "scripts_init_fetching": "Отримання сховища скриптів...",

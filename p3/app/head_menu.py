@@ -16,6 +16,8 @@ from .lang_utils import (
     save_automatic_updates,
     get_automatic_error_reports,
     save_automatic_error_reports,
+    get_big_cards_enabled,
+    save_big_cards_enabled,
     get_mcp_server_enabled,
     save_mcp_server_enabled,
 )
@@ -30,13 +32,13 @@ class InputDialog(Gtk.MessageDialog):
 	def __init__(self, parent):
 		# Initialize without default buttons and with OTHER message type to avoid default icons
 		super().__init__(parent=parent, flags=0, buttons=Gtk.ButtonsType.NONE, message_type=Gtk.MessageType.OTHER)
-		
+
 		# Create translator
 		_ = create_translator()
-		
+
 		self.set_title("Input")
 		self.set_decorated(False)
-		
+
 		# Hide the icon by setting an empty image
 		empty_image = Gtk.Image()
 		self.set_image(empty_image)
@@ -44,7 +46,7 @@ class InputDialog(Gtk.MessageDialog):
 		# Add custom buttons using our translation system
 		self.add_button(_('cancel_btn_label'), Gtk.ResponseType.CANCEL)
 		ok_button = self.add_button(_('ok_btn_label'), Gtk.ResponseType.OK)
-		
+
 		# Set OK button as default
 		ok_button.set_can_default(True)
 		ok_button.grab_default()
@@ -63,7 +65,7 @@ class InputDialog(Gtk.MessageDialog):
 		# Entry field without placeholder text
 		self.entry_name = Gtk.Entry()
 		main_box.pack_start(self.entry_name, False, False, 0)
-		
+
 		# Connect Enter key to OK response
 		self.entry_name.connect("activate", lambda widget: self.response(Gtk.ResponseType.OK))
 
@@ -131,10 +133,10 @@ class MenuButton(Gtk.MenuButton):
 				raise FileNotFoundError("linuxtoys.svg not found")
 		except Exception:
 			about_icon = Gtk.Image.new_from_icon_name("applications-utilities", Gtk.IconSize.MENU)
-		
+
 		self.about_item.set_image(about_icon)
 		self.about_item.connect("clicked", self.__on_about)
-		
+
 		# Add action registry button
 		self.action_registry_item = Gtk.ModelButton(label=_("action_registry"))
 		self.action_registry_item.set_image(Gtk.Image.new_from_icon_name("document-properties", Gtk.IconSize.MENU))
@@ -143,9 +145,18 @@ class MenuButton(Gtk.MenuButton):
 		self.update_scripts_item = Gtk.ModelButton(label=_("scripts_resync"))
 		self.update_scripts_item.set_image(Gtk.Image.new_from_icon_name("view-refresh", Gtk.IconSize.MENU))
 		self.update_scripts_item.connect("clicked", self.__on_update_scripts)
-		
+
 		# Add separator
 		separator = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+
+		# Translators: big_cards = "Big cards"
+		big_cards_label = _("big_cards")
+		if big_cards_label == "big_cards":
+			big_cards_label = "Big cards"
+		self.big_cards_toggle = Gtk.CheckButton(label=big_cards_label)
+		self.big_cards_toggle.set_active(get_big_cards_enabled())
+		self.big_cards_toggle.connect("toggled", self.__on_big_cards_toggled)
+
 		# Add auto error reports checkbox
 		self.auto_error_reports = Gtk.CheckButton(label=_("auto_error_reports"))
 		self.auto_error_reports.set_tooltip_text(
@@ -211,6 +222,7 @@ class MenuButton(Gtk.MenuButton):
 		vbox.pack_start(self.action_registry_item, True, True, 0)
 		vbox.pack_start(self.update_scripts_item, True, True, 0)
 		vbox.pack_start(separator, False, False, 0)
+		vbox.pack_start(self.big_cards_toggle, False, False, 0)
 		vbox.pack_start(self.auto_error_reports, False, False, 0)
 		vbox.pack_start(self.auto_updates, False, False, 0)
 		vbox.pack_start(self.mcp_server_toggle, False, False, 0)
@@ -243,6 +255,8 @@ class MenuButton(Gtk.MenuButton):
 		self.about_item.set_label(_("about_title"))
 		self.action_registry_item.set_label(_("action_registry"))
 		self.update_scripts_item.set_label(_("scripts_resync"))
+		big_cards_label = _("big_cards")
+		self.big_cards_toggle.set_label("Big cards" if big_cards_label == "big_cards" else big_cards_label)
 		self.auto_error_reports.set_label(_("auto_error_reports"))
 		auto_updates_label = _("autosysup")
 		self.auto_updates.set_label("Automatic updates" if auto_updates_label == "autosysup" else auto_updates_label)
@@ -348,6 +362,13 @@ class MenuButton(Gtk.MenuButton):
 		save_automatic_updates(is_enabled)
 		if self.parent_window:
 			self.parent_window.set_automatic_updates_enabled(is_enabled)
+
+	def __on_big_cards_toggled(self, widget):
+		"""Persist the Featured big-card preference and refresh the window."""
+		is_enabled = widget.get_active()
+		save_big_cards_enabled(is_enabled)
+		if self.parent_window:
+			self.parent_window.set_big_cards_enabled(is_enabled)
 
 	def __on_about(self, widget):
 		"""Handle about menu item click"""

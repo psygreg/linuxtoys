@@ -319,6 +319,7 @@
   "new_spec_key": "ny",
   "auto_error_reports": "Automatiska Felrapporter",
   "auto_error_reports_tooltip": "Misslyckade skript och krascher laddar upp rensade loggar och systeminformation till LinuxToys offentliga problemspårare. Kraschuppladdningar sker endast när det här alternativet är aktiverat.",
+  "big_cards": "Stora kort",
   "waylume_desc": "Minimalistisk bakgrundshanterare för GNOME/Wayland. Ställer automatiskt in dagliga bakgrunder från Bing, Unsplash, NASA APOD och Wikimedia POTD.",
   "scripts_init_title": "Initialiserar LinuxToys",
   "scripts_init_fetching": "Hämtar skriptarkiv...",

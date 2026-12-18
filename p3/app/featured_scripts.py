@@ -447,9 +447,10 @@ class FeaturedCtl:
             max(0, int(eligible_count or 0)),
         ))
 
-    @staticmethod
-    def _calculate_featured_big_count(rows, columns):
+    def _calculate_featured_big_count(self, rows, columns):
         """Return the big-card count for the given grid geometry."""
+        if not getattr(self, "big_cards_enabled", True):
+            return 0
         return int(_catalog_rs.featured_big_count(int(rows or 0), int(columns or 0)))
 
     @staticmethod

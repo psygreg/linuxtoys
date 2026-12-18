@@ -319,6 +319,7 @@
   "new_spec_key": "ново",
   "auto_error_reports": "Аутоматски Извештаји о Грешкама",
   "auto_error_reports_tooltip": "Неуспешне скрипте и рушења отпремају очишћене дневнике и системске информације на јавни LinuxToys пратилац проблема. Отпремање рушења се дешава само када је ова опција омогућена.",
+  "big_cards": "Велике картице",
   "waylume_desc": "Минимални управник позадина за GNOME/Wayland. Аутоматски postavlja дневне позадине са Bing-а, Unsplash-а, NASA APOD-а и Wikimedia POTD-а.",
   "scripts_init_title": "Иницијализација LinuxToys",
   "scripts_init_fetching": "Преузимање складишта скрипти...",

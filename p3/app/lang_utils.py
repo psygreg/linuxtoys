@@ -111,6 +111,16 @@ def save_automatic_error_reports(enabled):
     return _settings_write("reports", "automatic", "true" if enabled else "false")
 
 
+def get_big_cards_enabled():
+    """Return whether Featured may spawn big cards (default: True)."""
+    return _settings_read_bool("featured", "big_cards", True)
+
+
+def save_big_cards_enabled(enabled):
+    """Persist the Featured big-card preference."""
+    return _settings_write("featured", "big_cards", "true" if enabled else "false")
+
+
 def get_mcp_server_enabled():
     """Return whether the MCP agent server service is enabled (default: False)."""
     return _settings_read_bool("mcp", "enabled", False)

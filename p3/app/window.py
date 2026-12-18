@@ -76,6 +76,7 @@ from .updater import version_gate
 from .lang_utils import (
     get_automatic_updates,
     get_automatic_error_reports,
+    get_big_cards_enabled,
     get_ostree_deployment_info_hidden,
     save_ostree_deployment_info_hidden,
     create_translator,
@@ -176,6 +177,9 @@ class AppWindow(
 
         # Auto error reporting preference (persisted; toggled in the menu).
         self.auto_error_reports_enabled = get_automatic_error_reports()
+
+        # Featured big-card preference (persisted; toggled in the menu).
+        self.big_cards_enabled = get_big_cards_enabled()
 
         # Automatic self-update state. Missing preferences intentionally default on.
         # GregOS ships LinuxToys inside its image, so self-updating is forced off
@@ -2358,6 +2362,20 @@ class AppWindow(
         if self._update_state in ("disabled", "error"):
             self._set_update_state("checking")
             self._check_updates()
+
+    def set_big_cards_enabled(self, enabled):
+        """Apply the Featured big-card preference to the active views."""
+        self.big_cards_enabled = bool(enabled)
+        self._featured_layout_metrics = None
+        self._featured_last_layout = None
+        self._featured_row_budget_override = None
+        if self.main_stack.get_visible_child_name() == "categories":
+            self._refresh_random_scripts_display(force=True)
+            self._restart_random_scripts_refresh_timer()
+        app_page = self.main_stack.get_child_by_name("app_page")
+        if app_page is not None and hasattr(app_page, "_schedule_featured_fill"):
+            app_page._featured_fill_signature = None
+            app_page._schedule_featured_fill()
 
     def _on_update_indicator_clicked(self, _button):
         if self._update_state == "reboot-ready":
