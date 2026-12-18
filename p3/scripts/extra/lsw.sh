@@ -17,9 +17,11 @@ _lang_
 
 # Resolves the latest WinBoat release tag and its version (tag without the
 # leading "v") into $tag and $ver. Used by both the native and AppImage paths.
+# latest_release_version falls back to public GitHub release pages when the API
+# is rate-limited or blocked.
 get_release () {
     local _tag
-    _tag=$(curl -s "https://api.github.com/repos/winboat-org/winboat/releases/latest" | grep -oP '"tag_name": "\K(.*)(?=")')
+    _tag=$(latest_release_version "https://github.com/winboat-org/winboat") || _tag=""
     [ -z "$_tag" ] && { fatal "It was not possible to obtain the latest available version of Winboat."; exit 1; }
     tag="$_tag"
     ver="${tag#v}"
