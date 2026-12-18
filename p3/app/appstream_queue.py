@@ -23,6 +23,15 @@ class AppStreamQueueView(Gtk.ScrolledWindow):
         )
         self.content.pack_start(self._appstream_box, False, False, 0)
 
+        self._appstream_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        self._confirm_button = Gtk.Button()
+        self._confirm_button.set_halign(Gtk.Align.START)
+        self._set_confirm_button_content()
+        self._confirm_button.connect("clicked", self._confirm_standby)
+        self._appstream_actions.pack_start(self._confirm_button, False, False, 0)
+        self.content.pack_start(self._appstream_actions, False, False, 0)
+        self._appstream_actions.set_no_show_all(True)
+
         self._nix_section = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL, spacing=8
         )
@@ -78,6 +87,37 @@ class AppStreamQueueView(Gtk.ScrolledWindow):
         self._apply_button.get_style_context().add_class("suggested-action")
         self._apply_button.show_all()
 
+    def _set_confirm_button_content(self):
+        child = self._confirm_button.get_child()
+        if child is not None:
+            self._confirm_button.remove(child)
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        box.pack_start(
+            Gtk.Image.new_from_icon_name(
+                resolve_symbolic_icon("system-run-symbolic"), Gtk.IconSize.BUTTON
+            ),
+            False,
+            False,
+            0,
+        )
+        box.pack_start(
+            Gtk.Label(
+                label=self._translated(
+                    "queue_confirm_installations", "Install queued applications"
+                )
+            ),
+            False,
+            False,
+            0,
+        )
+        self._confirm_button.add(box)
+        self._confirm_button.get_style_context().add_class("suggested-action")
+        self._confirm_button.show_all()
+
+    def _confirm_standby(self, _button):
+        self.parent_window._appstream_runner.confirm_standby()
+        self.refresh()
+
     def refresh(self):
         records = list(self.parent_window._appstream_runner.snapshot())
         specs = [self._row_spec(record) for record in records]
@@ -88,7 +128,16 @@ class AppStreamQueueView(Gtk.ScrolledWindow):
             self._bind_action(row, record)
 
         self._refresh_nix_section()
+        has_standby = any(record["status"] == "standby" for record in records)
+        if has_standby:
+            self._appstream_actions.set_no_show_all(False)
+        else:
+            self._appstream_actions.set_no_show_all(True)
         self.show_all()
+        if has_standby:
+            self._appstream_actions.show_all()
+        else:
+            self._appstream_actions.hide()
         if not nix_queue.pending():
             self._nix_section.hide()
 
@@ -196,7 +245,7 @@ class AppStreamQueueView(Gtk.ScrolledWindow):
         if action is None:
             return
         state = record["status"]
-        if state == "queued":
+        if state in ("queued", "standby"):
             action.connect("clicked", self._cancel, record["id"])
         elif state == "success" and record.get("action") != "skill_install":
             # A skill install writes agent skill files; there is nothing the
@@ -221,11 +270,11 @@ class AppStreamQueueView(Gtk.ScrolledWindow):
         else:
             icon_name = resolve_symbolic_icon(icon_value)
 
-        action_kind = 1 if state == "queued" else 2 if state == "success" else 0
+        action_kind = 1 if state in ("queued", "standby") else 2 if state == "success" else 0
         if state == "success" and record.get("action") == "skill_install":
             action_kind = 0
         tooltip = ""
-        if state == "queued":
+        if state in ("queued", "standby"):
             tooltip = self.parent_window.translations.get("cancel_btn_label", "Cancel")
         elif state == "success" and record.get("action") != "skill_install":
             tooltip = self.parent_window.translations.get(
@@ -265,6 +314,7 @@ class AppStreamQueueView(Gtk.ScrolledWindow):
             status_keys = {
                 "queued": ("queued", "Waiting to install"),
                 "running": ("app_page_queued", "Queued"),
+                "standby": ("queue_awaiting_confirmation", "Awaiting confirmation"),
                 "success": ("mcp_skill_installed", "Agent skill installed"),
                 "failed": ("skills_error_install", "Installation failed"),
                 "cancelled": ("cancelled", "Cancelled"),
@@ -273,6 +323,7 @@ class AppStreamQueueView(Gtk.ScrolledWindow):
             status_keys = {
                 "queued": ("queued", "Waiting to install"),
                 "running": ("app_page_queued", "Queued"),
+                "standby": ("queue_awaiting_confirmation", "Awaiting confirmation"),
                 "success": ("app_page_installed", "Installed"),
                 "failed": ("skills_error_install", "Installation failed"),
                 "cancelled": ("cancelled", "Cancelled"),
@@ -290,6 +341,7 @@ class AppStreamQueueView(Gtk.ScrolledWindow):
     def _status_icon(state):
         return resolve_symbolic_icon({
             "queued": "appointment-soon-symbolic",
+            "standby": "appointment-soon-symbolic",
             "success": "emblem-ok-symbolic",
             "failed": "dialog-warning-symbolic",
             "cancelled": "process-stop-symbolic",

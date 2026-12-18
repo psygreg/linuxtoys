@@ -2921,7 +2921,10 @@ class AppWindow(
         context.remove_class("suggested-action")
         context.remove_class("appstream-queue-error")
 
-        active = any(record["status"] in ("queued", "running") for record in records) or bool(nix_records)
+        active = any(
+            record["status"] in ("standby", "queued", "running")
+            for record in records
+        ) or bool(nix_records)
         failed = any(record["status"] == "failed" for record in records)
         if active:
             context.add_class("suggested-action")
@@ -6865,6 +6868,7 @@ class AppWindow(
         # changed removable state underneath it, so it participates in the same
         # zero-rebuild, in-place refresh as the category cards.
         self._refresh_search_result_removable_states()
+        self._refresh_featured_card_states()
 
         # Card hierarchies now always contain a hidden removal control. Updating
         # state therefore requires no parser work, card reconstruction, or FlowBox

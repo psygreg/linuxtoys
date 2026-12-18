@@ -96,6 +96,13 @@ button.installed-card-remove-left:hover {
     border-left-color: rgba(234, 178, 178, 0.535);
 }
 
+button.linuxtoys-featured-card-action {
+    min-width: 24px;
+    min-height: 24px;
+    padding: 2px;
+    border-radius: 8px;
+}
+
 /* Automatic update indicator in the titlebar. */
 button.update-indicator {
     padding-left: 6px;

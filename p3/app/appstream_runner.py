@@ -154,10 +154,11 @@ class AppStreamRunner:
         self._exclusive_hold = bool(self._exclusive_holders)
         self._condition.notify_all()
 
-    def enqueue(self, scripts):
+    def enqueue(self, scripts, *, deferred=False):
         if not scripts:
             return []
-        self._ensure_started()
+        if not deferred:
+            self._ensure_started()
         added = []
         with self._condition:
             for script_info in scripts:
@@ -166,17 +167,40 @@ class AppStreamRunner:
                     "info": dict(script_info),
                     "name": script_info.get("name", "Unknown application"),
                     "icon": script_info.get("icon", "application-x-executable"),
-                    "status": "queued",
+                    "status": "standby" if deferred else "queued",
                     "exit_code": None,
                     "failure_reason": "",
                 }
                 self._records.append(record)
-                self._jobs.append(record)
+                if not deferred:
+                    self._jobs.append(record)
                 added.append(record["id"])
             self._condition.notify()
         self._notify_changed()
         return added
 
+    def enqueue_deferred(self, scripts):
+        return self.enqueue(scripts, deferred=True)
+
+    def confirm_standby(self):
+        with self._condition:
+            selected = [r for r in self._records if r["status"] == "standby"]
+        if not selected:
+            return 0
+        self._ensure_started()
+        changed = 0
+        with self._condition:
+            for record in selected:
+                if record["status"] != "standby":
+                    continue
+                record["status"] = "queued"
+                self._jobs.append(record)
+                changed += 1
+            if changed:
+                self._condition.notify()
+        if changed:
+            self._notify_changed()
+        return changed
 
     def enqueue_skill_install(self, script_text, label="Install LinuxToys MCP skill"):
         """Queue the agent-skill installer through the hidden PTY.
@@ -445,9 +469,15 @@ class AppStreamRunner:
         changed = False
         with self._condition:
             for record in self._records:
-                if record["id"] != job_id or record["status"] != "queued":
+                if record["id"] != job_id:
+                    continue
+                status = record["status"]
+                if status not in ("queued", "standby"):
                     continue
                 record["status"] = "cancelled"
+                if status == "standby":
+                    changed = True
+                    break
                 try:
                     self._jobs.remove(record)
                 except ValueError:
@@ -466,7 +496,7 @@ class AppStreamRunner:
         """Return True while an AppStream operation is queued or running."""
         with self._condition:
             return any(
-                record["status"] in ("queued", "running")
+                record["status"] in ("standby", "queued", "running")
                 for record in self._records
             )
 
@@ -478,7 +508,7 @@ class AppStreamRunner:
                 if record["id"] != record_id:
                     continue
                 # Never remove an operation that is still pending or executing.
-                if record["status"] in ("queued", "running"):
+                if record["status"] in ("standby", "queued", "running"):
                     return False
                 self._records.remove(record)
                 changed = True
@@ -499,11 +529,14 @@ class AppStreamRunner:
             ]
             if any(
                 record.get("action") == "remove"
-                and record["status"] in ("queued", "running")
+                and record["status"] in ("standby", "queued", "running")
                 for record in matches
             ):
                 return "removing"
-            if any(record["status"] in ("queued", "running") for record in matches):
+            if any(
+                record["status"] in ("standby", "queued", "running")
+                for record in matches
+            ):
                 return "queued"
             if any(record["status"] == "success" for record in matches):
                 return "installed"

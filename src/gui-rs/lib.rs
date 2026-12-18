@@ -1882,9 +1882,41 @@ unsafe fn create_featured_large_card_from_spec(
     name_label.set_lines(2);
     name_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
     name_label.set_justify(gtk::Justification::Center);
-    name_label.set_halign(gtk::Align::Fill);
+    name_label.set_halign(gtk::Align::Center);
     name_label.set_valign(gtk::Align::Center);
-    name_label.set_hexpand(true);
+    name_label.set_hexpand(false);
+
+    let name_row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    name_row.set_halign(gtk::Align::Fill);
+    name_row.set_hexpand(true);
+    name_row.set_valign(gtk::Align::Center);
+
+    let action_button = gtk::Button::from_icon_name(
+        Some(&resolve_symbolic_icon("edit-delete-symbolic")),
+        gtk::IconSize::Menu,
+    );
+    action_button.set_size_request(24, 24);
+    action_button.set_relief(gtk::ReliefStyle::None);
+    action_button.set_can_focus(true);
+    action_button.set_valign(gtk::Align::Center);
+    action_button.set_margin_start(6);
+    action_button.set_widget_name("linuxtoys-native-remove");
+    action_button
+        .style_context()
+        .add_class("linuxtoys-featured-card-action");
+    action_button.set_no_show_all(true);
+    action_button.hide();
+
+    // Equal expandable spacers keep the name/action pair centered as a unit
+    // while letting long names shrink and ellipsize inside the card.
+    let leading_spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    leading_spacer.set_hexpand(true);
+    let trailing_spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    trailing_spacer.set_hexpand(true);
+    name_row.pack_start(&leading_spacer, true, true, 0);
+    name_row.pack_start(&name_label, false, false, 0);
+    name_row.pack_start(&action_button, false, false, 0);
+    name_row.pack_start(&trailing_spacer, true, true, 0);
 
     let description_label = gtk::Label::new(None);
     description_label.set_widget_name("linuxtoys-native-description");
@@ -1907,7 +1939,7 @@ unsafe fn create_featured_large_card_from_spec(
     text_box.set_hexpand(true);
     text_box.set_vexpand(true);
     text_box.set_valign(gtk::Align::Fill);
-    text_box.pack_start(&name_label, true, true, 0);
+    text_box.pack_start(&name_row, true, true, 0);
     text_box.pack_start(&description_label, true, true, 0);
 
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 16);

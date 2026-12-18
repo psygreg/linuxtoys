@@ -1,3 +1,4 @@
+import asyncio
 import os
 
 from .gtk_common import (
@@ -12,6 +13,7 @@ from gi.repository import Pango
 from . import (
     get_icon_path,
     compat,
+    homebrew_catalog,
     nix_metadata,
     nix_queue,
     revert_helper,
@@ -479,11 +481,17 @@ class ItemWidgetFactory:
                     "term_view_remove", "Remove installed components"
                 )
             )
-            remove_btn.connect("clicked", self._on_item_remove_clicked, item_info)
+            remove_btn._card_event_box = event_box
+            remove_btn.connect("clicked", self._on_item_action_clicked, item_info)
             remove_btn.connect(
                 "focus-in-event", self._on_item_remove_focus_in, event_box
             )
             event_box.remove_button = remove_btn
+
+        if remove_btn is not None and not spec.get("checklist"):
+            self._set_item_removable_state(
+                event_box, bool(spec.get("removable", False))
+            )
 
         if allow_drag:
             event_box.drag_source_set(
@@ -825,12 +833,63 @@ class ItemWidgetFactory:
         return bool(revert_helper._load_last_execution(script_name))
 
     @staticmethod
-    def _set_remove_button_mode(remove_btn, queue_action):
-        """Switch one card's removal control between Remove and Open queue."""
+    def _is_card_queueable(item_info):
+        """Whether a not-installed card offers an install-queue action."""
+        if not isinstance(item_info, dict) or item_info.get("is_apt_refresh"):
+            return False
+        source = str(item_info.get("appstream_source") or "").strip()
+        if source == "nix-flake" or item_info.get("is_nix_flake"):
+            return False
+        if source == "nix":
+            return bool(
+                item_info.get("is_appstream_entry")
+                or str(item_info.get("nix_name") or "").strip()
+                or str(item_info.get("package-name") or "").strip()
+            )
+        return bool(item_info.get("is_appstream_entry", False))
+
+    def _is_card_queued(self, item_info):
+        """Whether an install for this card is already pending in a queue."""
+        if not isinstance(item_info, dict):
+            return False
+        source = str(item_info.get("appstream_source") or "").strip()
+        if source == "nix":
+            try:
+                return nix_queue.install_state(item_info) == "nix_queued"
+            except Exception:
+                return False
+        if not item_info.get("is_appstream_entry"):
+            return False
+        appstream_id = str(item_info.get("appstream_id") or "").strip()
+        runner = getattr(self, "_appstream_runner", None)
+        if not runner or not appstream_id:
+            return False
+        try:
+            return runner.status_for_appstream_id(appstream_id) == "queued"
+        except Exception:
+            return False
+
+    @staticmethod
+    def _set_remove_button_mode(
+        remove_btn, queue_action, add_to_queue=False, open_queue=False
+    ):
+        """Switch one card's action control between Remove, Queue and Open queue."""
         queue_action = bool(queue_action)
-        icon_name = resolve_symbolic_icon(
-            "system-run-symbolic" if queue_action else "edit-delete-symbolic"
-        )
+        add_to_queue = bool(add_to_queue)
+        open_queue = bool(open_queue)
+        if add_to_queue:
+            symbolic_icon = "list-add-symbolic"
+            action_class = "suggested-action"
+        elif open_queue:
+            symbolic_icon = "appointment-soon-symbolic"
+            action_class = "suggested-action"
+        elif queue_action:
+            symbolic_icon = "system-run-symbolic"
+            action_class = "suggested-action"
+        else:
+            symbolic_icon = "edit-delete-symbolic"
+            action_class = "destructive-action"
+        icon_name = resolve_symbolic_icon(symbolic_icon)
         image = remove_btn.get_image()
         if not isinstance(image, Gtk.Image):
             image = Gtk.Image()
@@ -839,12 +898,10 @@ class ItemWidgetFactory:
         context = remove_btn.get_style_context()
         context.remove_class("suggested-action")
         context.remove_class("destructive-action")
-        context.add_class(
-            "suggested-action" if queue_action else "destructive-action"
-        )
+        context.add_class(action_class)
 
     def _set_item_removable_state(self, event_box, removable):
-        """Toggle an existing card's removal affordance without rebuilding it."""
+        """Toggle an existing card's action affordance without rebuilding it."""
         remove_btn = getattr(event_box, "remove_button", None)
         if remove_btn is None:
             remove_btn = gui_rs.card_child(event_box, "linuxtoys-native-remove")
@@ -853,28 +910,52 @@ class ItemWidgetFactory:
 
         removable = bool(removable)
         info = getattr(event_box, "info", None) or {}
-        block_info = info
-        if info.get("is_appstream_entry"):
-            block_info = installed_packages.installed_source(info) or info
         queue_action = removable and nix_queue.removal_pending(info)
+        is_category = bool(
+            info.get("is_subcategory", False)
+            or info.get("type") == "category"
+        )
+        queued = (not removable) and self._is_card_queued(info)
+        queueable = (
+            (not removable)
+            and not queued
+            and not is_category
+            and self._is_card_queueable(info)
+        )
+        show_action = removable or queued or queueable
         # Dependency protection overlay: provider features stay recognized as
         # installed (installed-card styling), but the removal control is
         # switched off while dependents exist. Homebrew formula blocks stay
         # clickable so the reason can be explained.
-        blockers = installed_packages.dependency_blockers(block_info)
-        blocked = removable and bool(blockers)
-        # Homebrew dependency blocks keep the control clickable so the user can
-        # read the reason and the packages that need the formula; the removal
-        # handler refuses before anything runs.
-        homebrew_blocked = bool(
-            (
-                installed_packages.homebrew_dependency_details(block_info)
-                or {}
-            ).get("dependents")
-        )
+        block_info = info
+        blockers = []
+        blocked = False
+        homebrew_blocked = False
+        if removable:
+            if info.get("is_appstream_entry"):
+                block_info = installed_packages.installed_source(info) or info
+            blockers = installed_packages.dependency_blockers(block_info)
+            blocked = bool(blockers)
+            # Homebrew dependency blocks keep the control clickable so the user
+            # can read the reason and the packages that need the formula; the
+            # removal handler refuses before anything runs.
+            homebrew_blocked = bool(
+                (
+                    installed_packages.homebrew_dependency_details(block_info)
+                    or {}
+                ).get("dependents")
+            )
 
+        # Only ordinary cards carry the reserved left removal slot; Featured
+        # large/big actions sit in a name/header row that must stay untouched.
+        is_standard = (
+            remove_btn.get_name() == "linuxtoys-native-remove"
+            and remove_btn.get_style_context().has_class(
+                "installed-card-remove-left"
+            )
+        )
         row = remove_btn.get_parent()
-        if row is not None:
+        if is_standard and row is not None:
             style = row.get_style_context()
             if removable:
                 style.add_class("installed-card")
@@ -882,33 +963,45 @@ class ItemWidgetFactory:
                 style.remove_class("installed-card")
 
         label = gui_rs.card_child(event_box, "linuxtoys-native-name")
-        if isinstance(label, Gtk.Label):
-            is_category = bool(
-                event_box.info.get("is_subcategory", False)
-                or event_box.info.get("type") == "category"
-            )
-            label.set_margin_start(0 if removable else (0 if is_category else 22))
+        if is_standard and isinstance(label, Gtk.Label):
+            label.set_margin_start(0 if show_action else (0 if is_category else 22))
 
-        self._set_remove_button_mode(remove_btn, queue_action)
-        if removable:
+        self._set_remove_button_mode(
+            remove_btn, queue_action,
+            add_to_queue=queueable, open_queue=queued,
+        )
+        if show_action:
             remove_btn.set_no_show_all(False)
             remove_btn.show()
             remove_btn.set_sensitive(not blocked or homebrew_blocked)
-            if blocked:
-                remove_btn.set_tooltip_text(
-                    installed_packages.dependency_block_tooltip(
-                        block_info, self.translations
+            if removable:
+                if blocked:
+                    remove_btn.set_tooltip_text(
+                        installed_packages.dependency_block_tooltip(
+                            block_info, self.translations
+                        )
                     )
-                )
-            elif queue_action:
+                elif queue_action:
+                    remove_btn.set_tooltip_text(
+                        self.translations.get(
+                            "queue_tooltip_active",
+                            "Operations are waiting in the queue",
+                        )
+                    )
+                else:
+                    remove_btn.set_tooltip_text(None)
+            elif queued:
                 remove_btn.set_tooltip_text(
                     self.translations.get(
-                        "queue_tooltip_active",
-                        "Operations are waiting in the queue",
+                        "card_open_queue_tooltip", "Open installation queue"
                     )
                 )
             else:
-                remove_btn.set_tooltip_text(None)
+                remove_btn.set_tooltip_text(
+                    self.translations.get(
+                        "add_to_queue_tooltip", "Add to installation queue"
+                    )
+                )
         else:
             remove_btn.hide()
             remove_btn.set_no_show_all(True)
@@ -944,6 +1037,34 @@ class ItemWidgetFactory:
         for flowbox in list(flowboxes):
             self._refresh_flowbox_removable_states(flowbox)
 
+    def _refresh_card_tree_states(self, widget):
+        """In-place refresh for card trees that are not plain FlowBoxes."""
+        if widget is None:
+            return
+        info = getattr(widget, "info", None)
+        if isinstance(info, dict) and getattr(widget, "remove_button", None) is not None:
+            self._set_item_removable_state(widget, self._is_script_removable(info))
+        get_children = getattr(widget, "get_children", None)
+        if callable(get_children):
+            for child in list(get_children()):
+                self._refresh_card_tree_states(child)
+
+    def _refresh_featured_card_states(self):
+        """Update Featured cards, including app-page grids and big cards."""
+        roots = [getattr(self, "random_scripts_flowbox", None)]
+        main_stack = getattr(self, "main_stack", None)
+        page = None
+        if main_stack is not None:
+            try:
+                page = main_stack.get_child_by_name("app_page")
+            except Exception:
+                page = None
+        if page is not None:
+            roots.append(getattr(page, "_featured_fill_flowbox", None))
+            roots.append(getattr(page, "_featured_fill_grid", None))
+        for root in roots:
+            self._refresh_card_tree_states(root)
+
     def _show_dependency_blocked_dialog(self, info, blockers):
         """Explain why a removal is protected, including Homebrew chains."""
         message = installed_packages.homebrew_dependency_message(
@@ -969,6 +1090,79 @@ class ItemWidgetFactory:
             message_type=Gtk.MessageType.WARNING,
             buttons=[("OK", Gtk.ResponseType.OK)],
         )
+
+    def _on_item_action_clicked(self, button, item_info):
+        """Route a card action click to removal, queueing or the queue view."""
+        if self._is_script_removable(item_info):
+            self._on_item_remove_clicked(button, item_info)
+            return
+        if self._is_card_queued(item_info):
+            self._open_appstream_queue()
+            return
+        if self._is_card_queueable(item_info):
+            event_box = getattr(button, "_card_event_box", None)
+            if event_box is None:
+                event_box = button.get_parent()
+            self._queue_card_install(event_box, item_info)
+
+    def _queue_card_install(self, event_box, item_info):
+        """Queue an AppStream/Nix card's install without launching the terminal."""
+        runner = getattr(self, "_appstream_runner", None)
+        if runner is None or not isinstance(item_info, dict):
+            return
+        source = str(item_info.get("appstream_source") or "").strip()
+        if source == "homebrew" and not homebrew_catalog.enabled():
+            check_homebrew = getattr(self, "_check_homebrew_source", None)
+            if callable(check_homebrew):
+                check_homebrew()
+            return
+
+        def queue_added():
+            if event_box is not None:
+                self._set_item_removable_state(event_box, False)
+            if callable(getattr(self, "_on_appstream_queue_changed", None)):
+                self._on_appstream_queue_changed()
+
+        def show_error(error):
+            run_message_dialog(
+                self,
+                title=self.translations.get("queue_error_title", "Queue Error"),
+                secondary_text=str(error),
+                message_type=Gtk.MessageType.ERROR,
+                buttons=[("OK", Gtk.ResponseType.OK)],
+            )
+
+        if source == "nix":
+            try:
+                nix_queue.add(item_info, action="install")
+            except Exception as error:
+                show_error(error)
+                return
+            queue_added()
+            return
+
+        if source == "homebrew":
+            deps = [item_info]
+        else:
+            process = getattr(self, "_process_needed_scripts", None)
+            if not callable(process):
+                return
+            try:
+                deps = asyncio.run(process([item_info]))
+            except Exception as error:
+                print(f"Warning: could not resolve card queue dependencies: {error}")
+                return
+        if not deps:
+            return
+        try:
+            runner.enqueue_deferred(deps)
+        except ValueError as error:
+            show_error(error)
+            return
+        except Exception as error:
+            print(f"Warning: could not enqueue card install: {error}")
+            return
+        queue_added()
 
     def _on_item_remove_clicked(self, button, item_info):
         """Handle remove button click on a script item."""

@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlparse
 from urllib.request import Request, urlopen
 
 from .atomic_io import atomic_write_bytes
-from .gtk_common import Gdk, GdkPixbuf, GLib, Gtk, Pango
+from .gtk_common import Gdk, GdkPixbuf, GLib, Gtk, Pango, resolve_symbolic_icon
 
 
 SCREENSHOT_CACHE_DIR = Path(
@@ -198,10 +198,27 @@ def build_featured_big_card(item_info, height, translations=None):
         f"<span size=\"large\"><b>{GLib.markup_escape_text(str(name))}</b></span>"
     )
     name_label.set_halign(Gtk.Align.START)
-    name_label.set_hexpand(True)
+    name_label.set_hexpand(False)
     name_label.set_ellipsize(Pango.EllipsizeMode.END)
     name_label.get_style_context().add_class("linuxtoys-featured-big-name")
-    header.pack_start(name_label, True, True, 0)
+
+    action_button = Gtk.Button.new_from_icon_name(
+        resolve_symbolic_icon("edit-delete-symbolic"), Gtk.IconSize.MENU
+    )
+    action_button.set_name("linuxtoys-native-remove")
+    action_button.set_size_request(24, 24)
+    action_button.set_relief(Gtk.ReliefStyle.NONE)
+    action_button.set_valign(Gtk.Align.CENTER)
+    action_button.set_no_show_all(True)
+    action_button.hide()
+    action_button.get_style_context().add_class("linuxtoys-featured-card-action")
+
+    name_group = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    name_group.set_hexpand(True)
+    name_group.pack_start(name_label, False, False, 0)
+    name_group.pack_start(action_button, False, False, 0)
+    header.pack_start(name_group, True, True, 0)
+    event_box.action_button = action_button
 
     rating_values = _review_values(item_info)
     if rating_values is not None:
