@@ -1,4 +1,4 @@
-"""Widgets and eligibility helpers for the 2x5 Featured big card."""
+"""Widgets and eligibility helpers for the 5x2 Featured big card."""
 
 from __future__ import annotations
 
@@ -106,7 +106,7 @@ def _review_values(script_info):
 
 
 def is_big_card_eligible(script_info) -> bool:
-    """Whether an entry can be shown as a complete 2x5 Featured card."""
+    """Whether an entry can be shown as a complete 5x2 Featured card."""
     if not isinstance(script_info, dict):
         return False
     if not script_info.get("is_appstream_entry"):
@@ -135,7 +135,7 @@ def _cache_path_for_url(url: str) -> Path:
 
 
 def build_featured_big_card(item_info, height, translations=None):
-    """Build a 2x5 Featured card with header, screenshot viewer, and summary."""
+    """Build a 5x2 Featured card with header, screenshot viewer, and summary."""
     item_info = item_info if isinstance(item_info, dict) else {}
     translations = translations or {}
     urls = extract_screenshot_urls(item_info)
@@ -177,13 +177,13 @@ def build_featured_big_card(item_info, height, translations=None):
     event_box.card_surface = surface
     event_box.add(surface)
 
-    container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
     container.set_hexpand(True)
     container.set_vexpand(True)
-    container.set_margin_start(16)
-    container.set_margin_end(16)
-    container.set_margin_top(12)
-    container.set_margin_bottom(12)
+    container.set_margin_start(24)
+    container.set_margin_end(24)
+    container.set_margin_top(20)
+    container.set_margin_bottom(20)
     surface.pack_start(container, True, True, 0)
 
     header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -194,7 +194,9 @@ def build_featured_big_card(item_info, height, translations=None):
         or ""
     )
     name_label = Gtk.Label()
-    name_label.set_markup(f"<b>{GLib.markup_escape_text(str(name))}</b>")
+    name_label.set_markup(
+        f"<span size=\"large\"><b>{GLib.markup_escape_text(str(name))}</b></span>"
+    )
     name_label.set_halign(Gtk.Align.START)
     name_label.set_hexpand(True)
     name_label.set_ellipsize(Pango.EllipsizeMode.END)
@@ -206,10 +208,11 @@ def build_featured_big_card(item_info, height, translations=None):
         rating, count = rating_values
         rating_label = Gtk.Label()
         rating_label.set_markup(
-            f"<b>★ {rating / 20.0:.1f}</b>  ({count})"
+            f"<span size=\"large\"><b>★ {rating / 20.0:.1f}</b>  ({count})</span>"
         )
         rating_label.set_halign(Gtk.Align.END)
         rating_label.set_valign(Gtk.Align.CENTER)
+        rating_label.set_ellipsize(Pango.EllipsizeMode.END)
         rating_label.get_style_context().add_class("linuxtoys-featured-big-rating")
         header.pack_end(rating_label, False, False, 0)
     container.pack_start(header, False, False, 0)
@@ -231,7 +234,7 @@ def build_featured_big_card(item_info, height, translations=None):
     canvas = Gtk.DrawingArea()
     canvas.set_hexpand(True)
     canvas.set_vexpand(True)
-    canvas.set_size_request(80, 44)
+    canvas.set_size_request(80, 16)
     canvas.connect("draw", _on_canvas_draw, state)
     inner_overlay.add(canvas)
 
@@ -280,7 +283,16 @@ def build_featured_big_card(item_info, height, translations=None):
         viewer.add_overlay(next_button)
         nav_buttons = [previous, next_button]
 
-    container.pack_start(viewer, True, True, 0)
+    viewer_wrapper = Gtk.EventBox()
+    viewer_wrapper.set_hexpand(True)
+    viewer_wrapper.set_vexpand(True)
+    viewer_wrapper.set_margin_top(12)
+    viewer_wrapper.set_margin_bottom(12)
+    viewer_wrapper.add_events(
+        Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK
+    )
+    viewer_wrapper.add(viewer)
+    container.pack_start(viewer_wrapper, True, True, 0)
 
     description = Gtk.Label(label=short_description_for(item_info))
     description.set_line_wrap(False)
@@ -378,6 +390,34 @@ def build_featured_big_card(item_info, height, translations=None):
                 GLib.idle_add(_finish_fetch_failed, request_id)
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def on_viewer_scroll(_widget, event):
+        if len(urls) <= 1:
+            return False
+        step = 0
+        if event.direction == Gdk.ScrollDirection.SMOOTH:
+            delta_y = float(getattr(event, "delta_y", 0.0) or 0.0)
+            delta_x = float(getattr(event, "delta_x", 0.0) or 0.0)
+            if abs(delta_y) >= abs(delta_x):
+                step = 1 if delta_y > 0 else (-1 if delta_y < 0 else 0)
+            else:
+                step = 1 if delta_x > 0 else (-1 if delta_x < 0 else 0)
+        elif event.direction in (
+            Gdk.ScrollDirection.DOWN,
+            Gdk.ScrollDirection.RIGHT,
+        ):
+            step = 1
+        elif event.direction in (
+            Gdk.ScrollDirection.UP,
+            Gdk.ScrollDirection.LEFT,
+        ):
+            step = -1
+        if not step:
+            return False
+        show_slide(state["index"] + step)
+        return True
+
+    viewer_wrapper.connect("scroll-event", on_viewer_scroll)
 
     if nav_buttons:
         previous, next_button = nav_buttons

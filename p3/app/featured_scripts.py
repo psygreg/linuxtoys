@@ -454,17 +454,18 @@ class FeaturedCtl:
 
     @staticmethod
     def _featured_big_reserved_cells(columns, big_count):
-        """Return the set of (column,row) cells occupied by big cards (2x5).
+        """Return the set of (column,row) cells occupied by big cards (5x2).
 
-        Big cards are fixed: one at top-left (cols 0-1, rows 0-4), a second at
-        (cols 2-3, rows 0-4) when there are two big cards and columns >= 4.
+        Big cards are 5 rows by 2 columns: one at top-left (cols 0-1, rows 0-4),
+        a second at (cols 2-3, rows 0-4) when there are two big cards and
+        columns >= 6.
         """
         cells = set()
         if big_count >= 1:
             for c in range(2):
                 for r in range(5):
                     cells.add((c, r))
-        if big_count >= 2 and columns >= 4:
+        if big_count >= 2 and columns >= 6:
             for c in range(2, 4):
                 for r in range(5):
                     cells.add((c, r))
@@ -571,12 +572,12 @@ class FeaturedCtl:
             window_rows = min(window_rows, max(1, int(row_budget_override)))
         rows = min(rows, window_rows)
 
-        # The big-card allowance depends on whether the current window can fit
-        # one (5x2) or two (5x4) 2x5 Featured cards, not on how many
-        # candidates happen to be eligible.
+        # The big-card allowance depends on whether the current window has at
+        # least a 5x4 grid for one card or a 10x6 grid for two cards, not on
+        # how many candidates happen to be eligible.
         target_big = self._calculate_featured_big_count(window_rows, columns)
         target_big = min(target_big, max(0, (eligible_count - 1) // 2))
-        min_rows_for_big = 5 if target_big > 0 else 1
+        min_rows_for_big = 10 if target_big >= 2 else 5 if target_big > 0 else 1
 
         for _ in range(8):
             slot_count = rows * columns
@@ -1202,7 +1203,11 @@ class FeaturedCtl:
             widgets = self._populate_random_scripts(scripts, count, layout)
             self.random_scripts_flowbox.set_opacity(1.0)
             if widgets:
-                self.animate_item_batch(widgets)
+                self.animate_item_batch(
+                    widgets, duration_ms=self.FEATURED_SWAP_ANIMATION_MS
+                )
+            else:
+                self._animate_featured_opacity(1.0)
 
         self._animate_featured_opacity(0.0, replace)
 
@@ -1345,7 +1350,7 @@ class FeaturedCtl:
         )
         big_count = actual_big_count
         if big_count != planned_big_count and rows > 0 and columns > 0:
-            min_rows = 5 if big_count > 0 else 1
+            min_rows = 10 if big_count >= 2 else 5 if big_count > 0 else 1
             for _ in range(4):
                 blocked = self._featured_big_reserved_cells(columns, big_count)
                 large_count = min(
@@ -1407,7 +1412,7 @@ class FeaturedCtl:
         existing_children = []
         same_geometry = False
 
-        # Build candidate flags for big (2x5), large (1x2), and ordinary (1x1) cards.
+        # Build candidate flags for big (5 rows x 2 columns), large (1x2), and ordinary (1x1) cards.
         # The Rust planner expects first big_count entries to be designated big.
         candidate_flags = [
             (
@@ -1471,7 +1476,7 @@ class FeaturedCtl:
         large_height = (2 * card_height) + row_spacing
         big_height = (5 * card_height) + (4 * row_spacing)
 
-        # ---- Create big 2x5 widgets first (lower-grid top-left positions) ----
+        # ---- Create big 5x2 widgets first (lower-grid top-left positions) ----
         for script_info, (column, row, width, height) in big_entries:
             widget = self.create_native_featured_big_widget(
                 self.random_scripts_flowbox,

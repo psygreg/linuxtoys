@@ -575,13 +575,13 @@ class AppPageView(Gtk.Box):
         grid_slot_count = grid_rows * columns
         eligible_count = len(eligible)
 
-        # Big cards occupy 5x2 cells in the lower grid; the measuring FlowBox row
+        # Big cards occupy 5x2 cells (5 rows by 2 columns) in the lower grid; the measuring FlowBox row
         # is always ordinary, so only the lower-grid rows authorize a big card.
         if measuring_columns:
             big_count = 0
         else:
             big_count = parent._calculate_featured_big_count(grid_rows, columns)
-        max_big_grid = max(0, grid_rows // 5) * (columns // 2)
+        max_big_grid = (grid_rows // 5) * (columns // 2)
         big_count = min(
             big_count,
             max_big_grid,
@@ -765,7 +765,7 @@ class AppPageView(Gtk.Box):
             if width == 1 and height == 1
         ]
 
-        # Create big 2x5 widgets in the lower grid (top-left positions).
+        # Create big 5x2 (5 rows by 2 columns) widgets in the lower grid (top-left positions).
         for script_info, (column, row, width, height) in big_entries:
             widget = parent.create_native_featured_big_widget(
                 self._featured_fill_grid,

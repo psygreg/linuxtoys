@@ -197,14 +197,13 @@ pub(crate) fn featured_large_count(rows: i32, columns: i32, eligible_count: usiz
         .min(eligible_count)
 }
 
-/// Return 2 when the grid fits two 2x5 big cards side by side
-/// (rows >= 5 && columns >= 4), 1 when it fits one (rows >= 5 && columns >= 2),
-/// otherwise 0. Never more than 2.
+/// Return 2 when the grid is at least 10 rows by 6 columns, 1 when it is at
+/// least 5 rows by 4 columns, otherwise 0. Never more than 2.
 #[pyfunction]
 pub(crate) fn featured_big_count(rows: i32, columns: i32) -> usize {
-    if rows >= 5 && columns >= 4 {
+    if rows >= 10 && columns >= 6 {
         2
-    } else if rows >= 5 && columns >= 2 {
+    } else if rows >= 5 && columns >= 4 {
         1
     } else {
         0
@@ -311,12 +310,12 @@ pub(crate) fn featured_big_layout_plan(
     let mut rng = SmallRng::new(seed);
 
     // Clamp big count by the physical grid area and candidate count. Callers
-    // decide the window-level 4x5 / 8x10 thresholds; app-page grids exclude
-    // their measuring FlowBox row, so they pass one fewer row here.
+    // decide the window-level thresholds; app-page grids exclude their
+    // measuring FlowBox row, so they pass one fewer row here.
     // Big cards span 2 columns by 5 rows.
-    let max_possible_big = if rows >= 5 && columns >= 4 {
+    let max_possible_big = if rows >= 10 && columns >= 6 {
         2
-    } else if rows >= 5 && columns >= 2 {
+    } else if rows >= 5 && columns >= 4 {
         1
     } else {
         0
@@ -330,7 +329,7 @@ pub(crate) fn featured_big_layout_plan(
     } else {
         Vec::new()
     };
-    if actual_big >= 2 && columns >= 4 {
+    if actual_big >= 2 && columns >= 6 {
         big_positions.push((2, 0));
     }
     for &(col, row) in &big_positions {

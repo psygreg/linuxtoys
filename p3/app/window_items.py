@@ -573,7 +573,7 @@ class ItemWidgetFactory:
         return self._finish_native_item_widget(widget, item_info, spec)
 
     def create_native_featured_big_widget(self, grid, item_info, position, *, featured_height=0):
-        """Create and attach a 2x5 Featured big card to a grid."""
+        """Create and attach a 5x2 Featured big card (5 rows by 2 columns)."""
         widget = build_featured_big_card(
             item_info, featured_height, self.translations
         )

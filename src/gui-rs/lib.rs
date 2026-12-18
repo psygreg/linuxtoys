@@ -1878,6 +1878,7 @@ unsafe fn create_featured_large_card_from_spec(
         glib::markup_escape_text(&name)
     ));
     name_label.set_line_wrap(true);
+    name_label.set_line_wrap_mode(gtk::pango::WrapMode::WordChar);
     name_label.set_lines(2);
     name_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
     name_label.set_justify(gtk::Justification::Center);

@@ -224,7 +224,7 @@ button.linuxtoys-sidebar-row-current:active {
     padding-bottom: 0;
 }
 
-/* Featured big card (2x5 cells) styled by the native widget factory. */
+/* Featured big card (5x2 cells) styled by the native widget factory. */
 .linuxtoys-featured-big-card { padding: 0; }
 .linuxtoys-featured-big-shot-frame {
     background-color: rgba(0, 0, 0, 0.35);
@@ -239,9 +239,8 @@ button.linuxtoys-sidebar-row-current:active {
     color: #ffffff;
 }
 .linuxtoys-featured-big-nav {
-    min-width: 26px;
-    min-height: 26px;
+    min-width: 22px;
+    min-height: 22px;
     padding: 0;
 }
-.linuxtoys-featured-big-name { font-size: 1.05em; }
-.linuxtoys-featured-big-desc { opacity: 0.78; font-size: 0.85em; }
+.linuxtoys-featured-big-desc { opacity: 0.78; }
