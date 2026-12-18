@@ -36,7 +36,9 @@ fn _catalog_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(popularity::session_random_score, m)?)?;
     m.add_function(wrap_pyfunction!(popularity::score_for_item, m)?)?;
     m.add_function(wrap_pyfunction!(featured::featured_large_count, m)?)?;
+    m.add_function(wrap_pyfunction!(featured::featured_big_count, m)?)?;
     m.add_function(wrap_pyfunction!(featured::featured_layout_plan, m)?)?;
+    m.add_function(wrap_pyfunction!(featured::featured_big_layout_plan, m)?)?;
     m.add_function(wrap_pyfunction!(featured::app_page_featured_rank, m)?)?;
     m.add_function(wrap_pyfunction!(search::build_search_index, m)?)?;
     m.add_function(wrap_pyfunction!(search::search_index, m)?)?;

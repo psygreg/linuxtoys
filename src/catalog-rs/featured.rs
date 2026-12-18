@@ -197,6 +197,253 @@ pub(crate) fn featured_large_count(rows: i32, columns: i32, eligible_count: usiz
         .min(eligible_count)
 }
 
+/// Return 2 when the grid fits two 2x5 big cards side by side
+/// (rows >= 5 && columns >= 4), 1 when it fits one (rows >= 5 && columns >= 2),
+/// otherwise 0. Never more than 2.
+#[pyfunction]
+pub(crate) fn featured_big_count(rows: i32, columns: i32) -> usize {
+    if rows >= 5 && columns >= 4 {
+        2
+    } else if rows >= 5 && columns >= 2 {
+        1
+    } else {
+        0
+    }
+}
+
+/// Variant of choose_large_positions that also filters candidate positions
+/// whose occupied cells intersect with the given blocked set.
+fn choose_large_positions_blocked(
+    rows: i32,
+    columns: i32,
+    count: usize,
+    previous: &[(i32, i32)],
+    blocked: &HashSet<(i32, i32)>,
+    rng: &mut SmallRng,
+) -> Vec<(i32, i32)> {
+    if count == 0 || rows < 2 || columns <= 0 {
+        return Vec::new();
+    }
+
+    let previous_set: HashSet<(i32, i32)> = previous.iter().copied().collect();
+
+    // All possible large positions (column, row) where a 1x2 card can fit.
+    let all_positions: Vec<(i32, i32)> = (0..columns)
+        .flat_map(|column| (0..rows - 1).map(move |row| (column, row)))
+        .collect();
+
+    // Filter out positions whose two occupied cells are in the blocked set.
+    let available_positions: Vec<(i32, i32)> = all_positions
+        .iter()
+        .copied()
+        .filter(|position| {
+            !blocked.contains(position) && !blocked.contains(&(position.0, position.1 + 1))
+        })
+        .collect();
+
+    // Fresh positions: from available, exclude previous for diversity.
+    let fresh_positions: Vec<(i32, i32)> = available_positions
+        .iter()
+        .copied()
+        .filter(|position| !previous_set.contains(position))
+        .collect();
+
+    let mut layouts = Vec::new();
+    for _ in 0..32 {
+        if let Some(layout) = find_layout(&fresh_positions, count, rng) {
+            layouts.push(layout);
+        }
+    }
+    if layouts.is_empty() {
+        for _ in 0..32 {
+            if let Some(layout) = find_layout(&available_positions, count, rng) {
+                layouts.push(layout);
+            }
+        }
+    }
+    if layouts.is_empty() {
+        return Vec::new();
+    }
+
+    // previous_cells for diversity: only the previous large positions' occupied cells.
+    let previous_cells: HashSet<(i32, i32)> = previous
+        .iter()
+        .flat_map(|&position| occupied_cells(position))
+        .collect();
+
+    let changed = |layout: &[(i32, i32)]| -> usize {
+        let cells: HashSet<(i32, i32)> = layout
+            .iter()
+            .flat_map(|&position| occupied_cells(position))
+            .collect();
+        previous_cells.symmetric_difference(&cells).count()
+    };
+
+    let best_cost = layouts.iter().map(|layout| changed(layout)).min().unwrap_or(0);
+    let mut best: Vec<Vec<(i32, i32)>> = layouts
+        .into_iter()
+        .filter(|layout| changed(layout) == best_cost)
+        .collect();
+    let pick = (rng.next_u64() as usize) % best.len();
+    best.swap_remove(pick)
+}
+
+/// Plan the complete card assignment for one already-selected Featured set,
+/// with big cards placed first at the top-left, blocking both large and ordinary cards.
+///
+/// `candidates` contains `(is_localized, curated_linuxtoys)`.
+/// The first `actual_big` candidates become big cards.
+/// Returned tuples are `(candidate_index, column, row, width, height)`.
+#[pyfunction]
+pub(crate) fn featured_big_layout_plan(
+    candidates: Vec<(bool, bool)>,
+    rows: i32,
+    columns: i32,
+    big_count: usize,
+    large_count: usize,
+    previous_large_positions: Vec<(i32, i32)>,
+    seed: u64,
+) -> Vec<(usize, i32, i32, i32, i32)> {
+    if candidates.is_empty() || rows <= 0 || columns <= 0 {
+        return Vec::new();
+    }
+
+    let mut rng = SmallRng::new(seed);
+
+    // Clamp big count by the physical grid area and candidate count. Callers
+    // decide the window-level 4x5 / 8x10 thresholds; app-page grids exclude
+    // their measuring FlowBox row, so they pass one fewer row here.
+    // Big cards span 2 columns by 5 rows.
+    let max_possible_big = if rows >= 5 && columns >= 4 {
+        2
+    } else if rows >= 5 && columns >= 2 {
+        1
+    } else {
+        0
+    };
+    let actual_big = big_count.min(max_possible_big).min(candidates.len());
+
+    // Determine big card positions and build blocked cells.
+    let mut blocked: HashSet<(i32, i32)> = HashSet::new();
+    let mut big_positions: Vec<(i32, i32)> = if actual_big >= 1 {
+        vec![(0, 0)]
+    } else {
+        Vec::new()
+    };
+    if actual_big >= 2 && columns >= 4 {
+        big_positions.push((2, 0));
+    }
+    for &(col, row) in &big_positions {
+        for dc in 0..2 {
+            for dr in 0..5 {
+                blocked.insert((col + dc, row + dr));
+            }
+        }
+    }
+
+    // Clamp large_count to remaining non-big candidates.
+    let available_for_large = candidates.len().saturating_sub(actual_big);
+    let effective_large_count = large_count.min(available_for_large);
+
+    // Choose large positions using the blocked variant.
+    let mut large_positions = choose_large_positions_blocked(
+        rows,
+        columns,
+        effective_large_count,
+        &previous_large_positions,
+        &blocked,
+        &mut rng,
+    );
+    let wanted_large = large_positions.len();
+
+    // Select large candidates from candidates[actual_big..] preserving localization preference.
+    let remainder_start = actual_big;
+
+    let mut localized = Vec::new();
+    let mut nonlocalized = Vec::new();
+    for (offset, (is_localized, _)) in candidates[remainder_start..].iter().copied().enumerate() {
+        let global_index = remainder_start + offset;
+        if is_localized {
+            localized.push(global_index);
+        } else {
+            nonlocalized.push(global_index);
+        }
+    }
+
+    let weights_for = |indices: &[usize]| -> Vec<f64> {
+        indices
+            .iter()
+            .map(|&index| if candidates[index].1 { 0.15 } else { 1.0 })
+            .collect()
+    };
+
+    // Localization is a hard preference.
+    let localized_count = wanted_large.min(localized.len());
+    let mut large_indices = weighted_sample(
+        &localized,
+        &weights_for(&localized),
+        localized_count,
+        &mut rng,
+    );
+    let missing = wanted_large.saturating_sub(large_indices.len());
+    if missing > 0 {
+        large_indices.extend(weighted_sample(
+            &nonlocalized,
+            &weights_for(&nonlocalized),
+            missing,
+            &mut rng,
+        ));
+    }
+
+    rng.shuffle(&mut large_indices);
+    rng.shuffle(&mut large_positions);
+
+    let large_set: HashSet<usize> = large_indices.iter().copied().collect();
+    let large_occupied: HashSet<(i32, i32)> = large_positions
+        .iter()
+        .flat_map(|&position| occupied_cells(position))
+        .collect();
+
+    // Big occupied cells (already built above).
+    let mut ordinary_cells: HashSet<(i32, i32)> = blocked.clone();
+
+    // Add large occupied cells to the blocking set.
+    ordinary_cells.extend(&large_occupied);
+
+    // Free cells for ordinary cards: full grid excluding big and large occupied cells.
+    let free_cells: Vec<(i32, i32)> = (0..rows)
+        .flat_map(|row| (0..columns).map(move |column| (column, row)))
+        .filter(|position| !ordinary_cells.contains(position))
+        .collect();
+
+    // Ordinary candidates: all indices from actual_big onward not chosen for large.
+    let mut normal_indices: Vec<usize> = (actual_big..candidates.len())
+        .filter(|index| !large_set.contains(index))
+        .collect();
+    rng.shuffle(&mut normal_indices);
+
+    let mut plan: Vec<(usize, i32, i32, i32, i32)> = Vec::new();
+
+    // Big cards first.
+    for ci in 0..actual_big {
+        let col = if ci == 0 { 0 } else { 2 }; // second big at column 2 if applicable
+        let row = 0;
+        plan.push((ci, col, row, 2, 5));
+    }
+
+    // Large cards.
+    for (index, (column, row)) in large_indices.into_iter().zip(large_positions) {
+        plan.push((index, column, row, 1, 2));
+    }
+
+    // Ordinary cards.
+    for (index, (column, row)) in normal_indices.into_iter().zip(free_cells) {
+        plan.push((index, column, row, 1, 1));
+    }
+
+    plan
+}
+
 /// Plan the complete card assignment for one already-selected Featured set.
 ///
 /// `candidates` contains `(localized_description, curated_linuxtoys)`.

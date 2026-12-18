@@ -5,6 +5,7 @@ import threading
 
 from .gtk_common import Gdk, GLib, Gtk
 from . import parser, popularity, category_affinity, installed_packages, _catalog_rs
+from .featured_big_card import is_big_card_eligible
 from .revert_helper import _get_executed_script_names
 
 class FeaturedCtl:
@@ -446,6 +447,50 @@ class FeaturedCtl:
             max(0, int(eligible_count or 0)),
         ))
 
+    @staticmethod
+    def _calculate_featured_big_count(rows, columns):
+        """Return the big-card count for the given grid geometry."""
+        return int(_catalog_rs.featured_big_count(int(rows or 0), int(columns or 0)))
+
+    @staticmethod
+    def _featured_big_reserved_cells(columns, big_count):
+        """Return the set of (column,row) cells occupied by big cards (2x5).
+
+        Big cards are fixed: one at top-left (cols 0-1, rows 0-4), a second at
+        (cols 2-3, rows 0-4) when there are two big cards and columns >= 4.
+        """
+        cells = set()
+        if big_count >= 1:
+            for c in range(2):
+                for r in range(5):
+                    cells.add((c, r))
+        if big_count >= 2 and columns >= 4:
+            for c in range(2, 4):
+                for r in range(5):
+                    cells.add((c, r))
+        return cells
+
+    @staticmethod
+    def _max_featured_large_slots(rows, columns, blocked_cells):
+        """Maximum number of non-overlapping vertical 1x2 large spans that fit in rows x columns
+        while avoiding blocked_cells. Each large span lives in one column; we count contiguous
+        free-row runs per column and add run_len // 2."""
+        if rows < 2 or columns <= 0:
+            return 0
+        total = 0
+        for col in range(columns):
+            run_len = 0
+            for row in range(rows):
+                if (col, row) not in blocked_cells:
+                    run_len += 1
+                else:
+                    if run_len >= 2:
+                        total += run_len // 2
+                    run_len = 0
+            if run_len >= 2:
+                total += run_len // 2
+        return total
+
     def _calculate_random_scripts_count(self):
         """Calculate Featured geometry and the number of actual app cards shown."""
         if (
@@ -521,38 +566,64 @@ class FeaturedCtl:
         # its viewport budget clamps the plan here so rotations keep the
         # fitted row count instead of re-inflating it every rotation.
         row_budget_override = getattr(self, "_featured_row_budget_override", None)
+        window_rows = max_rows
         if row_budget_override is not None:
-            rows = min(rows, max(1, int(row_budget_override)))
-        for _ in range(4):
-            large_count = self._calculate_featured_large_count(
-                rows, columns, eligible_count
-            )
-            slot_count = rows * columns
-            item_capacity = max(0, slot_count - large_count)
-            item_count = min(eligible_count, item_capacity)
-            large_count = min(large_count, item_count)
+            window_rows = min(window_rows, max(1, int(row_budget_override)))
+        rows = min(rows, window_rows)
 
-            required_slots = item_count + large_count
+        # The big-card allowance depends on whether the current window can fit
+        # one (5x2) or two (5x4) 2x5 Featured cards, not on how many
+        # candidates happen to be eligible.
+        target_big = self._calculate_featured_big_count(window_rows, columns)
+        target_big = min(target_big, max(0, (eligible_count - 1) // 2))
+        min_rows_for_big = 5 if target_big > 0 else 1
+
+        for _ in range(8):
+            slot_count = rows * columns
+            blocked = self._featured_big_reserved_cells(columns, target_big)
+            large_count = min(
+                self._calculate_featured_large_count(
+                    rows, columns, eligible_count
+                ),
+                self._max_featured_large_slots(rows, columns, blocked),
+                max(0, eligible_count - target_big),
+            )
+            item_capacity = max(0, slot_count - large_count - 9 * target_big)
+            item_count = min(eligible_count, item_capacity)
+            if item_count < target_big:
+                target_big = item_count
+                min_rows_for_big = 1
+                continue
+            large_count = min(large_count, max(0, item_count - target_big))
+
+            required_slots = item_count + large_count + 9 * target_big
             compact_rows = min(
-                max_rows,
+                window_rows,
                 max(1, (required_slots + columns - 1) // columns),
             )
+            if min_rows_for_big > 1:
+                compact_rows = min(
+                    window_rows,
+                    max(compact_rows, min_rows_for_big),
+                )
             if compact_rows == rows:
                 break
             rows = compact_rows
 
-        # Recompute against the final compact geometry. This is the geometry that
-        # is handed to Rust, so the planner can randomize placement without ever
-        # creating phantom empty rows merely because the viewport is tall.
-        large_count = self._calculate_featured_large_count(
-            rows, columns, eligible_count
+        big_count = target_big
+        blocked = self._featured_big_reserved_cells(columns, big_count)
+        large_count = min(
+            self._calculate_featured_large_count(rows, columns, eligible_count),
+            self._max_featured_large_slots(rows, columns, blocked),
+            max(0, eligible_count - big_count),
         )
         slot_count = rows * columns
-        item_capacity = max(0, slot_count - large_count)
+        item_capacity = max(0, slot_count - large_count - 9 * big_count)
         item_count = min(eligible_count, item_capacity)
-        large_count = min(large_count, item_count)
-        item_capacity = max(0, slot_count - large_count)
+        large_count = min(large_count, max(0, item_count - big_count))
+        item_capacity = max(0, slot_count - large_count - 9 * big_count)
         item_count = min(eligible_count, item_capacity)
+        large_count = min(large_count, max(0, item_count - big_count))
 
         self._featured_layout_metrics = {
             "rows": rows,
@@ -561,6 +632,7 @@ class FeaturedCtl:
             "row_spacing": row_spacing,
             "large_count": large_count,
             "item_count": item_count,
+            "big_count": big_count,
         }
         return item_count
 
@@ -1048,6 +1120,49 @@ class FeaturedCtl:
         column, row = position
         return {(column, row + offset) for offset in range(2)}
 
+    def assign_featured_big_scripts(self, scripts, big_count, exclude_keys=()):
+        """Reorder scripts so big cards are first, chosen by popularity eligibility.
+
+        Returns (reordered_scripts, actual_big_count). Does not mutate input list.
+        """
+        scripts = list(scripts or ())
+        if big_count <= 0 or not scripts:
+            return scripts, 0
+
+        # Clamp so at least one ordinary/other card remains beside big cards.
+        big_count = min(int(big_count), max(0, len(scripts) - 1))
+        if big_count == 0:
+            return scripts, 0
+
+        excluded = set(exclude_keys or ())
+
+        # Collect candidates with popularity key and eligibility.
+        candidates = [
+            (popularity.featured_popularity_key(script), index, script)
+            for index, script in enumerate(scripts)
+            if is_big_card_eligible(script)
+            and self._featured_script_key(script) not in excluded
+        ]
+        # Sort by popularity key ascending (highest popularity first via negative score).
+        candidates.sort(key=lambda t: t[0])
+
+        if not candidates:
+            return scripts, 0
+
+        chosen = candidates[:big_count]
+        chosen_indices = {c[1] for c in chosen}
+        if not chosen_indices:
+            return scripts, 0
+
+        # Build reordered list: chosen big scripts first (in sorted popularity order),
+        # then remaining scripts in original order.
+        reordered = [script for _key, _index, script in chosen]
+        reordered.extend(
+            script for index, script in enumerate(scripts)
+            if index not in chosen_indices
+        )
+        return reordered, len(chosen_indices)
+
     def _clear_random_scripts(self):
         """Remove every currently displayed featured card."""
         for child in self.random_scripts_flowbox.get_children():
@@ -1082,13 +1197,12 @@ class FeaturedCtl:
         self._featured_swap_timer = GLib.timeout_add(16, frame)
 
     def _crossfade_featured_cards(self, scripts, count, layout):
-        """Fade old cards out, rebuild at zero opacity, then fade new cards in."""
+        """Fade old cards out, rebuild, then stagger-fade the new cards in."""
         def replace():
-            self._populate_random_scripts(scripts, count, layout)
-            # _populate_random_scripts restores opacity during its grid rebuild.
-            # Reset before the next GTK paint, then fade the replacement in.
-            self.random_scripts_flowbox.set_opacity(0.0)
-            self._animate_featured_opacity(1.0)
+            widgets = self._populate_random_scripts(scripts, count, layout)
+            self.random_scripts_flowbox.set_opacity(1.0)
+            if widgets:
+                self.animate_item_batch(widgets)
 
         self._animate_featured_opacity(0.0, replace)
 
@@ -1183,10 +1297,22 @@ class FeaturedCtl:
             return False
         if len(scripts) > count:
             scripts = scripts[:count]
+        created_widgets = []
 
-        rows = int(layout.get("rows", 0))
-        columns = int(layout.get("columns", 0))
-        large_count = min(int(layout.get("large_count", 0)), len(scripts))
+        # Determine big count from layout geometry.
+        columns = int(layout.get("columns", 0) or 0)
+        rows = int(layout.get("rows", 0) or 0)
+        big_count = min(int(layout.get("big_count", 0) or 0), len(scripts))
+        blocked = self._featured_big_reserved_cells(columns, big_count)
+        large_count = min(
+            self._calculate_featured_large_count(
+                rows,
+                columns,
+                len(scripts),
+            ),
+            self._max_featured_large_slots(rows, columns, blocked),
+            len(scripts),
+        )
 
         # Materialization should normally preserve the requested count. If a
         # component disappeared during a catalog swap, compact the logical grid
@@ -1199,7 +1325,7 @@ class FeaturedCtl:
                     self._calculate_featured_large_count(rows, columns, count),
                     count,
                 )
-                required_slots = count + large_count
+                required_slots = count + large_count + 9 * big_count
                 compact_rows = min(
                     rows,
                     max(1, (required_slots + columns - 1) // columns),
@@ -1212,12 +1338,49 @@ class FeaturedCtl:
                 count,
             )
 
+        # Reorder scripts so big cards are first, chosen by popularity eligibility.
+        planned_big_count = big_count
+        scripts, actual_big_count = self.assign_featured_big_scripts(
+            scripts, big_count
+        )
+        big_count = actual_big_count
+        if big_count != planned_big_count and rows > 0 and columns > 0:
+            min_rows = 5 if big_count > 0 else 1
+            for _ in range(4):
+                blocked = self._featured_big_reserved_cells(columns, big_count)
+                large_count = min(
+                    self._calculate_featured_large_count(rows, columns, count),
+                    self._max_featured_large_slots(rows, columns, blocked),
+                    max(0, count - big_count),
+                )
+                required_slots = count + large_count + 9 * big_count
+                compact_rows = max(
+                    min_rows,
+                    max(1, (required_slots + columns - 1) // columns),
+                )
+                compact_rows = min(rows, compact_rows)
+                if compact_rows == rows:
+                    break
+                rows = compact_rows
+        blocked = self._featured_big_reserved_cells(columns, big_count)
+        large_count = min(
+            large_count,
+            self._max_featured_large_slots(rows, columns, blocked),
+            max(0, len(scripts) - big_count),
+        )
+        if actual_big_count != int(layout.get("big_count", 0) or 0):
+            layout = dict(layout)
+            layout["big_count"] = actual_big_count
+        if isinstance(getattr(self, "_featured_layout_metrics", None), dict):
+            self._featured_layout_metrics["big_count"] = big_count
+            self._featured_layout_metrics["large_count"] = large_count
+
         card_height = int(layout.get("card_height", 52))
         row_spacing = int(layout.get("row_spacing", 12))
         if rows <= 0 or columns <= 0:
             return False
 
-        new_signature = (rows, columns, large_count, count)
+        new_signature = (rows, columns, large_count, big_count, count)
         previous_signature = getattr(self, "_featured_last_layout", None)
         existing_children = list(self.random_scripts_flowbox.get_children())
         same_geometry = bool(existing_children) and previous_signature == new_signature
@@ -1244,6 +1407,8 @@ class FeaturedCtl:
         existing_children = []
         same_geometry = False
 
+        # Build candidate flags for big (2x5), large (1x2), and ordinary (1x1) cards.
+        # The Rust planner expects first big_count entries to be designated big.
         candidate_flags = [
             (
                 bool(script.get("description_localized", False)),
@@ -1251,31 +1416,51 @@ class FeaturedCtl:
             )
             for script in scripts
         ]
-        plan = _catalog_rs.featured_layout_plan(
+
+        # Plan using the big-aware layout function.
+        plan = _catalog_rs.featured_big_layout_plan(
             candidate_flags,
             rows,
             columns,
+            actual_big_count,
             large_count,
             list(previous_large_positions),
             random.getrandbits(64),
         )
 
+        # Split plan entries: big (width==2,height==5), large (width==1,height==2), normal (1x1).
+        big_entries = [
+            (scripts[index], (column, row, width, height))
+            for index, column, row, width, height in plan
+            if width > 1
+        ]
         large_entries = [
             (scripts[index], (column, row))
-            for index, column, row, is_large in plan
-            if is_large
+            for index, column, row, width, height in plan
+            if width == 1 and height == 2
         ]
         normal_entries = [
             (scripts[index], (column, row))
-            for index, column, row, is_large in plan
-            if not is_large
+            for index, column, row, width, height in plan
+            if width == 1 and height == 1
         ]
-        large_scripts = [script for script, _position in large_entries]
+
+        big_scripts = [script for script, _position in big_entries]
         large_positions = [position for _script, position in large_entries]
         large_count = len(large_positions)
+        big_count = len(big_entries)
         self._featured_large_positions = set(large_positions)
+        new_signature = (rows, columns, large_count, big_count, count)
+        if isinstance(getattr(self, "_featured_layout_metrics", None), dict):
+            self._featured_layout_metrics["big_count"] = big_count
+            self._featured_layout_metrics["large_count"] = large_count
 
+        # Track every cell occupied by big and large cards for occupancy checks.
         occupied = set()
+        for _script, (column, row, width, height) in big_entries:
+            for dr in range(height):
+                for dc in range(width):
+                    occupied.add((column + dc, row + dr))
         for position in large_positions:
             occupied.update(self._featured_occupied_cells(position))
 
@@ -1284,6 +1469,20 @@ class FeaturedCtl:
             previous_occupied.update(self._featured_occupied_cells(position))
 
         large_height = (2 * card_height) + row_spacing
+        big_height = (5 * card_height) + (4 * row_spacing)
+
+        # ---- Create big 2x5 widgets first (lower-grid top-left positions) ----
+        for script_info, (column, row, width, height) in big_entries:
+            widget = self.create_native_featured_big_widget(
+                self.random_scripts_flowbox,
+                script_info,
+                (column, row),
+                featured_height=big_height,
+            )
+            if widget is None:
+                raise RuntimeError("Featured big card creation failed")
+            self._bind_featured_card(widget, script_info, large=True)
+            created_widgets.append(widget)
 
         def prepare_widget(script_info, *, large=False):
             widget = self.create_item_widget(
@@ -1325,6 +1524,7 @@ class FeaturedCtl:
                 self.random_scripts_flowbox.attach(widget, column, row, 1, 2)
             else:
                 self._bind_featured_card(widget, script_info, large=True)
+            created_widgets.append(widget)
 
         new_normals = []
         for script_info, position in normal_entries:
@@ -1348,6 +1548,7 @@ class FeaturedCtl:
             else:
                 for widget, (script_info, _position) in zip(native_widgets, new_normals):
                     self._bind_featured_card(widget, script_info, large=False)
+            created_widgets.extend(native_widgets)
 
         # Defensive cleanup if selection/capacity ever leaves an old normal card
         # without a corresponding new item.
@@ -1400,7 +1601,7 @@ class FeaturedCtl:
 
         self._schedule_featured_geometry_reconcile()
 
-        return False
+        return created_widgets
 
     def _schedule_featured_geometry_reconcile(self):
         """Re-check Featured fit after the main menu settles.
@@ -1511,6 +1712,7 @@ class FeaturedCtl:
             int(layout.get("rows", 0)),
             int(layout.get("columns", 0)),
             int(layout.get("large_count", 0)),
+            int(layout.get("big_count", 0)),
             count,
         )
         layout_changed = (
@@ -1531,13 +1733,12 @@ class FeaturedCtl:
             GLib.source_remove(self._featured_swap_timer)
             self._featured_swap_timer = None
 
-        if current_children and not layout_changed:
-            # Timed content rotations keep the cosmetic cross-fade. Their geometry
-            # is unchanged, so hiding/revealing the inner revealer cannot disturb
-            # the section's vertical allocation. Forced rerolls (rotations and
-            # post-language/post-refresh rebuilds) with unchanged geometry follow
-            # the same path: tearing the grid down for a same-geometry reroll is
-            # what made catalog handoffs look like a glitchy rebuild.
+        if current_children and (force or not layout_changed):
+            # Content rotations keep the cosmetic cross-fade. A forced reroll can
+            # report a changed geometry signature (for example when the selected
+            # pool happens to hold fewer big-card candidates than planned), but
+            # it is still a cosmetic rotation and must fade rather than hard-swap.
+            # Structural resizes arrive with force=False and still rebuild directly.
             self._featured_swap_required_by_layout = False
             self._crossfade_featured_cards(scripts, count, layout)
         else:

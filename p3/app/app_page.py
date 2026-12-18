@@ -567,32 +567,45 @@ class AppPageView(Gtk.Box):
         # App-page Featured has two distinct layout regions:
         #   1. the first FlowBox row, which is always ordinary cards and exists
         #      primarily to measure the real number of columns;
-        #   2. the lower Grid, which is the only region allowed to contain large
-        #      two-row cards.
+        #   2. the lower Grid, which holds big cards and large two-row cards.
         #
         # Keep their capacities separate so the measuring row can never be
-        # interpreted as space available to a large card.
+        # interpreted as space available to a card in the lower Grid.
         first_row_count = columns
         grid_slot_count = grid_rows * columns
-
         eligible_count = len(eligible)
+
+        # Big cards occupy 5x2 cells in the lower grid; the measuring FlowBox row
+        # is always ordinary, so only the lower-grid rows authorize a big card.
+        if measuring_columns:
+            big_count = 0
+        else:
+            big_count = parent._calculate_featured_big_count(grid_rows, columns)
+        max_big_grid = max(0, grid_rows // 5) * (columns // 2)
+        big_count = min(
+            big_count,
+            max_big_grid,
+            max(0, eligible_count - first_row_count),
+        )
+        blocked = parent._featured_big_reserved_cells(columns, big_count)
+
         large_count = parent._calculate_featured_large_count(
             grid_rows, columns, eligible_count
         )
-
         # A large card may only consume two rows in the lower Grid. Clamp the
-        # shared main-menu heuristic to the physical capacity of that region
-        # before converting Grid slots into an item count.
+        # shared main-menu heuristic to the physical capacity of that region,
+        # avoiding big-card cells, before converting Grid slots into an item count.
         max_grid_large_count = max(0, grid_rows // 2) * columns
         large_count = min(
             large_count,
             max_grid_large_count,
+            parent._max_featured_large_slots(grid_rows, columns, blocked),
             max(0, eligible_count - first_row_count),
         )
 
-        # Every two-row large card consumes one additional Grid slot compared
-        # with an ordinary card.
-        grid_item_count = max(0, grid_slot_count - large_count)
+        # A big card consumes 10 cells but counts as one item, so it adds
+        # 9 extra slots beyond its own item slot.
+        grid_item_count = max(0, grid_slot_count - large_count - 9 * big_count)
         count = min(
             eligible_count,
             first_row_count + grid_item_count,
@@ -601,6 +614,7 @@ class AppPageView(Gtk.Box):
         if measuring_columns:
             # During the provisional measuring pass the FlowBox receives the
             # maximum possible ordinary-card row and the lower Grid stays empty.
+            big_count = 0
             count = min(eligible_count, max(count, max_columns))
 
         current_key = parent._featured_script_key(self.script_info)
@@ -614,14 +628,38 @@ class AppPageView(Gtk.Box):
             self._featured_fill_signature = None
             return False
 
-        large_count = min(large_count, len(scripts))
+        # Clamp big_count based on available ordinary cards for the first FlowBox row.
+        if measuring_columns:
+            big_count = 0
+        else:
+            big_count = min(
+                big_count,
+                max(0, len(scripts) - min(columns, len(scripts))),
+            )
+
+        scripts, actual_big_count = parent.assign_featured_big_scripts(
+            scripts, big_count, exclude_keys={current_key}
+        )
+        if actual_big_count != big_count:
+            big_count = actual_big_count
+
+        # Reclamp large_count after actual big_count with blocked cells, the
+        # first ordinary FlowBox row, and the lower-grid slot capacity.
+        blocked = parent._featured_big_reserved_cells(columns, big_count)
+        large_count = min(
+            large_count,
+            parent._max_featured_large_slots(grid_rows, columns, blocked),
+            max(0, len(scripts) - big_count - columns),
+            max(0, grid_slot_count - 10 * big_count),
+            max(0, (grid_rows // 2) * columns),
+        )
         count = len(scripts)
 
         # Geometry is the stable signature. Do not randomize the app-page selection
         # on every size-allocation callback.
-        geometry = (rows, columns, large_count, count)
+        geometry = (rows, columns, large_count, big_count, count)
         previous_geometry = (
-            self._featured_fill_signature[:4]
+            self._featured_fill_signature[:5]
             if self._featured_fill_signature
             else None
         )
@@ -642,14 +680,16 @@ class AppPageView(Gtk.Box):
 
         self._clear_featured_fill()
 
-        # Keep the FlowBox row visually ordinary so it can be the reliable
-        # horizontal measuring authority. Large cards remain in the lower Grid.
+        # Partition scripts so the first FlowBox row is ordinary cards only,
+        # and big cards (along with any remaining ordinary cards) go to the lower Grid.
         if measuring_columns:
             first_row_scripts = scripts[:max_columns]
             remaining_scripts = []
         else:
-            first_row_scripts = scripts[:columns]
-            remaining_scripts = scripts[columns:]
+            big_scripts = scripts[:big_count]
+            ordinary_scripts = scripts[big_count:]
+            first_row_scripts = ordinary_scripts[:columns]
+            remaining_scripts = big_scripts + ordinary_scripts[columns:]
 
         # App-page Featured keeps its unique two-stage layout: the first row is
         # still a FlowBox and remains the sole authority for the real column count.
@@ -660,6 +700,9 @@ class AppPageView(Gtk.Box):
             len(remaining_scripts),
             max(0, grid_rows // 2) * columns,
         )
+        # After big cards are placed in remaining_slots, further clamp large_count
+        # to avoid overlap and respect remaining slot capacity.
+        large_count = min(large_count, len(remaining_scripts))
 
         prepared_widgets = []
         # Keep the exact row height established by the app-page measuring FlowBox.
@@ -667,6 +710,7 @@ class AppPageView(Gtk.Box):
         # Featured geometry.
         row_spacing = int(self._featured_fill_grid.get_row_spacing())
         large_height = (2 * card_height) + row_spacing
+        big_height = (5 * card_height) + (4 * row_spacing)
 
         def finish_featured_widget(widget, script_info):
             parent._bind_featured_card(widget, script_info)
@@ -687,30 +731,55 @@ class AppPageView(Gtk.Box):
             getattr(parent, "_featured_large_positions", set())
         )
         candidate_flags = [
-            (bool(script.get("description_localized", False)), False)
+            (
+                bool(script.get("description_localized", False)),
+                parent._is_linuxtoys_curated_featured(script),
+            )
             for script in remaining_scripts
         ]
-        grid_plan = _catalog_rs.featured_layout_plan(
+
+        grid_plan = _catalog_rs.featured_big_layout_plan(
             candidate_flags,
             grid_rows,
             columns,
+            big_count,
             large_count,
             previous_large_positions,
             random.getrandbits(64),
         ) if remaining_scripts else []
 
+        # Split plan entries: big (width==2,height==5), large (width==1,height==2), normal (1x1).
+        big_entries = [
+            (remaining_scripts[index], (column, row, width, height))
+            for index, column, row, width, height in grid_plan
+            if width > 1
+        ]
         large_entries = [
             (remaining_scripts[index], (column, row))
-            for index, column, row, is_large in grid_plan
-            if is_large
+            for index, column, row, width, height in grid_plan
+            if width == 1 and height == 2
         ]
         normal_entries = [
             (remaining_scripts[index], (column, row))
-            for index, column, row, is_large in grid_plan
-            if not is_large
+            for index, column, row, width, height in grid_plan
+            if width == 1 and height == 1
         ]
+
+        # Create big 2x5 widgets in the lower grid (top-left positions).
+        for script_info, (column, row, width, height) in big_entries:
+            widget = parent.create_native_featured_big_widget(
+                self._featured_fill_grid,
+                script_info,
+                (column, row),
+                featured_height=big_height,
+            )
+            if widget is None:
+                raise RuntimeError("App-page big Featured card creation failed")
+            finish_featured_widget(widget, script_info)
+
         parent._featured_large_positions = {position for _script, position in large_entries}
         large_count = len(large_entries)
+        big_count = len(big_entries)
 
         # Large Featured cards use the same two-row geometry as the main section.
         for script_info, position in large_entries:
@@ -739,6 +808,7 @@ class AppPageView(Gtk.Box):
             rows,
             columns,
             large_count,
+            big_count,
             count,
             tuple(parent._featured_script_key(script) for script in scripts),
         )

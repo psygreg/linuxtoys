@@ -18,6 +18,7 @@ from . import (
     official_index,
     installed_packages,
 )
+from .featured_big_card import build_featured_big_card
 from .gtk_dialogs import pango_bold, run_message_dialog
 from .source_badges import badge_tooltip_text
 from .updater.update_dialog import scripts_blocked_by_version
@@ -570,6 +571,21 @@ class ItemWidgetFactory:
         if widget is None:
             return None
         return self._finish_native_item_widget(widget, item_info, spec)
+
+    def create_native_featured_big_widget(self, grid, item_info, position, *, featured_height=0):
+        """Create and attach a 2x5 Featured big card to a grid."""
+        widget = build_featured_big_card(
+            item_info, featured_height, self.translations
+        )
+        if widget is None:
+            return None
+        column, row = position
+        grid.attach(widget, column, row, 2, 5)
+        return self._finish_native_item_widget(widget, item_info, {})
+
+    def create_featured_big_widget(self, item_info, featured_height=0):
+        """Create a standalone Featured big card widget for staging."""
+        return build_featured_big_card(item_info, featured_height, self.translations)
 
     def update_native_featured_widget(self, widget, item_info):
         """Rebind one native ordinary Featured card in place."""

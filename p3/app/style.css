@@ -223,3 +223,25 @@ button.linuxtoys-sidebar-row-current:active {
     padding-top: 0;
     padding-bottom: 0;
 }
+
+/* Featured big card (2x5 cells) styled by the native widget factory. */
+.linuxtoys-featured-big-card { padding: 0; }
+.linuxtoys-featured-big-shot-frame {
+    background-color: rgba(0, 0, 0, 0.35);
+    border-radius: 6px;
+}
+.linuxtoys-featured-big-rating { color: #f6c343; }
+.linuxtoys-featured-big-counter {
+    font-size: 0.85em;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background-color: rgba(0, 0, 0, 0.55);
+    color: #ffffff;
+}
+.linuxtoys-featured-big-nav {
+    min-width: 26px;
+    min-height: 26px;
+    padding: 0;
+}
+.linuxtoys-featured-big-name { font-size: 1.05em; }
+.linuxtoys-featured-big-desc { opacity: 0.78; font-size: 0.85em; }

@@ -223,6 +223,11 @@ def _direct_sort_key(item):
     )
 
 
+def featured_popularity_key(item):
+    """Return the internal popularity ordering key for Featured ranking."""
+    return _direct_sort_key(item)
+
+
 def _spread_promoted(ranked, promoted):
     """Place promoted entries evenly through the top 10%, with deterministic jitter."""
     if not promoted:
