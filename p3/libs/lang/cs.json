@@ -831,7 +831,7 @@
   "disk_full_title": "Na kořenovém disku není dostatek místa",
   "disk_full_message": "'{name}' selhalo, protože kořenový disk (/) je plný. Balíčky se instalují na /, uvolněně tedy místo a zkuste to znovu — volné místo na jiných discích nepomůže.\n\nPodrobnosti:\n{details}",
   "app_page_privacy_title": "Soukromí a oprávnění",
-  "app_page_privacy_source": "Uvedeno na stránce aplikace v {remote}.",
+  "app_page_privacy_source": "Varování zde nutně neznamená, že aplikace není bezpečná. Zvažte, co má aplikace dělat.",
   "app_page_privacy_snap_strict_title": "Přísné omezení",
   "app_page_privacy_snap_strict_detail": "Běží uvnitř Snap pískoviště s omezeným přístupem k vašim souborům, zařízením a systému.",
   "app_page_privacy_snap_classic_title": "Klasické omezení",

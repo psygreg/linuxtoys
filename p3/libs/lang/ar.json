@@ -831,7 +831,7 @@
   "disk_full_title": "لا توجد مساحة كافية على محرك الأقراص الجذر",
   "disk_full_message": "'{name}' فشل لأن محرك الأقراص الجذر (/) ممتلئ. يتم تثبيت الحزم على /، لذا حرّر مساحة هناك وحاول مرة أخرى — المساحة الحرة على محركات الأقراص الأخرى لا تساعد.\n\nالتفاصيل:\n{details}",
   "app_page_privacy_title": "الخصوصية والأذونات",
-  "app_page_privacy_source": "مُبلَّغ عنه في صفحة التطبيق على {remote}.",
+  "app_page_privacy_source": "لا يعني تحذير هنا بالضرورة أن التطبيق غير آمن. فكّر فيما من المفترض أن يقوم به التطبيق.",
   "app_page_privacy_snap_strict_title": "تقييد صارم",
   "app_page_privacy_snap_strict_detail": "يعمل داخل بيئة Snap المعزولة مع وصول مقيّد إلى ملفاتك وأجهزتك ونظامك.",
   "app_page_privacy_snap_classic_title": "تقييد كلاسيكي",

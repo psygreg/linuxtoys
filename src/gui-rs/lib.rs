@@ -4576,7 +4576,7 @@ pub unsafe extern "C" fn lt_gui_populate_app_page_privacy_notice(
     source.set_justify(gtk::Justification::Center);
     source.set_line_wrap(true);
     source.set_line_wrap_mode(gtk::pango::WrapMode::WordChar);
-    source.set_max_width_chars(64);
+    source.set_hexpand(true);
     source.set_widget_name("linuxtoys-app-privacy-source");
     source
         .style_context()

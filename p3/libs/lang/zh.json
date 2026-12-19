@@ -831,7 +831,7 @@
   "disk_full_title": "根驱动器空间不足",
   "disk_full_message": "'{name}' 失败，因为根 (/) 驱动器已满。软件包安装在 / 上，因此请在那里释放空间后重试——其他驱动器上的可用空间没有帮助。\n\n详细信息：\n{details}",
   "app_page_privacy_title": "隐私与权限",
-  "app_page_privacy_source": "信息来自 {remote} 上的应用页面。",
+  "app_page_privacy_source": "此处的警告并不一定意味着应用不安全。请考虑该应用的用途。",
   "app_page_privacy_snap_strict_title": "严格限制",
   "app_page_privacy_snap_strict_detail": "在 Snap 沙盒内运行，对你的文件、设备和系统的访问受到限制。",
   "app_page_privacy_snap_classic_title": "经典限制",

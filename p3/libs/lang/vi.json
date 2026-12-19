@@ -831,7 +831,7 @@
   "disk_full_title": "Không đủ dung lượng trên ổ root",
   "disk_full_message": "'{name}' thất bại vì ổ root (/) đã đầy. Các gói được cài đặt trên /, vì vậy hãy giải phóng dung lượng ở đó và thử lại — dung lượng trống trên ổ khác không giúp ích.\n\nChi tiết:\n{details}",
   "app_page_privacy_title": "Quyền riêng tư và quyền truy cập",
-  "app_page_privacy_source": "Được báo cáo trên trang ứng dụng {remote}.",
+  "app_page_privacy_source": "Cảnh báo ở đây không nhất thiết có nghĩa là ứng dụng không an toàn. Hãy xem xét những gì ứng dụng dự định làm.",
   "app_page_privacy_snap_strict_title": "Giới hạn nghiêm ngặt",
   "app_page_privacy_snap_strict_detail": "Chạy bên trong hộp cát Snap với quyền truy cập hạn chế vào tệp, thiết bị và hệ thống của bạn.",
   "app_page_privacy_snap_classic_title": "Giới hạn cổ điển",

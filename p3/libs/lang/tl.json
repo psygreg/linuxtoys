@@ -831,7 +831,7 @@
   "disk_full_title": "Hindi sapat ang espasyo sa root drive",
   "disk_full_message": "Nabigo ang '{name}' dahil puno ang root (/) drive. Ang mga package ay naka-install sa /, kaya magbakante ng espasyo doon at subukang muli — hindi nakakatulong ang libreng espasyo sa ibang drive.\n\nMga detalye:\n{details}",
   "app_page_privacy_title": "Privacy at mga pahintulot",
-  "app_page_privacy_source": "Ini-report sa pahina ng app na {remote}.",
+  "app_page_privacy_source": "Ang babala rito ay hindi ibig sabihin na hindi ligtas ang app. Isaalang-alang kung ano ang nararapat na gawin ng app.",
   "app_page_privacy_snap_strict_title": "Mahigpit na Restriksyon",
   "app_page_privacy_snap_strict_detail": "Tumatakbo sa loob ng Snap sandbox na may limitadong access sa iyong mga file, device, at system.",
   "app_page_privacy_snap_classic_title": "Klasikong Restriksyon",

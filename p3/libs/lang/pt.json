@@ -832,7 +832,7 @@
   "disk_full_title": "Espaço insuficiente na unidade raiz",
   "disk_full_message": "'{name}' falhou porque a unidade raiz (/) está cheia. Os pacotes são instalados em /, portanto libere espaço lá e tente novamente — espaço livre em outras unidades não ajuda.\n\nDetalhes:\n{details}",
   "app_page_privacy_title": "Privacidade e permissões",
-  "app_page_privacy_source": "Informado na página do aplicativo {remote}.",
+  "app_page_privacy_source": "Um aviso aqui não significa necessariamente que o aplicativo seja inseguro. Considere o que o aplicativo deve fazer.",
   "app_page_privacy_snap_strict_title": "Confinamento estrito",
   "app_page_privacy_snap_strict_detail": "Executa dentro da sandbox do Snap com acesso restrito aos seus arquivos, dispositivos e sistema.",
   "app_page_privacy_snap_classic_title": "Confinamento clássico",

@@ -831,7 +831,7 @@
   "disk_full_title": "Hakuna nafasi ya kutosha kwenye kiendeshi cha root",
   "disk_full_message": "'{name}' imeshindwa kwa sababu kiendeshi cha root (/) kimejaa. Vifurushi vinasakinwa kwenye /, kwa hivyo toa nafasi hapo na ujaribu tena — nafasi isiyotumika kwenye viendeshi vingine haisaidii.\n\nMaelezo:\n{details}",
   "app_page_privacy_title": "Faragha na ruhusa",
-  "app_page_privacy_source": "Imearifiwa kwenye ukurasa wa programu ya {remote}.",
+  "app_page_privacy_source": "Onyo hapa haimaanishi kwamba programu ni hatari. Zingatia kile programu inapaswa kufanya.",
   "app_page_privacy_snap_strict_title": "Uzuaji mkali",
   "app_page_privacy_snap_strict_detail": "Inaendeshwa ndani ya kisanduku cha Snap ikiwa na ufikiaji mdogo wa faili zako, vifaa na mfumo.",
   "app_page_privacy_snap_classic_title": "Uzuaji wa kitamaduni",

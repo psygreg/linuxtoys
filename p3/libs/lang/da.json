@@ -831,7 +831,7 @@
   "disk_full_title": "Ikke nok plads på roddisken",
   "disk_full_message": "'{name}' mislykkedes, fordi roddisken (/) er fuld. Pakker installeres på /, så frigør plads dér, og prøv igen — fri plads på andre drev hjælper ikke.\n\nDetaljer:\n{details}",
   "app_page_privacy_title": "Privatliv og tilladelser",
-  "app_page_privacy_source": "Rapporteret på app-siden på {remote}.",
+  "app_page_privacy_source": "En advarsel her betyder ikke nødvendigvis, at appen er usikker. Overvej, hvad appen skal bruges til.",
   "app_page_privacy_snap_strict_title": "Streng begrænsning",
   "app_page_privacy_snap_strict_detail": "Kører inde i Snap-sandkassen med begrænset adgang til dine filer, enheder og system.",
   "app_page_privacy_snap_classic_title": "Klassisk begrænsning",

@@ -831,7 +831,7 @@
   "disk_full_title": "Na koreňovom disku nie je dostatok miesta",
   "disk_full_message": "'{name}' zlyhalo, pretože koreňový disk (/) je plný. Balíky sa inštalujú na /, preto uvoľnite miesto tam a skúste to znova — voľné miesto na iných diskoch nepomôže.\n\nPodrobnosti:\n{details}",
   "app_page_privacy_title": "Súkromie a oprávnenia",
-  "app_page_privacy_source": "Uvedené na stránke aplikácie {remote}.",
+  "app_page_privacy_source": "Varovanie tu nemusí nevyhnutne znamenať, že aplikácia je nebezpečná. Zvážte, čo má aplikácia robiť.",
   "app_page_privacy_snap_strict_title": "Prísne obmedzenie",
   "app_page_privacy_snap_strict_detail": "Beží vnútri pieskoviska Snap s obmedzeným prístupom k vašim súborom, zariadeniam a systému.",
   "app_page_privacy_snap_classic_title": "Klasické obmedzenie",

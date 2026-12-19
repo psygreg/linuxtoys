@@ -831,7 +831,7 @@
   "disk_full_title": "Nincs elég hely a gyökérmeghajtón",
   "disk_full_message": "'{name}' nem sikerült, mert a gyökérmeghajtó (/) megtelt. A csomagok a / könyvtárba települnek, ezért szabadítson fel helyet ott, és próbálja újra — a más meghajtókon lévő szabad hely nem segít.\n\nRészletek:\n{details}",
   "app_page_privacy_title": "Adatvédelem és engedélyek",
-  "app_page_privacy_source": "A(z) {remote} alkalmazásoldalán jelentve.",
+  "app_page_privacy_source": "Az itt látható figyelmeztetés nem feltétlenül jelenti azt, hogy az alkalmazás nem biztonságos. Gondolja át, mit kellene az alkalmazásnak tennie.",
   "app_page_privacy_snap_strict_title": "Szigorú korlátozás",
   "app_page_privacy_snap_strict_detail": "A Snap homokozójában fut, korlátozott hozzáféréssel a fájlokhoz, az eszközökhöz és a rendszerhez.",
   "app_page_privacy_snap_classic_title": "Klasszikus korlátozás",

@@ -59,7 +59,7 @@ class PermissionRow:
 
 FIXED_TEXT: dict[str, str] = {
     "app_page_privacy_title": "Privacy & permissions",
-    "app_page_privacy_source": "Reported on the {remote} app page.",
+    "app_page_privacy_source": "A warning here does not necessarily mean the app is unsafe. Consider what the app is supposed to do.",
     "app_page_privacy_action_view": "view",
     "app_page_privacy_action_edit": "view and change",
     "app_page_privacy_folder_detail": "Can {action} files kept in this folder.",

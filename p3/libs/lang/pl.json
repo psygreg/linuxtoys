@@ -831,7 +831,7 @@
   "disk_full_title": "Za mało miejsca na dysku głównym",
   "disk_full_message": "'{name}' nie powiodło się, ponieważ dysk główny (/) jest pełny. Pakiety są instalowane na /, więc zwolnij tam miejsce i spróbuj ponownie — wolne miejsce na innych dyskach nie pomoże.\n\nSzczegóły:\n{details}",
   "app_page_privacy_title": "Prywatność i uprawnienia",
-  "app_page_privacy_source": "Zgłoszone na stronie aplikacji {remote}.",
+  "app_page_privacy_source": "Ostrzeżenie tutaj niekoniecznie oznacza, że aplikacja jest niebezpieczna. Zastanów się, co ta aplikacja powinna robić.",
   "app_page_privacy_snap_strict_title": "Ścisłe ograniczenie",
   "app_page_privacy_snap_strict_detail": "Działa wewnątrz piaskownicy Snap z ograniczonym dostępem do plików, urządzeń i systemu.",
   "app_page_privacy_snap_classic_title": "Klasyczne ograniczenie",

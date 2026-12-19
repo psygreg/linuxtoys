@@ -831,7 +831,7 @@
   "disk_full_title": "Niet genoeg ruimte op de root-schijf",
   "disk_full_message": "'{name}' is mislukt omdat de root-schijf (/) vol zit. Pakketten worden op / geïnstalleerd, dus maak daar ruimte vrij en probeer het opnieuw — vrije ruimte op andere schijven helpt niet.\n\nDetails:\n{details}",
   "app_page_privacy_title": "Privacy en machtigingen",
-  "app_page_privacy_source": "Gemeld op de app-pagina van {remote}.",
+  "app_page_privacy_source": "Een waarschuwing hier betekent niet noodzakelijk dat de app onveilig is. Bedenk wat de app geacht wordt te doen.",
   "app_page_privacy_snap_strict_title": "Strikte beperking",
   "app_page_privacy_snap_strict_detail": "Wordt uitgevoerd binnen de Snap-sandbox met beperkte toegang tot uw bestanden, apparaten en systeem.",
   "app_page_privacy_snap_classic_title": "Klassieke beperking",

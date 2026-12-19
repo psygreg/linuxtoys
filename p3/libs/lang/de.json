@@ -831,7 +831,7 @@
   "disk_full_title": "Nicht genügend Speicherplatz auf dem Root-Laufwerk",
   "disk_full_message": "'{name}' ist fehlgeschlagen, weil das Root-Laufwerk (/) voll ist. Pakete werden auf / installiert, schaffe also dort Platz und versuche es erneut — freier Speicher auf anderen Laufwerken hilft nicht.\n\nDetails:\n{details}",
   "app_page_privacy_title": "Datenschutz & Berechtigungen",
-  "app_page_privacy_source": "Auf der App-Seite von {remote} angegeben.",
+  "app_page_privacy_source": "Eine Warnung hier bedeutet nicht unbedingt, dass die App unsicher ist. Überlegen Sie, wofür die App gedacht ist.",
   "app_page_privacy_snap_strict_title": "Strenge Einschränkung",
   "app_page_privacy_snap_strict_detail": "Läuft innerhalb der Snap-Sandbox mit eingeschränktem Zugriff auf Ihre Dateien, Geräte und das System.",
   "app_page_privacy_snap_classic_title": "Klassische Einschränkung",

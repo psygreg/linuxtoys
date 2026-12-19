@@ -831,7 +831,7 @@
   "disk_full_title": "Juurikettal pole piisavalt ruumi",
   "disk_full_message": "'{name}' ebaõnnestus, sest juuriketas (/) on täis. Paketid paigaldatakse /-le, seega vabasta seal ruumi ja proovi uuesti — vaba ruum teistel kettatel ei aida.\n\nÜksikasjad:\n{details}",
   "app_page_privacy_title": "Privaatsus ja õigused",
-  "app_page_privacy_source": "Teatatud {remote} rakenduse lehel.",
+  "app_page_privacy_source": "Hoiatus siin ei tähenda tingimata, et rakendus oleks ebaturvaline. Mõtle sellele, mida rakendus peaks tegema.",
   "app_page_privacy_snap_strict_title": "Range piiritlus",
   "app_page_privacy_snap_strict_detail": "Töötab Snap-liivakastis piiratud juurdepääsuga teie failidele, seadmetele ja süsteemile.",
   "app_page_privacy_snap_classic_title": "Klassikaline piiritlus",

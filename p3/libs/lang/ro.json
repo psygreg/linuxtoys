@@ -831,7 +831,7 @@
   "disk_full_title": "Spațiu insuficient pe discul root",
   "disk_full_message": "'{name}' a eșuat deoarece discul root (/) este plin. Pachetele sunt instalate pe /, așa că eliberați spațiu acolo și încercați din nou — spațiul liber pe alte discuri nu ajută.\n\nDetalii:\n{details}",
   "app_page_privacy_title": "Confidențialitate și permisiuni",
-  "app_page_privacy_source": "Raportat pe pagina de aplicație {remote}.",
+  "app_page_privacy_source": "Un avertisment aici nu înseamnă neapărat că aplicația este nesigură. Luați în considerare ce ar trebui să facă aplicația.",
   "app_page_privacy_snap_strict_title": "Confinare strictă",
   "app_page_privacy_snap_strict_detail": "Rulează în interiorul sandbox-ului Snap cu acces restricționat la fișierele, dispozitivele și sistemul dumneavoastră.",
   "app_page_privacy_snap_classic_title": "Confinare clasică",

@@ -831,7 +831,7 @@
   "disk_full_title": "በስር (/) አካል ላይ በቂ ቦታ የለም",
   "disk_full_message": "'{name}' ያልተሳካው በስር (/) አካል ዋርደት ስለተለቀቀ ነው። ጥቅሎች በ/ ላይ ይጫናሉ፣ ስለዚህ በዚያ ቦታ ለቀቁ እና እንደገና ይሞክሩ — በሌሎች አካላት ላይ ያለ ነጻ ቦታ አይረዳም።\n\nዝርዝሮች:\n{details}",
   "app_page_privacy_title": "ግላዊነት እና ፈቃዶች",
-  "app_page_privacy_source": "በ{remote} መተግበሪያ ገጽ ላይ ተዘግቧል።",
+  "app_page_privacy_source": "እዚህ ያለው ማስጠንቀቂያ መተግበሪያው ደህና አይደለም ማለት አይደለም። መተግበሪያው ምን ማድረግ እንዳለበት ያስቡ።",
   "app_page_privacy_snap_strict_title": "ጥብቅ ገደብ",
   "app_page_privacy_snap_strict_detail": "በ Snap አሸዋ ሳጥን ውስጥ ሲሆን ለፋይሎችዎ፣ ለመሳሪያዎችዎ እና ለስርዓትዎ የተገደተ መዳረሻ አለው።",
   "app_page_privacy_snap_classic_title": "ክላሲክ ገደብ",

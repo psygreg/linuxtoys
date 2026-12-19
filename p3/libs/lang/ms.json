@@ -831,7 +831,7 @@
   "disk_full_title": "Ruang tidak mencukupi pada pemacu root",
   "disk_full_message": "'{name}' gagal kerana pemacu root (/) penuh. Pakej dipasang pada /, jadi kosongkan ruang di sana dan cuba lagi — ruang kosong pada pemacu lain tidak membantu.\n\nButiran:\n{details}",
   "app_page_privacy_title": "Privasi dan kebenaran",
-  "app_page_privacy_source": "Dilaporkan pada halaman aplikasi {remote}.",
+  "app_page_privacy_source": "Amaran di sini tidak semestinya bermaksud apl itu tidak selamat. Pertimbangkan apa yang sepatutnya dilakukan oleh apl itu.",
   "app_page_privacy_snap_strict_title": "Pengekangan ketat",
   "app_page_privacy_snap_strict_detail": "Berjalan di dalam kotak pasir Snap dengan akses terhad kepada fail, peranti dan sistem anda.",
   "app_page_privacy_snap_classic_title": "Pengekangan klasik",

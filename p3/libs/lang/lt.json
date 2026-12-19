@@ -899,7 +899,7 @@
   "app_page_privacy_shared_apps_title": "Veikia su kitomis programomis",
   "app_page_privacy_smart_cards_detail": "Gali naudoti prijungtas išmaniąsias korteles ir saugumo žetonus.",
   "app_page_privacy_smart_cards_title": "Išmaniosios kortelės",
-  "app_page_privacy_source": "Nurodyta {remote} programos puslapyje.",
+  "app_page_privacy_source": "Įspėjimas čia nebūtinai reiškia, kad programa yra nesaugi. Atsižvelkite, ką programa turėtų daryti.",
   "app_page_privacy_snap_strict_title": "Griežtas apribojimas",
   "app_page_privacy_snap_strict_detail": "Veikia „Snap“ smėlio dėžėje su ribota prieiga prie jūsų failų, įrenginių ir sistemos.",
   "app_page_privacy_snap_classic_title": "Klasikinis apribojimas",

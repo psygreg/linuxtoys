@@ -831,7 +831,7 @@
   "disk_full_title": "Juurityksiköllä ei ole tarpeeksi tilaa",
   "disk_full_message": "'{name}' epäonnistui, koska juurityksikkö (/) on täynnä. Paketit asennetaan /-hakemistoon, joten vapauta tilaa sieltä ja yritä uudelleen — vapaa tila muilla yksiköillä ei auta.\n\nLisätiedot:\n{details}",
   "app_page_privacy_title": "Tietosuoja ja käyttöoikeudet",
-  "app_page_privacy_source": "Ilmoitettu {remote}-sovelluksen sivulla.",
+  "app_page_privacy_source": "Varoitus täällä ei välttämättä tarkoita, että sovellus olisi turvaton. Mieti, mitä sovelluksen pitäisi tehdä.",
   "app_page_privacy_snap_strict_title": "Tiukka rajaus",
   "app_page_privacy_snap_strict_detail": "Toimii Snap-hiekkapalassa rajoitetulla pääsyllä tiedostoihisi, laitteisiisi ja järjestelmääsi.",
   "app_page_privacy_snap_classic_title": "Klassinen rajaus",

@@ -831,7 +831,7 @@
   "disk_full_title": "Nema dovoljno prostora na korijenskom disku",
   "disk_full_message": "'{name}' nije uspio jer je korijenski (/) disk pun. Paketi se instaliraju na /, pa oslobodite prostor tamo i pokušajte ponovo — slobodan prostor na drugim diskovima ne pomaže.\n\nDetalji:\n{details}",
   "app_page_privacy_title": "Privatnost i dozvole",
-  "app_page_privacy_source": "Prijavljeno na stranici aplikacije na {remote}.",
+  "app_page_privacy_source": "Upozorenje ovde ne znači nužno da je aplikacija nesigurna. Razmislite šta bi aplikacija trebalo da radi.",
   "app_page_privacy_snap_strict_title": "Strogo ograničavanje",
   "app_page_privacy_snap_strict_detail": "Pokreće se unutar Snap pijeska s ograničenim pristupom vašim datotekama, uređajima i sistemu.",
   "app_page_privacy_snap_classic_title": "Klasično ograničavanje",

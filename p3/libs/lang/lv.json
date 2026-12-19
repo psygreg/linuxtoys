@@ -899,7 +899,7 @@
   "app_page_privacy_shared_apps_title": "Darbojas ar citām lietotnēm",
   "app_page_privacy_smart_cards_detail": "Var izmantot pievienotās viedkartes un drošības žetonus.",
   "app_page_privacy_smart_cards_title": "Viedkartes",
-  "app_page_privacy_source": "Norādīts {remote} lietotnes lapā.",
+  "app_page_privacy_source": "Brīdinājums šeit ne vienmēr nozīmē, ka lietotne nav droša. Apsveriet, ko lietotnei vajadzētu darīt.",
   "app_page_privacy_snap_strict_title": "Stingrs ierobežojums",
   "app_page_privacy_snap_strict_detail": "Darbojas Snap smilšu kastē ar ierobežotu piekļuvi jūsu failiem, ierīcēm un sistēmai.",
   "app_page_privacy_snap_classic_title": "Klasisks ierobežojums",

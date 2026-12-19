@@ -831,7 +831,7 @@
   "disk_full_title": "Pas assez d’espace sur le disque racine",
   "disk_full_message": "'{name}' a échoué car le disque racine (/) est plein. Les paquets s’installent sur /, libérez donc de l’espace à cet endroit et réessayez — l’espace libre sur d’autres disques n’aide pas.\n\nDétails :\n{details}",
   "app_page_privacy_title": "Confidentialité et autorisations",
-  "app_page_privacy_source": "Indiqué sur la page de l'application {remote}.",
+  "app_page_privacy_source": "Un avertissement ici ne signifie pas nécessairement que l'application est dangereuse. Réfléchissez à ce que l'application est censée faire.",
   "app_page_privacy_snap_strict_title": "Confinement strict",
   "app_page_privacy_snap_strict_detail": "S'exécute dans le bac à sable de Snap avec un accès restreint à vos fichiers, appareils et système.",
   "app_page_privacy_snap_classic_title": "Confinement classique",

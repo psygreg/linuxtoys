@@ -831,7 +831,7 @@
   "disk_full_title": "Níl go leor spáis ar an tiomántán fréamh",
   "disk_full_message": "Theip ar '{name}' toisc go bhfuil an tiomántán fréamh (/) lán. Suiteálfar pacáistí ar /, mar sin saor spás ansin agus bain triail eile as — ní chabhraíonn spás saor ar thiomántáin eile.\n\nSonraí:\n{details}",
   "app_page_privacy_title": "Príobháideacht agus ceadanna",
-  "app_page_privacy_source": "Tuairiscithe ar leathanach aipe {remote}.",
+  "app_page_privacy_source": "Ní gá go gciallódh rabhadh anseo go bhfuil an aip neamhshábháilte. Smaoinigh ar a bhfuil an aip ceaptha a dhéanamh.",
   "app_page_privacy_snap_strict_title": "Srianadh dian",
   "app_page_privacy_snap_strict_detail": "Riteann sé laistigh de bhosca gainimh Snap le rochtain theoranta ar do chomhaid, ar do ghléasanna agus ar an gcóras.",
   "app_page_privacy_snap_classic_title": "Srianadh clasaiceach",

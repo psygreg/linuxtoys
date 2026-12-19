@@ -899,7 +899,7 @@
   "app_page_privacy_shared_apps_title": "他のアプリと連携",
   "app_page_privacy_smart_cards_detail": "接続されたスマートカードやセキュリティトークンを使用できます。",
   "app_page_privacy_smart_cards_title": "スマートカード",
-  "app_page_privacy_source": "{remote} のアプリページに記載されています。",
+  "app_page_privacy_source": "ここに警告が表示されても、必ずしもアプリが安全ではないというわけではありません。アプリの本来の役割を考えてみてください。",
   "app_page_privacy_snap_strict_title": "厳格なコンファインメント",
   "app_page_privacy_snap_strict_detail": "Snap のサンドボックス内で実行され、ファイル、デバイス、システムへのアクセスが制限されます。",
   "app_page_privacy_snap_classic_title": "クラシックコンファインメント",

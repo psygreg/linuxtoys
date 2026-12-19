@@ -899,7 +899,7 @@
   "app_page_privacy_shared_apps_title": "მუშაობს სხვა აპებთან",
   "app_page_privacy_smart_cards_detail": "შეიძლია დაკავშირებული სმარტ ბარათებისა და უსაფრთხოების ტოკენების გამოყენება.",
   "app_page_privacy_smart_cards_title": "სმარტ ბარათები",
-  "app_page_privacy_source": "ნათქვამია {remote}-ის აპის გვერდზე.",
+  "app_page_privacy_source": "აქ გაფრთხილება სულაც არ ნიშნავს, რომ აპი უსაფრთხო არ არის. გაითვალისწინეთ, რა უნდა აკეთოს აპმა.",
   "app_page_privacy_snap_strict_title": "მკაცრი კონფაინმენტი",
   "app_page_privacy_snap_strict_detail": "მუშაობს Snap-ის სენდბოქსში, შეზღუდული წვდომით თქვენს ფაილებზე, მოწყობილობებსა და სისტემაზე.",
   "app_page_privacy_snap_classic_title": "კლასიკური კონფაინმენტი",

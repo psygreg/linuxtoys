@@ -831,7 +831,7 @@
   "disk_full_title": "Kök diskdə kifayət qədər yer yoxdur",
   "disk_full_message": "'{name}' uğursuz oldu, çünki kök (/) diski doludur. Paketlər / üzərində quraşdırılır, ona görə də orada yer boşaltın və yenidən cəhd edin — digər disklərdə boş yer kömək etmir.\n\nTəfərrüatlar:\n{details}",
   "app_page_privacy_title": "Məxfilik və icazələr",
-  "app_page_privacy_source": "{remote} tətbiq səhifəsində bildirilib.",
+  "app_page_privacy_source": "Buradakı xəbərdarlıq mütləq tətbiqin təhlükəli olduğunu demək deyil. Tətbiqin nə etməsi gözlənildiyini düşünün.",
   "app_page_privacy_snap_strict_title": "Ciddi məhdudlaşdırma",
   "app_page_privacy_snap_strict_detail": "Snap qum qutusunda işləyir və fayllarınıza, cihazlarınıza və sisteminizə məhdud girişi var.",
   "app_page_privacy_snap_classic_title": "Klassik məhdudlaşdırma",

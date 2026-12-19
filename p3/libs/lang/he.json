@@ -831,7 +831,7 @@
   "disk_full_title": "אין מספיק מקום בכונן השורש",
   "disk_full_message": "'{name}' נכשל כי כונן השורש (/) מלא. חבילות מותקנות על /, לכן פנו מקום שם ונסו שוב — מקום פנוי בכוננים אחרים לא עוזר.\n\nפרטים:\n{details}",
   "app_page_privacy_title": "פרטיות והרשאות",
-  "app_page_privacy_source": "דווח בדף האפליקציה של {remote}.",
+  "app_page_privacy_source": "אזהרה כאן לא בהכרח אומרת שהאפליקציה אינה בטוחה. שקלו מה האפליקציה אמורה לעשות.",
   "app_page_privacy_snap_strict_title": "כילה מחמירה",
   "app_page_privacy_snap_strict_detail": "פועל בתוך ארגז החול של Snap עם גישה מוגבלת לקבצים, להתקנים ולמערכת שלך.",
   "app_page_privacy_snap_classic_title": "כילה קלאסית",

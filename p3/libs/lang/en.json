@@ -836,7 +836,7 @@
   "disk_full_title": "Not enough space on the root drive",
   "disk_full_message": "'{name}' failed because the root (/) drive is out of space. Packages are installed on /, so free up space there and try again — free space on other drives does not help.\n\nDetails:\n{details}",
   "app_page_privacy_title": "Privacy & permissions",
-  "app_page_privacy_source": "Reported on the {remote} app page.",
+  "app_page_privacy_source": "A warning here does not necessarily mean the app is unsafe. Consider what the app is supposed to do.",
   "app_page_privacy_snap_strict_title": "Strict confinement",
   "app_page_privacy_snap_strict_detail": "Runs inside the Snap sandbox with restricted access to your files, devices and system.",
   "app_page_privacy_snap_classic_title": "Classic confinement",

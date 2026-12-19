@@ -899,7 +899,7 @@
   "app_page_privacy_shared_apps_title": "ធ្វើការជាមួយកម្មវិធីផ្សេង",
   "app_page_privacy_smart_cards_detail": "អាចប្រើកាតឆ្លាតវៃ និងជំនាន់សន្តិសុខដែលបានភ្ជាប់។",
   "app_page_privacy_smart_cards_title": "កាតឆ្លាតវៃ",
-  "app_page_privacy_source": "បានរាយការណ៍នៅលើទំព័រកម្មវិធី {remote}។",
+  "app_page_privacy_source": "ការព្រមាននៅទីនេះមិនចាំបាច់មានន័យថាកម្មវិធីមិនមានសុវត្ថិភាពនោះទេ។ សូមពិចារណាពីអ្វីដែលកម្មវិធីគួរធ្វើ។",
   "app_page_privacy_snap_strict_title": "ការរឹតត្បិតតឹងរ៉ឹង",
   "app_page_privacy_snap_strict_detail": "ដំណើរការនៅក្នុងបរិស្ថាន Sandbox របស់ Snap ដោយមានការរឹតត្បិតការចូលដល់ឯកសារ ឧបករណ៍ និងប្រព័ន្ធរបស់អ្នក។",
   "app_page_privacy_snap_classic_title": "ការរឹតត្បិតបែបបុរាណ",

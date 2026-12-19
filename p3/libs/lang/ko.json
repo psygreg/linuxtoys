@@ -899,7 +899,7 @@
   "app_page_privacy_shared_apps_title": "다른 앱과 연동",
   "app_page_privacy_smart_cards_detail": "연결된 스마트 카드와 보안 토큰을 사용할 수 있습니다.",
   "app_page_privacy_smart_cards_title": "스마트 카드",
-  "app_page_privacy_source": "{remote} 앱 페이지에 표시된 정보입니다.",
+  "app_page_privacy_source": "여기 있는 경고가 반드시 앱이 안전하지 않다는 뜻은 아닙니다. 앱이 어떤 일을 하도록 만들어졌는지 고려해 보세요.",
   "app_page_privacy_snap_strict_title": "엄격한 격리 모드",
   "app_page_privacy_snap_strict_detail": "Snap 샌드박스 안에서 실행되며 파일, 장치 및 시스템에 대한 접근이 제한됩니다.",
   "app_page_privacy_snap_classic_title": "클래식 격리 모드",

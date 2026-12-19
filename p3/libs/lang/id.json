@@ -831,7 +831,7 @@
   "disk_full_title": "Ruang tidak cukup di drive root",
   "disk_full_message": "'{name}' gagal karena drive root (/) penuh. Paket dipasang di /, jadi kosongkan ruang di sana dan coba lagi — ruang kosong di drive lain tidak membantu.\n\nDetail:\n{details}",
   "app_page_privacy_title": "Privasi & izin",
-  "app_page_privacy_source": "Dilaporkan di halaman aplikasi {remote}.",
+  "app_page_privacy_source": "Peringatan di sini tidak selalu berarti bahwa aplikasi tidak aman. Pertimbangkan apa yang seharusnya dilakukan aplikasi tersebut.",
   "app_page_privacy_snap_strict_title": "Pembatasan ketat",
   "app_page_privacy_snap_strict_detail": "Berjalan di dalam kotak pasir Snap dengan akses terbatas ke file, perangkat, dan sistem Anda.",
   "app_page_privacy_snap_classic_title": "Pembatasan klasik",

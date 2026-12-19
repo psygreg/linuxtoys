@@ -831,7 +831,7 @@
   "disk_full_title": "Inte tillräckligt med utrymme på root-disken",
   "disk_full_message": "'{name}' misslyckades eftersom root-disken (/) är full. Paket installeras på /, så frigör utrymme där och försök igen — ledigt utrymme på andra diskar hjälper inte.\n\nDetaljer:\n{details}",
   "app_page_privacy_title": "Integritet och behörigheter",
-  "app_page_privacy_source": "Rapporterat på appens sida på {remote}.",
+  "app_page_privacy_source": "En varning här betyder inte nödvändigtvis att appen är osäker. Tänk på vad appen är avsedd att göra.",
   "app_page_privacy_snap_strict_title": "Strikt begränsning",
   "app_page_privacy_snap_strict_detail": "Körs inuti Snap-sandlådan med begränsad åtkomst till dina filer, enheter och system.",
   "app_page_privacy_snap_classic_title": "Klassisk begränsning",
