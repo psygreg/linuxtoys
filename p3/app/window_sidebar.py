@@ -552,6 +552,7 @@ class SidebarCtl:
         # space underneath an open/reopening drawer.
         if not self._sidebar_revealer.get_reveal_child():
             self._set_sidebar_content_offset(False)
+            self._notify_utility_sidebar_layout_changed()
         return False
 
     def _cancel_sidebar_release(self):
@@ -566,7 +567,13 @@ class SidebarCtl:
         # release its reserved space underneath an open/reopening drawer.
         if not self._sidebar_revealer.get_reveal_child():
             self._set_sidebar_content_offset(False)
+            self._notify_utility_sidebar_layout_changed()
         return False
+
+    def _notify_utility_sidebar_layout_changed(self):
+        hook = getattr(self, "_on_left_sidebar_layout_changed", None)
+        if hook:
+            hook()
 
     def _set_sidebar_open(self, open_, release_immediately=False):
         """Change drawer visibility with one content reflow per operation."""
@@ -577,9 +584,11 @@ class SidebarCtl:
             # the space.
             self._set_sidebar_content_offset(True)
             self._sidebar_revealer.set_reveal_child(True)
+            self._notify_utility_sidebar_layout_changed()
             return
 
         self._sidebar_revealer.set_reveal_child(False)
+        self._notify_utility_sidebar_layout_changed()
         if release_immediately:
             # View-driven close (navigation into a sidebar-excluded view).
             # The destination never carries the offset margin, so it lays
@@ -642,6 +651,11 @@ class SidebarCtl:
         # frame, so a view-driven release lets the destination ignore the
         # drawer for layout from the very start of the slide.
         self._apply_sidebar_state(view_driven=True)
+        if self._main_stack_view_excluded():
+            dismiss = getattr(self, "_dismiss_utility_sidebar_for_excluded_view", None)
+            if dismiss:
+                dismiss()
+        self._notify_utility_sidebar_layout_changed()
         self._sync_search_filter_button()
         # current_category_info is updated by navigation before the destination
         # becomes visible. Besides expansion changes, crossing the root/category
@@ -681,6 +695,9 @@ class SidebarCtl:
         self._flush_deferred_catalog_refresh()
 
     def _on_window_size_for_sidebar(self, _window, allocation):
+        hook = getattr(self, "_on_window_resize_for_utility_sidebar", None)
+        if hook:
+            hook(allocation)
         width_ok = allocation.width >= SIDEBAR_MIN_WINDOW_WIDTH
         if width_ok != getattr(self, "_sidebar_width_ok_last", None):
             self._sidebar_width_ok_last = width_ok

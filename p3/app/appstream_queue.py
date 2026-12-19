@@ -223,6 +223,7 @@ class AppStreamQueueView(Gtk.ScrolledWindow):
             "action_kind": 1,
             "destructive_action": False,
             "action_tooltip": self._translated("cancel_btn_label", "Cancel"),
+            "embedded": True,
         }
 
     def _bind_nix_action(self, row, record):
@@ -293,6 +294,7 @@ class AppStreamQueueView(Gtk.ScrolledWindow):
             "action_kind": action_kind,
             "destructive_action": state == "success",
             "action_tooltip": tooltip,
+            "embedded": True,
         }
 
     def _cancel(self, _button, job_id):

@@ -47,6 +47,7 @@ from . import (
     search_helper,
     skills_guard,
     skills_view,
+    utility_sidebar,
     source_setup,
     repo_parser,
     uri_parser,
@@ -64,6 +65,7 @@ from .window_items import ItemWidgetFactory
 from .window_search import SearchCtl
 from .window_nav import NavCtl
 from .window_sidebar import SidebarCtl
+from .utility_sidebar import UtilitySidebarCtl
 from .featured_scripts import FeaturedCtl
 from .local_scripts import LocalScriptsCtl
 from .updater.update_dialog import UpdateDialog, scripts_blocked_by_version
@@ -89,6 +91,7 @@ class AppWindow(
     SearchCtl,
     NavCtl,
     SidebarCtl,
+    UtilitySidebarCtl,
     FeaturedCtl,
     LocalScriptsCtl,
     ItemWidgetFactory,
@@ -102,6 +105,7 @@ class AppWindow(
         self._sidebar_preferred = False
         self._sidebar_updating = False
         self._sidebar_width_ok_last = None
+        self._utility_sidebar_content_paused = False
 
         self.set_title("LinuxToys")
         self._default_window_size = self._calculate_default_window_size()
@@ -366,7 +370,16 @@ class AppWindow(
         self._window_overlay = Gtk.Overlay()
         self._window_overlay.add(self.main_stack)
         self._window_overlay.add_overlay(self._sidebar_revealer)
-        main_vbox.pack_start(self._window_overlay, True, True, 0)
+
+        # Keep the right utility drawer above every body element, including the
+        # checklist footer revealer, by overlaying the whole body rather than only
+        # the main stack.
+        self._window_outer_overlay = Gtk.Overlay()
+        self._window_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self._window_body.pack_start(self._window_overlay, True, True, 0)
+        self._window_outer_overlay.add(self._window_body)
+        self._build_utility_sidebar()
+        main_vbox.pack_start(self._window_outer_overlay, True, True, 0)
 
         self.main_stack.connect(
             "notify::visible-child-name", self._on_main_stack_view_changed
@@ -544,7 +557,7 @@ class AppWindow(
         self.main_stack.add_named(self.search_loading_overlay, "search")
 
         self.reveal = revealer.RevealerFooter(self)
-        main_vbox.pack_start(self.reveal, False, False, 0)
+        self._window_body.pack_start(self.reveal, False, False, 0)
 
         # --- Load Data and Connect Signals ---
         # Categories are published by the progressive parser worker below. Avoid
@@ -2483,11 +2496,14 @@ class AppWindow(
         # still perform their widget work even though the user cannot see it.
         # A catalog publication only needs an immediate refresh when this view is
         # actually visible; opening it later constructs/refreshes current data.
-        if self.main_stack.get_visible_child_name() != "installed_features":
-            return False
-        view = self.main_stack.get_child_by_name("installed_features")
-        if view is not None and hasattr(view, "refresh"):
-            view.refresh()
+        if self.main_stack.get_visible_child_name() == "installed_features":
+            view = self.main_stack.get_child_by_name("installed_features")
+            if view is not None and hasattr(view, "refresh"):
+                view.refresh()
+        if self._utility_sidebar_active_kind() == "installed_features":
+            view = self._utility_sidebar_get_view()
+            if view is not None and hasattr(view, "refresh"):
+                view.refresh()
         return False
 
     def _on_installed_packages_changed(self):
@@ -2512,6 +2528,10 @@ class AppWindow(
         installed_view = self.main_stack.get_child_by_name("installed_features")
         if installed_view is not None and hasattr(installed_view, "refresh"):
             installed_view.refresh()
+        if self._utility_sidebar_active_kind() == "installed_features":
+            view = self._utility_sidebar_get_view()
+            if view is not None and hasattr(view, "refresh"):
+                view.refresh()
         return False
 
     def _appstream_registry_managed(self, info):
@@ -2915,6 +2935,10 @@ class AppWindow(
             queue_view = self.main_stack.get_child_by_name("appstream_queue")
             if queue_view is not None and hasattr(queue_view, "refresh"):
                 queue_view.refresh()
+            if self._utility_sidebar_active_kind() == "appstream_queue":
+                view = self._utility_sidebar_get_view()
+                if view is not None and hasattr(view, "refresh"):
+                    view.refresh()
             return False
 
         self.appstream_queue_button.show_all()
@@ -2942,8 +2966,116 @@ class AppWindow(
         queue_view = self.main_stack.get_child_by_name("appstream_queue")
         if queue_view is not None and hasattr(queue_view, "refresh"):
             queue_view.refresh()
+        if self._utility_sidebar_active_kind() == "appstream_queue":
+            view = self._utility_sidebar_get_view()
+            if view is not None and hasattr(view, "refresh"):
+                view.refresh()
 
         return False
+
+    def _pause_utility_sidebar_content_generation(self):
+        """Freeze background card production while an overlay panel is open."""
+        if getattr(self, "_utility_sidebar_content_paused", False):
+            return
+        self._utility_sidebar_content_paused = True
+
+        stopper = getattr(self, "_stop_random_scripts_refresh_timer", None)
+        if stopper:
+            stopper()
+
+        flowbox = getattr(self, "scripts_flowbox", None)
+        state = getattr(flowbox, "_linuxtoys_lazy_state", None)
+        if state and state.get("timer_id"):
+            try:
+                GLib.source_remove(state["timer_id"])
+            except (TypeError, ValueError):
+                pass
+            state["timer_id"] = None
+
+        search_state = getattr(self, "_search_lazy_state", None)
+        if search_state and search_state.get("timer"):
+            try:
+                GLib.source_remove(search_state["timer"])
+            except (TypeError, ValueError):
+                pass
+            search_state["timer"] = None
+
+    def _resume_utility_sidebar_content_generation(self):
+        """Restore whichever producers were running before the overlay opened."""
+        if not getattr(self, "_utility_sidebar_content_paused", False):
+            return
+        self._utility_sidebar_content_paused = False
+
+        if (
+            getattr(self, "should_start_random_timer", False)
+            and getattr(self, "all_scripts", None)
+            and getattr(self, "current_category_info", None) is None
+            and self.main_stack.get_visible_child_name() == "categories"
+            and not getattr(self, "_featured_hovered", False)
+            and not getattr(self, "_featured_waiting_for_allocation", False)
+        ):
+            restart = getattr(self, "_restart_random_scripts_refresh_timer", None)
+            if restart:
+                restart()
+
+        flowbox = getattr(self, "scripts_flowbox", None)
+        state = getattr(flowbox, "_linuxtoys_lazy_state", None)
+        if state and self.main_stack.get_visible_child_name() not in ("categories", "search"):
+            cb = getattr(flowbox, "_linuxtoys_lazy_resize_callback", None)
+            if cb and flowbox.get_mapped():
+                try:
+                    cb(flowbox, flowbox.get_allocation())
+                except Exception:
+                    pass
+            restart_cb = state.get("restart_callback")
+            if callable(restart_cb):
+                restart_cb()
+
+        search_cb = getattr(self, "_search_lazy_restart_callback", None)
+        if callable(search_cb) and self.main_stack.get_visible_child_name() == "search":
+            try:
+                search_cb()
+            except Exception:
+                pass
+
+    def _close_utility_sidebar_with_search(self):
+        if not self._utility_sidebar_is_open():
+            return
+        kind = self._utility_sidebar_active_kind()
+        if kind == "installed_features":
+            self._end_installed_features_search()
+        self._close_utility_sidebar()
+        if kind == "installed_features":
+            self._sync_search_placeholder()
+
+    def _dismiss_utility_sidebar_for_excluded_view(self):
+        self._close_utility_sidebar_with_search()
+
+    def _on_utility_sidebar_layout_ineligible(self, kind):
+        if not self._utility_sidebar_is_open():
+            return
+        self._close_utility_sidebar_with_search()
+        if kind == "installed_features":
+            self._open_installed_features()
+        elif kind == "appstream_queue":
+            self._open_appstream_queue()
+
+    def _reload_utility_sidebar_for_language(self):
+        kind = self._utility_sidebar_active_kind()
+        if kind == "appstream_queue":
+            view = appstream_queue.AppStreamQueueView(self)
+            self._show_utility_sidebar("appstream_queue", view)
+        elif kind == "installed_features":
+            query = self.search_entry.get_text()
+            view = installed_features.InstalledFeaturesView(self)
+            self._show_utility_sidebar("installed_features", view)
+            self.search_entry.set_placeholder_text(
+                self.translations.get(
+                    "installed_features_search_placeholder",
+                    "Search installed features",
+                )
+            )
+            view.set_search_query(query.strip() if query else "")
 
     def _open_installed_features(self, _button=None):
         """Open the system-wide list of features LinuxToys can currently remove.
@@ -2952,6 +3084,31 @@ class AppWindow(
         screen, a second click returns to the previous view, exactly like
         the Back button's utility-view restore path.
         """
+        kind = self._utility_sidebar_active_kind()
+        if kind == "installed_features":
+            self._close_utility_sidebar_with_search()
+            return
+        if kind == "appstream_queue":
+            view = installed_features.InstalledFeaturesView(self)
+            if self._show_utility_sidebar("installed_features", view):
+                self._begin_installed_features_search()
+                return
+            self._close_utility_sidebar()
+            if view.get_parent() is None:
+                view.destroy()
+        elif not self._utility_sidebar_is_open():
+            visible_child = self.main_stack.get_visible_child_name()
+            if (
+                visible_child not in ("installed_features", "appstream_queue")
+                and self._utility_sidebar_can_open()
+            ):
+                view = installed_features.InstalledFeaturesView(self)
+                if self._show_utility_sidebar("installed_features", view):
+                    self._begin_installed_features_search()
+                    return
+                if view.get_parent() is None:
+                    view.destroy()
+
         if self.main_stack.get_visible_child_name() == "installed_features":
             self.on_back_button_clicked(None)
             return
@@ -2991,6 +3148,32 @@ class AppWindow(
         Like Installed Features, this header button toggles: a second click
         while the queue is visible returns to the previous view.
         """
+        kind = self._utility_sidebar_active_kind()
+        if kind == "appstream_queue":
+            self._close_utility_sidebar_with_search()
+            return
+        if kind == "installed_features":
+            self._end_installed_features_search()
+            view = appstream_queue.AppStreamQueueView(self)
+            if self._show_utility_sidebar("appstream_queue", view):
+                self._sync_search_placeholder()
+                return
+            self._close_utility_sidebar()
+            self._sync_search_placeholder()
+            if view.get_parent() is None:
+                view.destroy()
+        elif not self._utility_sidebar_is_open():
+            visible_child = self.main_stack.get_visible_child_name()
+            if (
+                visible_child not in ("installed_features", "appstream_queue")
+                and self._utility_sidebar_can_open()
+            ):
+                view = appstream_queue.AppStreamQueueView(self)
+                if self._show_utility_sidebar("appstream_queue", view):
+                    return
+                if view.get_parent() is None:
+                    view.destroy()
+
         if self.main_stack.get_visible_child_name() == "appstream_queue":
             self.on_back_button_clicked(None)
             return
@@ -4204,7 +4387,9 @@ class AppWindow(
             return widgets
 
         def populate_timed_batch():
-            if not state_is_current():
+            if not state_is_current() or getattr(
+                self, "_utility_sidebar_content_paused", False
+            ):
                 state["timer_id"] = None
                 return False
 
@@ -4239,6 +4424,8 @@ class AppWindow(
         def ensure_population_timer(delay_ms=frame_interval_ms):
             if not state_is_current():
                 return
+            if getattr(self, "_utility_sidebar_content_paused", False):
+                return
             if state["next_index"] >= state["target_index"]:
                 return
             if state["timer_id"] is not None:
@@ -4256,6 +4443,8 @@ class AppWindow(
                 priority=GLib.PRIORITY_LOW,
             )
 
+        state["restart_callback"] = ensure_population_timer
+
         def request_more(viewports=1):
             if not state_is_current() or state["next_index"] >= len(scripts):
                 return
@@ -4269,6 +4458,8 @@ class AppWindow(
             ensure_population_timer()
 
         def on_scroll_position_changed(adjustment):
+            if getattr(self, "_utility_sidebar_content_paused", False):
+                return
             if not state_is_current() or not state["initial_complete"]:
                 return
             if state["target_index"] >= len(scripts):
@@ -4284,6 +4475,8 @@ class AppWindow(
                 request_more(1)
 
         def on_flowbox_size_allocate(_widget, _allocation):
+            if getattr(self, "_utility_sidebar_content_paused", False):
+                return
             if not state_is_current() or not state["initial_complete"]:
                 return
 
@@ -6452,6 +6645,8 @@ class AppWindow(
         # tooltip and Main Menu shortcut follow the new locale regardless of
         # which view is visible during the switch.
         self._refresh_sidebar_translations()
+        if getattr(self, "_utility_sidebar_is_open", lambda: False)():
+            self._reload_utility_sidebar_for_language()
 
         # Refresh footer translations
         self.reveal.update_translations(self.translations)

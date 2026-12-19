@@ -2212,10 +2212,15 @@ class FeaturedCtl:
     def _periodic_random_scripts_refresh(self):
         """Rotate Featured once, then schedule the next dynamic interval."""
         self.random_scripts_refresh_timer = None
-        if getattr(self, "_language_transition_active", False):
+        if (
+            getattr(self, "_language_transition_active", False)
+            or getattr(self, "_utility_sidebar_content_paused", False)
+        ):
             # Re-arm instead of dropping the beat: this timeout is one-shot, so
             # returning here without rescheduling killed rerolls for the rest
-            # of the session whenever a rotation landed mid-transition.
+            # of the session whenever a rotation landed mid-transition or while
+            # the utility sidebar held content generation paused. Restarting is
+            # a no-op while the sidebar is paused and resumes on close.
             self._restart_random_scripts_refresh_timer()
             return False
         self._refresh_random_scripts_display(force=True)
@@ -2239,6 +2244,9 @@ class FeaturedCtl:
         if self.random_scripts_refresh_timer:
             GLib.source_remove(self.random_scripts_refresh_timer)
             self.random_scripts_refresh_timer = None
+
+        if getattr(self, "_utility_sidebar_content_paused", False):
+            return
 
         # Hover owns the pause. The leave handler will start a completely fresh
         # interval, giving the user the full reading time after moving away.

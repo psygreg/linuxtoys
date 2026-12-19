@@ -251,3 +251,15 @@ button.linuxtoys-sidebar-row-current:active {
     padding: 0;
 }
 .linuxtoys-featured-big-desc { opacity: 0.78; }
+
+/* Right-side overlay drawer for utility views. Opaque surface with a border
+   and shadow so grid content cannot bleed through the sliding panel. */
+.utility-sidebar {
+    background-color: @theme_bg_color;
+    border-left: 1px solid rgba(128, 128, 128, 0.45);
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35);
+}
+
+.utility-sidebar scrolledwindow {
+    background-color: transparent;
+}

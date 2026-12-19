@@ -855,6 +855,10 @@ class NavCtl:
             self.close_package_view()
             return
 
+        if getattr(self, "_utility_sidebar_is_open", lambda: False)():
+            self._close_utility_sidebar_with_search()
+            return
+
         # Header utility views preserve the exact view they were opened from.
         utility_name = self.main_stack.get_visible_child_name()
         if utility_name in ("installed_features", "appstream_queue"):

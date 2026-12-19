@@ -47,11 +47,21 @@ class SearchCtl:
 
     def _installed_features_search_mode_active(self):
         """Return whether the search field is scoped to Installed Features."""
-        return self.main_stack.get_visible_child_name() == "installed_features"
+        return (
+            self.main_stack.get_visible_child_name() == "installed_features"
+            or getattr(self, "_utility_sidebar_active_kind", lambda: None)()
+            == "installed_features"
+        )
 
     def _filter_installed_features(self, query):
         """Apply the search text to the visible Installed Features list."""
-        view = self.main_stack.get_child_by_name("installed_features")
+        if (
+            getattr(self, "_utility_sidebar_active_kind", lambda: None)()
+            == "installed_features"
+        ):
+            view = self._utility_sidebar_get_view()
+        else:
+            view = self.main_stack.get_child_by_name("installed_features")
         if view is not None and hasattr(view, "set_search_query"):
             view.set_search_query(query)
 
@@ -86,9 +96,21 @@ class SearchCtl:
 
     def _sync_search_placeholder(self):
         """Match the placeholder to the currently visible search scope."""
+        sidebar_installed = (
+            getattr(self, "_utility_sidebar_active_kind", lambda: None)()
+            == "installed_features"
+        )
         if self.main_stack.get_visible_child_name() == "skills_seeker":
             placeholder = self.translations.get(
                 "skills_search_placeholder", "Search skills..."
+            )
+        elif (
+            sidebar_installed
+            or self.main_stack.get_visible_child_name() == "installed_features"
+        ):
+            placeholder = self.translations.get(
+                "installed_features_search_placeholder",
+                "Search installed features",
             )
         else:
             placeholder = self.translations.get(
@@ -870,7 +892,9 @@ class SearchCtl:
                 )
 
             def tick():
-                if not current():
+                if not current() or getattr(
+                    self, "_utility_sidebar_content_paused", False
+                ):
                     state["timer"] = None
                     return False
                 target = min(state["target"], len(population_queue))
@@ -922,11 +946,14 @@ class SearchCtl:
 
             def start_timer():
                 if (not current() or state["next"] >= state["target"]
-                        or state["timer"] is not None):
+                        or state["timer"] is not None
+                        or getattr(self, "_utility_sidebar_content_paused", False)):
                     return
                 state["timer"] = GLib.timeout_add(
                     20, tick, priority=GLib.PRIORITY_LOW
                 )
+
+            self._search_lazy_restart_callback = start_timer
 
             def request_more():
                 if not current() or state["target"] >= len(population_queue):
@@ -939,6 +966,8 @@ class SearchCtl:
                 start_timer()
 
             def on_scroll(adj):
+                if getattr(self, "_utility_sidebar_content_paused", False):
+                    return
                 if not current() or not state["ready"]:
                     return
                 if state["target"] >= len(population_queue):
@@ -1010,6 +1039,7 @@ class SearchCtl:
         self._search_population_generation = (
             getattr(self, "_search_population_generation", 0) + 1
         )
+        self._search_lazy_restart_callback = None
         self.search_active = False
         self.search_results = []
         self._reset_search_filters()

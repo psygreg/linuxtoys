@@ -344,6 +344,7 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
                     "term_view_remove", "Remove installed components"
                 )
             ),
+            "embedded": True,
         }
 
     def _launch(self, _button, info):
