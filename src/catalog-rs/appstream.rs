@@ -2119,6 +2119,8 @@ struct RuntimeAppStreamEntry {
     homebrew_install_count: u64,
     #[serde(default)]
     source_descriptors: Vec<Value>,
+    #[serde(default)]
+    install_descriptors: Vec<Value>,
     #[serde(with = "serde_bytes")]
     payload: Vec<u8>,
 }
@@ -2156,12 +2158,13 @@ impl RuntimeAppStreamEntry {
         let category_review_score = value.get("_category_review_score").and_then(Value::as_i64);
         let homebrew_install_count = value.get("homebrew_install_count").and_then(Value::as_u64).unwrap_or(0);
         let source_descriptors = source_descriptors_from_value(&value);
+        let install_descriptors = install_descriptors_from_value(&value);
         let payload = rmp_serde::to_vec_named(&value).ok()?;
         Some(Self {
             category, appstream_id, name, name_lower, canonical_name, source, package_names,
             search_packages, nix_packages, description_lower, developer_lower, is_new,
             review_rating, review_subscore, category_review_score, homebrew_install_count,
-            source_descriptors, payload,
+            source_descriptors, install_descriptors, payload,
         })
     }
 
@@ -2834,6 +2837,7 @@ impl AppStreamCatalog {
                 "is_create_script": false,
                 "path": format!("appstream://{}/{}", entry.source, entry.appstream_id),
                 "repo": "appstream",
+                "source_options": entry.install_descriptors.clone(),
             });
             out.push(json_to_py(py, &descriptor)?);
         }
@@ -2872,7 +2876,7 @@ impl AppStreamCatalog {
     }
 }
 
-const RUNTIME_CACHE_SCHEMA: u32 = 21;
+const RUNTIME_CACHE_SCHEMA: u32 = 22;
 
 fn source_descriptor_from_map(
     object: &serde_json::Map<String, Value>,
@@ -2972,6 +2976,110 @@ fn source_descriptors_from_value(value: &Value) -> Vec<Value> {
         }
     }
     descriptors
+}
+
+// Lightweight install identity for a source option. Used only to match a card
+// against installed packages across merged source choices, never to pick the
+// source shown in the UI.
+fn install_descriptor_from_map(
+    object: &serde_json::Map<String, Value>,
+) -> Option<Value> {
+    let source = object
+        .get("appstream_source")
+        .or_else(|| object.get("source"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if source.is_empty() {
+        return None;
+    }
+    let mut descriptor = serde_json::Map::new();
+    descriptor.insert("appstream_source".into(), Value::String(source.to_string()));
+    for key in [
+        "package-name",
+        "snap_name",
+        "nix_name",
+        "flatpak_scope",
+        "flatpak_installation",
+        "flatpak_remote",
+        "nix_scope",
+        "nix_service_scope",
+        "id",
+        "appstream_id",
+        "registry_name",
+        "appstream_canonical_name",
+        "canonical_name",
+        "name",
+    ] {
+        if let Some(value) = object.get(key) {
+            if let Some(text) = value.as_str() {
+                if !text.trim().is_empty() {
+                    descriptor.insert(key.into(), Value::String(text.to_string()));
+                }
+            } else if key == "package-name" && value.as_array().is_some_and(|items| {
+                !items.is_empty() && items.iter().all(Value::is_string)
+            }) {
+                descriptor.insert(key.into(), value.clone());
+            }
+        }
+    }
+    for key in ["nix_service", "nix_hardware"] {
+        if object.get(key).and_then(Value::as_bool).unwrap_or(false) {
+            descriptor.insert(key.into(), Value::Bool(true));
+        }
+    }
+    Some(Value::Object(descriptor))
+}
+
+fn install_descriptors_from_value(value: &Value) -> Vec<Value> {
+    let mut descriptors = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut add = |object: &serde_json::Map<String, Value>| {
+        let Some(descriptor) = install_descriptor_from_map(object) else {
+            return;
+        };
+        let serialized = descriptor.to_string();
+        if seen.insert(serialized) {
+            descriptors.push(descriptor);
+        }
+    };
+    if let Some(object) = value.as_object() {
+        add(object);
+    }
+    if let Some(options) = value.get("source_options").and_then(Value::as_array) {
+        for option in options {
+            if let Some(object) = option.as_object() {
+                add(object);
+            }
+        }
+    }
+    descriptors
+}
+
+#[cfg(test)]
+mod install_descriptor_tests {
+    use super::*;
+
+    #[test]
+    fn keeps_top_level_flatpak_and_nix_source_options() {
+        let value = serde_json::json!({
+            "appstream_source": "flatpak",
+            "flatpak_scope": "system",
+            "id": "org.example.App",
+            "source_options": [
+                { "appstream_source": "nix", "nix_name": "example", "package-name": ["example"] },
+                { "appstream_source": "nix", "nix_name": "example", "package-name": ["example"] },
+            ],
+        });
+        let descriptors = install_descriptors_from_value(&value);
+        assert_eq!(descriptors.len(), 2);
+        assert_eq!(descriptors[0].get("appstream_source").and_then(Value::as_str), Some("flatpak"));
+        assert_eq!(descriptors[0].get("flatpak_scope").and_then(Value::as_str), Some("system"));
+        let nix = &descriptors[1];
+        assert_eq!(nix.get("appstream_source").and_then(Value::as_str), Some("nix"));
+        assert_eq!(nix.get("nix_name").and_then(Value::as_str), Some("example"));
+        assert_eq!(nix.get("package-name").and_then(Value::as_array).and_then(|items| items.first()).and_then(Value::as_str), Some("example"));
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -4895,6 +5003,7 @@ mod featured_eligibility_tests {
             category_review_score: None,
             homebrew_install_count: 0,
             source_descriptors: Vec::new(),
+            install_descriptors: Vec::new(),
             payload: Vec::new(),
         }
     }

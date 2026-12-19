@@ -195,6 +195,7 @@ class AppWindow(
         self._background_update_started = False
         self._update_state = "checking" if self.automatic_updates_enabled else "disabled"
         self._appstream_state = "hidden"
+        self._window_focused = True
         self._apt_appstream_refresh_enqueued = False
         self._registry_self_heal_started = False
         # Only the bootstrap case blocks the main menu. Once both artifacts exist,
@@ -1495,7 +1496,7 @@ class AppWindow(
 
         self._appstream_runner.enqueue_apt_refresh(on_complete=reseed_catalog)
 
-    def _start_appstream_cache(self, *, force=False):
+    def _start_appstream_cache(self, *, force=False, first_build=False):
         """Refresh AppStream metadata on its background worker."""
         if self._appstream_cache_started:
             return False
@@ -1503,11 +1504,15 @@ class AppWindow(
         self._start_aur_refresh_if_enabled()
         self._maybe_enqueue_apt_appstream_refresh()
 
+        initial_build = bool(self._appstream_initial_build_pending)
+        show_catalog_building = bool(initial_build or first_build)
+
         def report_state(state):
+            if state == "building" and not show_catalog_building:
+                return
             GLib.idle_add(self._set_appstream_state, state)
 
         def worker():
-            initial_build = self._appstream_initial_build_pending
             result = appstream_cache.refresh_cache(
                 force=force,
                 status_callback=report_state,
@@ -1564,7 +1569,7 @@ class AppWindow(
         if not self._categories_startup_transition_complete:
             return True
         self._appstream_cache_started = False
-        self._start_appstream_cache(force=True)
+        self._start_appstream_cache(force=True, first_build=True)
         return False
 
     def _finish_initial_appstream_build(self, catalog_changed, prepared, starter=False):
@@ -3651,10 +3656,44 @@ class AppWindow(
                 widget.set_tooltip_text(None)
 
     def _on_focus_in(self, *args):
+        self._window_focused = True
         self._set_tooltips_enabled(True)
+        if getattr(self, "_featured_resize_deferred", False):
+            self._featured_resize_deferred = False
+            if hasattr(self, "categories_view"):
+                allocation_size = (
+                    max(0, int(self.categories_view.get_allocated_width())),
+                    max(0, int(self.categories_view.get_allocated_height())),
+                )
+                if allocation_size != getattr(
+                    self, "_featured_viewport_allocation", None
+                ):
+                    self._featured_viewport_allocation = allocation_size
+                    self._featured_geometry_changed_pending = True
+            self._request_window_resize_settle()
+        # Resume Featured rerolls when focus returns to the main menu.
+        if (
+            hasattr(self, "random_scripts_flowbox")
+            and hasattr(self, "_restart_random_scripts_refresh_timer")
+            and getattr(self, "should_start_random_timer", False)
+            and getattr(self, "all_scripts", None)
+            and getattr(self, "current_category_info", None) is None
+            and self.main_stack.get_visible_child_name() == "categories"
+            and not getattr(self, "_featured_hovered", False)
+            and not getattr(self, "_featured_waiting_for_allocation", False)
+            and not getattr(self, "_language_transition_active", False)
+        ):
+            self._restart_random_scripts_refresh_timer()
 
     def _on_focus_out(self, *args):
+        self._window_focused = False
         self._set_tooltips_enabled(False)
+        # Freeze Featured rerolls while the window is unfocused.
+        if (
+            hasattr(self, "_pause_random_scripts_refresh_timer")
+            and hasattr(self, "random_scripts_refresh_timer")
+        ):
+            self._pause_random_scripts_refresh_timer()
 
     def _on_toggled_check(self, button):
         if button.get_active():
@@ -6171,11 +6210,20 @@ class AppWindow(
 
             # Main-menu Featured already compares its final rows/columns against
             # the previous layout, so this is cheap when no breakpoint changed.
+            featured_pending = any(
+                (
+                    getattr(self, "_featured_waiting_for_allocation", False),
+                    getattr(self, "_catalog_featured_refresh_pending", False),
+                    getattr(self, "_language_featured_refresh_pending", False),
+                    getattr(self, "_featured_geometry_changed_pending", False),
+                )
+            )
             if (
                 self.should_start_random_timer
                 and self.all_scripts
                 and self._categories_startup_transition_complete
                 and self.main_stack.get_visible_child_name() == "categories"
+                and (size_changed or featured_pending)
             ):
                 self._apply_featured_resize()
 

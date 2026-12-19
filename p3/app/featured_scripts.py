@@ -509,7 +509,12 @@ class FeaturedCtl:
 
         viewport_height = self.categories_view.get_allocated_height()
         categories_height = self.categories_flowbox.get_allocated_height()
-
+        # Allocations exclude widget margins, but the menu's margins occupy real
+        # viewport height above Featured. Include them in the used bottom edge.
+        categories_height += (
+            self.categories_flowbox.get_margin_top()
+            + self.categories_flowbox.get_margin_bottom()
+        )
 
         if viewport_height <= 1 or categories_height <= 1:
             self._featured_layout_metrics = None
@@ -772,50 +777,87 @@ class FeaturedCtl:
                 "loaded": False,
             }
 
-        native = installed_snapshot.get("native", set())
-        flatpak = installed_snapshot.get("flatpak", {})
-        nix_installed = {
-            str(attr).casefold()
-            for attr in (installed_snapshot.get("nix") or ())
-            if str(attr).strip()
-        }
+        nix_installed = installed_snapshot.get("nix", set())
+        flatpak_installed = installed_snapshot.get("flatpak", {})
+        native_installed = installed_snapshot.get("native", set())
+        snap_installed = installed_snapshot.get("snap", set())
+        homebrew_installed = installed_snapshot.get("homebrew", set())
 
-        def nix_attr(script):
-            attr = str(script.get("nix_name") or "").strip()
-            if attr:
-                return attr
-            appstream_id = str(script.get("appstream_id") or "").strip()
-            if appstream_id.casefold().startswith("nix:"):
-                return appstream_id[4:]
-            return ""
+        def package_values(value):
+            values = value if isinstance(value, (list, tuple, set)) else (value,)
+            for item in values:
+                text = str(item or "").strip()
+                if text:
+                    yield text
+
+        def source_candidates(entry):
+            yield entry
+            for option in entry.get("source_options") or ():
+                if isinstance(option, dict):
+                    yield option
 
         def appstream_is_removable(script):
-            if script.get("name") in executed_names:
-                return True
+            # Merged cards carry several sources: an executed identity wins for all.
+            for candidate in source_candidates(script):
+                for key in ("registry_name", "appstream_id", "id", "name"):
+                    name = str(candidate.get(key) or "").strip()
+                    if name and name in executed_names:
+                        return True
 
-            source = str(script.get("appstream_source", "") or "").strip()
-            value = script.get("package-name") or ()
+            for candidate in source_candidates(script):
+                source = str(candidate.get("appstream_source", "") or "").strip()
+                packages = list(package_values(candidate.get("package-name")))
 
-            if source == "nix":
-                attr = nix_attr(script)
-                return bool(attr) and attr.casefold() in nix_installed
+                if source == "nix":
+                    attrs = list(packages)
+                    attr = str(candidate.get("nix_name") or "").strip()
+                    if attr:
+                        attrs.append(attr)
+                    appstream_id = str(candidate.get("appstream_id") or "").strip()
+                    if appstream_id.casefold().startswith("nix:"):
+                        attrs.append(appstream_id[4:])
+                    if any(value.casefold() in nix_installed for value in attrs):
+                        return True
+                    # Hardware profiles resolve outside the flat attr snapshot.
+                    if candidate.get("nix_hardware"):
+                        try:
+                            if installed_packages.match(candidate) is not None:
+                                return True
+                        except Exception:
+                            pass
 
-            if source == "flatpak":
-                # Runtime descriptors retain the package-name list. AppStream's
-                # Flatpak representation normally has one application ID, but
-                # accept all values so this remains robust to overlays.
-                packages = [value] if isinstance(value, str) else list(value)
-                if not packages:
-                    packages = [script.get("appstream_id", "")]
-                return any(
-                    str(package or "").strip().casefold() in flatpak
-                    for package in packages
-                    if str(package or "").strip()
-                )
+                elif source == "flatpak":
+                    ids = packages
+                    if not ids:
+                        ids = list(package_values(candidate.get("appstream_id")))
+                        ids += list(package_values(candidate.get("id")))
+                    if any(app_id.casefold() in flatpak_installed for app_id in ids):
+                        return True
 
-            if source == "native":
-                packages = [value] if isinstance(value, str) else list(value)
-                return any(str(package) in native for package in packages)
+                elif source in ("native", "aur"):
+                    if any(package in native_installed for package in packages):
+                        return True
+
+                elif source == "snap":
+                    snaps = list(packages)
+                    snap_name = str(candidate.get("snap_name") or "").strip()
+                    if snap_name:
+                        snaps.append(snap_name)
+                    if any(snap.casefold() in snap_installed for snap in snaps):
+                        return True
+
+                elif source == "homebrew":
+                    brews = list(packages)
+                    brew_name = str(candidate.get("homebrew_name") or "").strip()
+                    if brew_name:
+                        brews.append(brew_name)
+                    for brew in brews:
+                        folded = brew.casefold()
+                        matched = folded in homebrew_installed
+                        if not matched and "/" in folded:
+                            matched = folded.rsplit("/", 1)[-1] in homebrew_installed
+                        if matched:
+                            return True
 
             return False
 
@@ -1696,6 +1738,10 @@ class FeaturedCtl:
             menu_height = self.categories_flowbox.get_allocated_height()
             if view_height <= 1 or menu_height <= 1:
                 return False
+            menu_height += (
+                self.categories_flowbox.get_margin_top()
+                + self.categories_flowbox.get_margin_bottom()
+            )
             budget = view_height - menu_height
             container_height = (
                 self.featured_scripts_container.get_preferred_height()[1]
@@ -1829,13 +1875,22 @@ class FeaturedCtl:
             max(0, int(getattr(_allocation, "width", 0))),
             max(0, int(getattr(_allocation, "height", 0))),
         )
+        allocation_changed = (
+            allocation_size != getattr(self, "_featured_viewport_allocation", None)
+        )
+        if not getattr(self, "_window_focused", True):
+            # Focus changes can emit transient allocations. Compare against the
+            # last focused baseline on focus-in instead of treating them as
+            # settled geometry, and never rebuild while inactive.
+            if allocation_changed:
+                self._featured_resize_deferred = True
+            return
+        if allocation_changed:
+            self._featured_geometry_changed_pending = True
         waiting_for_allocation = bool(
             getattr(self, "_featured_waiting_for_allocation", False)
         )
-        if (
-            allocation_size == getattr(self, "_featured_viewport_allocation", None)
-            and not waiting_for_allocation
-        ):
+        if not allocation_changed and not waiting_for_allocation:
             return
         self._featured_viewport_allocation = allocation_size
 
@@ -1856,11 +1911,23 @@ class FeaturedCtl:
         if getattr(self, "_language_transition_active", False):
             return False
 
-        # New geometry gets a fresh measurement; the geometry reconcile
-        # scheduled by the next populate re-clamps if it still overflows.
-        self._featured_row_budget_override = None
-        self._featured_overflow_pending = None
-        self._featured_last_shave_state = None
+        if not getattr(self, "_window_focused", True):
+            # Geometry churn around focus transitions must not rebuild or reroll
+            # Featured while the window is inactive. Replay it once on focus-in.
+            self._featured_resize_deferred = True
+            return False
+        self._featured_resize_deferred = False
+
+        geometry_changed = bool(
+            getattr(self, "_featured_geometry_changed_pending", False)
+        )
+        self._featured_geometry_changed_pending = False
+        if geometry_changed:
+            # New geometry gets a fresh measurement; the geometry reconcile
+            # scheduled by the next populate re-clamps if it still overflows.
+            self._featured_row_budget_override = None
+            self._featured_overflow_pending = None
+            self._featured_last_shave_state = None
 
         if not (
             self.should_start_random_timer
@@ -2177,6 +2244,7 @@ class FeaturedCtl:
             and self.current_category_info is None
             and self.main_stack.get_visible_child_name() == "categories"
             and not getattr(self, "_featured_waiting_for_allocation", False)
+            and getattr(self, "_window_focused", True)
         ):
             self._restart_random_scripts_refresh_timer()
 
@@ -2212,6 +2280,9 @@ class FeaturedCtl:
     def _periodic_random_scripts_refresh(self):
         """Rotate Featured once, then schedule the next dynamic interval."""
         self.random_scripts_refresh_timer = None
+        # Focus loss drops the one-shot; focus-in arms a fresh interval.
+        if not getattr(self, "_window_focused", True):
+            return False
         if (
             getattr(self, "_language_transition_active", False)
             or getattr(self, "_utility_sidebar_content_paused", False)
@@ -2239,6 +2310,12 @@ class FeaturedCtl:
         # rotation lets the interval follow the current Featured item count.
         return False
 
+    def _pause_random_scripts_refresh_timer(self):
+        """Cancel rotation only; leave cards, swaps and resize callbacks alone."""
+        if self.random_scripts_refresh_timer:
+            GLib.source_remove(self.random_scripts_refresh_timer)
+            self.random_scripts_refresh_timer = None
+
     def _restart_random_scripts_refresh_timer(self):
         """Restart Featured rotation using the interval for the current card count."""
         if self.random_scripts_refresh_timer:
@@ -2246,6 +2323,10 @@ class FeaturedCtl:
             self.random_scripts_refresh_timer = None
 
         if getattr(self, "_utility_sidebar_content_paused", False):
+            return
+
+        # An unfocused window owns the pause; focus-in restarts the rotation.
+        if not getattr(self, "_window_focused", True):
             return
 
         # Hover owns the pause. The leave handler will start a completely fresh

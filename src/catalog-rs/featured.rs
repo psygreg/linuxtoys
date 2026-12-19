@@ -168,9 +168,10 @@ fn choose_large_positions(
 
 /// Large-card allowance for a settled Featured grid.
 ///
-/// Base behavior is preserved, with the newer density bonuses:
-/// >4 rows: flat +2 and +1 per two columns
-/// >6 rows: another +1 per two columns.
+/// Base behavior is preserved, with the density bonuses:
+/// >4 rows: +1 per two columns
+/// >6 rows: another +1 per two columns
+/// >=9 rows and >6 columns: a flat +2.
 #[pyfunction]
 pub(crate) fn featured_large_count(rows: i32, columns: i32, eligible_count: usize) -> usize {
     let rows = rows.max(0);
@@ -182,11 +183,13 @@ pub(crate) fn featured_large_count(rows: i32, columns: i32, eligible_count: usiz
     };
 
     if rows > 4 {
-        max_large += 2;
         max_large += columns / 2;
     }
     if rows > 6 {
         max_large += columns / 2;
+    }
+    if rows >= 9 && columns > 6 {
+        max_large += 2;
     }
 
     // Keep a meaningful ordinary-card population even on very tall/wide grids.
@@ -712,4 +715,16 @@ pub(crate) fn app_page_featured_rank(
     });
     ranked.truncate(count.min(ranked.len()));
     ranked.into_iter().map(|entry| entry.0).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::featured_large_count;
+
+    #[test]
+    fn featured_large_count_density_bonuses() {
+        assert_eq!(featured_large_count(6, 4, 100), 5);
+        assert_eq!(featured_large_count(9, 7, 100), 15);
+        assert_eq!(featured_large_count(8, 6, 100), 9);
+    }
 }
