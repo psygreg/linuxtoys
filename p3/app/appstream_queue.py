@@ -115,7 +115,52 @@ class AppStreamQueueView(Gtk.ScrolledWindow):
         self._confirm_button.show_all()
 
     def _confirm_standby(self, _button):
-        self.parent_window._appstream_runner.confirm_standby()
+        runner = getattr(self.parent_window, "_appstream_runner", None)
+        if runner is None:
+            return
+        if any(
+            record.get("action") == "terminal_script"
+            and record["status"] in ("queued", "running")
+            for record in runner.snapshot()
+        ):
+            return
+        infos = runner.prepare_terminal_batch()
+        if not infos:
+            runner.confirm_standby()
+            self.refresh()
+            return
+
+        record_ids = [
+            info.get("_terminal_queue_record_id")
+            for info in infos
+            if isinstance(info, dict) and info.get("_terminal_queue_record_id")
+        ]
+        finished = {}
+
+        def finish_batch(_success=False):
+            if finished.get("done"):
+                return
+            finished["done"] = True
+            runner.cancel_unfinished_terminal_scripts(record_ids)
+            runner.confirm_standby()
+            changed = getattr(self.parent_window, "_on_appstream_queue_changed", None)
+            if callable(changed):
+                changed()
+            else:
+                self.refresh()
+
+        opener = getattr(self.parent_window, "open_term_view", None)
+        view = None
+        if callable(opener):
+            try:
+                view = opener(infos, auto_run=True, on_finished=finish_batch)
+            except Exception as exc:
+                print(f"Warning: could not open queued script batch: {exc}")
+                view = None
+        if view is None:
+            finish_batch(False)
+        else:
+            view.connect("destroy", lambda *_args: finish_batch(False))
         self.refresh()
 
     def refresh(self):
@@ -129,6 +174,12 @@ class AppStreamQueueView(Gtk.ScrolledWindow):
 
         self._refresh_nix_section()
         has_standby = any(record["status"] == "standby" for record in records)
+        if any(
+            record.get("action") == "terminal_script"
+            and record["status"] in ("queued", "running")
+            for record in records
+        ):
+            has_standby = False
         if has_standby:
             self._appstream_actions.set_no_show_all(False)
         else:

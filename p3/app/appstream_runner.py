@@ -184,9 +184,182 @@ class AppStreamRunner:
     def enqueue_deferred(self, scripts):
         return self.enqueue(scripts, deferred=True)
 
+    @staticmethod
+    def terminal_script_identity(info: dict) -> str:
+        """Stable identity for a terminal-staged script or repository entry.
+
+        A repository script changes its concrete path when it is materialized;
+        both stages still carry the same repo:// reference, so that reference
+        (with its optional repo/name metadata) identifies the logical entry.
+        Ordinary scripts are identified by their path.
+        """
+        if not isinstance(info, dict):
+            return ""
+        name = str(info.get("name") or "").strip()
+        repo = info.get("repo")
+        virtual_path = info.get("virtual_path")
+        path = info.get("path")
+        repo_ref = ""
+        for value in (virtual_path, path):
+            if isinstance(value, str) and value.startswith("repo://"):
+                repo_ref = value.strip()
+                break
+        if repo_ref:
+            parts = ["repo", repo_ref]
+            if isinstance(repo, dict):
+                parts.extend(
+                    f"{key}={repo[key]}"
+                    for key in sorted(repo, key=lambda item: str(item))
+                )
+            elif repo:
+                parts.append(str(repo))
+            if name:
+                parts.append(name)
+            return "|".join(parts)
+        if isinstance(path, str) and path.strip():
+            return "path|" + path.strip()
+        if repo:
+            return "meta|" + str(repo) + ("|" + name if name else "")
+        if name:
+            return "name|" + name
+        return ""
+
+    def enqueue_terminal_scripts_deferred(
+        self, scripts_infos: list[dict]
+    ) -> list[str]:
+        """Stage scripts for the terminal viewer without creating hidden jobs."""
+        added = []
+        with self._condition:
+            for info in scripts_infos:
+                if not isinstance(info, dict):
+                    continue
+                record = {
+                    "id": uuid.uuid4().hex,
+                    "info": dict(info),
+                    "name": info.get("name", "Unknown application"),
+                    "icon": info.get("icon", "application-x-executable"),
+                    "status": "standby",
+                    "exit_code": None,
+                    "failure_reason": "",
+                    "action": "terminal_script",
+                    "identity": self.terminal_script_identity(info),
+                }
+                self._records.append(record)
+                added.append(record["id"])
+        if added:
+            self._notify_changed()
+        return added
+
+    def has_pending_terminal_script(self, info: dict) -> bool:
+        identity = self.terminal_script_identity(info)
+        if not identity:
+            return False
+        with self._condition:
+            return any(
+                record.get("action") == "terminal_script"
+                and record.get("identity") == identity
+                and record["status"] in ("standby", "queued", "running")
+                for record in self._records
+            )
+
+    def prepare_terminal_batch(self) -> list[dict]:
+        """Promote staged terminal scripts to queued and hand their infos out."""
+        with self._condition:
+            selected = [
+                record for record in self._records
+                if record.get("action") == "terminal_script"
+                and record["status"] == "standby"
+            ]
+            if not selected:
+                return []
+            batch = []
+            for record in selected:
+                record["status"] = "queued"
+                record["exit_code"] = None
+                record["failure_reason"] = ""
+                info = dict(record["info"])
+                info["_terminal_queue_record_id"] = record["id"]
+                batch.append(info)
+        self._notify_changed()
+        return batch
+
+    def set_terminal_script_status(
+        self,
+        record_id: str,
+        status: str,
+        exit_code: int | None = None,
+        failure_reason: str = "",
+    ) -> bool:
+        """Apply a viewer-reported transition; ignore late/duplicate updates."""
+        if status not in ("running", "success", "failed", "cancelled") or not record_id:
+            return False
+        changed = False
+        with self._condition:
+            for record in self._records:
+                if record.get("id") != record_id or record.get("action") != "terminal_script":
+                    continue
+                current = record["status"]
+                if current not in ("queued", "running"):
+                    return False
+                if status == "running":
+                    if current == "running":
+                        return True
+                    record["status"] = "running"
+                    record["exit_code"] = None
+                    record["failure_reason"] = ""
+                    changed = True
+                    break
+                record["status"] = status
+                if status == "success":
+                    record["exit_code"] = 0 if exit_code is None else exit_code
+                    record["failure_reason"] = ""
+                elif status == "failed":
+                    record["exit_code"] = -1 if exit_code is None else exit_code
+                    record["failure_reason"] = str(failure_reason or "")
+                else:  # cancelled
+                    record["exit_code"] = 100 if exit_code is None else exit_code
+                    record["failure_reason"] = ""
+                changed = True
+                break
+        if changed:
+            self._notify_changed()
+        return changed
+
+    def cancel_unfinished_terminal_scripts(
+        self, record_ids: list[str] | None = None
+    ) -> int:
+        """Finish staged/active terminal records when the viewer tears down."""
+        wanted = set(record_ids) if record_ids is not None else None
+        changed = 0
+        with self._condition:
+            for record in self._records:
+                if record.get("action") != "terminal_script":
+                    continue
+                if record["status"] not in ("standby", "queued", "running"):
+                    continue
+                if wanted is not None and record["id"] not in wanted:
+                    continue
+                record["status"] = "cancelled"
+                record["exit_code"] = 100
+                record["failure_reason"] = ""
+                changed += 1
+        if changed:
+            self._notify_changed()
+        return changed
+
     def confirm_standby(self):
         with self._condition:
-            selected = [r for r in self._records if r["status"] == "standby"]
+            if any(
+                record.get("action") == "terminal_script"
+                and record["status"] in ("queued", "running")
+                for record in self._records
+            ):
+                return 0
+            selected = [
+                record for record in self._records
+                if record["status"] == "standby"
+                and record.get("action") != "terminal_script"
+            ]
         if not selected:
             return 0
         self._ensure_started()
@@ -476,6 +649,12 @@ class AppStreamRunner:
                 status = record["status"]
                 if status not in ("queued", "standby"):
                     continue
+                if record.get("action") == "terminal_script" and status == "queued":
+                    record["status"] = "cancelled"
+                    record["exit_code"] = 100
+                    record["failure_reason"] = ""
+                    changed = True
+                    break
                 record["status"] = "cancelled"
                 if status == "standby":
                     changed = True
@@ -527,7 +706,8 @@ class AppStreamRunner:
         with self._condition:
             matches = [
                 record for record in self._records
-                if str(record["info"].get("appstream_id", "") or "").strip().casefold() == target
+                if record.get("action") != "terminal_script"
+                and str(record["info"].get("appstream_id", "") or "").strip().casefold() == target
             ]
             if any(
                 record.get("action") == "remove"

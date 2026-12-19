@@ -842,6 +842,22 @@ class ItemWidgetFactory:
         return bool(revert_helper._load_last_execution(script_name))
 
     @staticmethod
+    def _is_terminal_script_info(item_info):
+        """Whether an entry runs through the deferred terminal-script batch."""
+        if not isinstance(item_info, dict):
+            return False
+        if (
+            item_info.get("is_appstream_entry")
+            or str(item_info.get("appstream_source") or "").strip()
+            or item_info.get("is_apt_refresh")
+            or item_info.get("nix_hardware")
+        ):
+            return False
+        if item_info.get("is_repo_entry"):
+            return True
+        return bool(item_info.get("is_script"))
+
+    @staticmethod
     def _is_card_queueable(item_info):
         """Whether a not-installed card offers an install-queue action."""
         if not isinstance(item_info, dict) or item_info.get("is_apt_refresh"):
@@ -855,7 +871,29 @@ class ItemWidgetFactory:
                 or str(item_info.get("nix_name") or "").strip()
                 or str(item_info.get("package-name") or "").strip()
             )
-        return bool(item_info.get("is_appstream_entry", False))
+        if (
+            any(
+                item_info.get(key)
+                for key in (
+                    "is_subcategory",
+                    "is_create_script",
+                    "is_aur_category",
+                    "nix_hardware",
+                    "is_flatpak_extension",
+                    "is_local_package",
+                )
+            )
+            or item_info.get("type") == "category"
+        ):
+            return False
+        if item_info.get("is_appstream_entry"):
+            return True
+        if ItemWidgetFactory._is_terminal_script_info(item_info):
+            path = str(item_info.get("path") or "").strip()
+            if item_info.get("is_repo_entry"):
+                return bool(str(item_info.get("name") or "").strip() and path)
+            return bool(path.lower().endswith(".sh") and os.path.isfile(path))
+        return False
 
     def _is_card_queued(self, item_info):
         """Whether an install for this card is already pending in a queue."""
@@ -867,16 +905,25 @@ class ItemWidgetFactory:
                 return nix_queue.install_state(item_info) == "nix_queued"
             except Exception:
                 return False
-        if not item_info.get("is_appstream_entry"):
-            return False
-        appstream_id = str(item_info.get("appstream_id") or "").strip()
         runner = getattr(self, "_appstream_runner", None)
-        if not runner or not appstream_id:
+        if not runner:
             return False
-        try:
-            return runner.status_for_appstream_id(appstream_id) == "queued"
-        except Exception:
-            return False
+        if item_info.get("is_appstream_entry"):
+            appstream_id = str(item_info.get("appstream_id") or "").strip()
+            if not appstream_id:
+                return False
+            try:
+                return runner.status_for_appstream_id(appstream_id) == "queued"
+            except Exception:
+                return False
+        if self._is_terminal_script_info(item_info):
+            pending = getattr(runner, "has_pending_terminal_script", None)
+            if callable(pending):
+                try:
+                    return bool(pending(item_info))
+                except Exception:
+                    return False
+        return False
 
     @staticmethod
     def _set_remove_button_mode(
@@ -1115,7 +1162,7 @@ class ItemWidgetFactory:
             self._queue_card_install(event_box, item_info)
 
     def _queue_card_install(self, event_box, item_info):
-        """Queue an AppStream/Nix card's install without launching the terminal."""
+        """Queue a script, repository, AppStream or Nix install without a terminal."""
         runner = getattr(self, "_appstream_runner", None)
         if runner is None or not isinstance(item_info, dict):
             return
@@ -1163,8 +1210,18 @@ class ItemWidgetFactory:
                 return
         if not deps:
             return
+        terminal_deps = []
+        runner_deps = []
+        for dep in deps:
+            if self._is_terminal_script_info(dep):
+                terminal_deps.append(dep)
+            else:
+                runner_deps.append(dep)
         try:
-            runner.enqueue_deferred(deps)
+            if terminal_deps:
+                runner.enqueue_terminal_scripts_deferred(terminal_deps)
+            if runner_deps:
+                runner.enqueue_deferred(runner_deps)
         except ValueError as error:
             show_error(error)
             return

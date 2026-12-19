@@ -13,6 +13,32 @@ from .antenna import antenna
 from .library_loader import bash_executable, script_command, script_environment
 
 class TerminalRunner:
+    def _update_terminal_queue_status(
+        self, script_info, status, exit_code=None, failure_reason=""
+    ):
+        """Report an AppStream terminal-stage record transition, if any."""
+        if not isinstance(script_info, dict):
+            return True
+        record_id = script_info.get("_terminal_queue_record_id")
+        if not record_id:
+            return True
+        runner = getattr(self.parent, "_appstream_runner", None)
+        updater = getattr(runner, "set_terminal_script_status", None)
+        if not callable(updater):
+            return True
+        try:
+            return bool(
+                updater(
+                    record_id,
+                    status,
+                    exit_code=exit_code,
+                    failure_reason=failure_reason,
+                )
+            )
+        except Exception as exc:
+            print(f"Warning: could not update queued script status: {exc}")
+            return True
+
     @staticmethod
     def _has_flatpak_apps():
         """Return whether at least one Flatpak application is currently installed."""
@@ -122,6 +148,13 @@ class TerminalRunner:
 
         self.parent._script_running = True
         current_script = self.script_queue.pop(0)
+        self._current_terminal_queue_info = current_script
+        if not self._update_terminal_queue_status(current_script, "running"):
+            # The queue view cancelled this record before it could be launched.
+            self._current_terminal_queue_info = None
+            self.scripts_executed += 1
+            self._run_next_script()
+            return
         self.vbox_main._update_header_labels(current_script)
 
         # A run that can reach a native package transaction must not start
@@ -260,10 +293,15 @@ class TerminalRunner:
                 None,
                 None,
             )
-        except Exception:
+        except Exception as exc:
             # Spawn failures are start-up environment problems; keep the same
             # outcome (a failed run) but surface the reason outside VTE.
             traceback.print_exc()
+            queue_info = getattr(self, "_current_terminal_queue_info", None)
+            self._update_terminal_queue_status(
+                queue_info, "failed", failure_reason=f"Could not launch script: {exc}"
+            )
+            self._current_terminal_queue_info = None
             self.parent._script_running = False
             self._clear_runner_lock()
             self.vbox_main.button_run.set_sensitive(True)
@@ -405,6 +443,30 @@ class TerminalRunner:
             self._run_next_script()
 
     def _on_child_exit_body(self, term, status):
+        # Report the staged record before cleanup or auto-revert branches that
+        # return early or replace the script queue.
+        queue_info = getattr(self, "_current_terminal_queue_info", None)
+        if queue_info is not None:
+            self._current_terminal_queue_info = None
+            if os.WIFSIGNALED(status):
+                self._update_terminal_queue_status(queue_info, "cancelled")
+            else:
+                code = os.WEXITSTATUS(status) if os.WIFEXITED(status) else None
+                if code == 0:
+                    self._update_terminal_queue_status(
+                        queue_info, "success", exit_code=0
+                    )
+                elif code in (None, 100):
+                    self._update_terminal_queue_status(
+                        queue_info, "cancelled", exit_code=100
+                    )
+                else:
+                    self._update_terminal_queue_status(
+                        queue_info,
+                        "failed",
+                        exit_code=code,
+                        failure_reason=f"Exited with status {code}",
+                    )
         if getattr(self, "_cleanup_script_path", None):
             try:
                 if os.path.exists(self._cleanup_script_path):
