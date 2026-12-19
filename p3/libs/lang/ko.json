@@ -916,5 +916,6 @@
   "app_page_privacy_usb_devices_detail": "컴퓨터에 연결된 USB 장치를 사용할 수 있습니다.",
   "app_page_privacy_usb_devices_title": "USB 장치",
   "app_page_privacy_user_accounts_detail": "계정 정보를 보거나 로그인 방식을 변경할 수 있습니다.",
-  "app_page_privacy_user_accounts_title": "사용자 계정"
+  "app_page_privacy_user_accounts_title": "사용자 계정",
+  "badge_tooltip_flatpark_verified": "FlatPark, 개발자 인증"
 }

@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "Zusammenarbeit mit anderen Apps",
   "app_page_privacy_shared_apps_detail": "Kann direkt mit anderen Programmen auf deinem Computer Informationen austauschen.",
   "app_page_privacy_no_extra_title": "Keine zusätzlichen Zugriffe angefordert",
-  "app_page_privacy_no_extra_detail": "Diese App bleibt von deinen Dateien, Geräten und dem Internet getrennt."
+  "app_page_privacy_no_extra_detail": "Diese App bleibt von deinen Dateien, Geräten und dem Internet getrennt.",
+  "badge_tooltip_flatpark_verified": "FlatPark, vom Entwickler verifiziert"
 }

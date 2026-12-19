@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "Werkt samen met andere apps",
   "app_page_privacy_shared_apps_detail": "Kan rechtstreeks informatie uitwisselen met andere programma's op je computer.",
   "app_page_privacy_no_extra_title": "Geen extra toegang gevraagd",
-  "app_page_privacy_no_extra_detail": "Deze app blijft gescheiden van je bestanden, apparaten en het internet."
+  "app_page_privacy_no_extra_detail": "Deze app blijft gescheiden van je bestanden, apparaten en het internet.",
+  "badge_tooltip_flatpark_verified": "FlatPark, door de ontwikkelaar geverifieerd"
 }

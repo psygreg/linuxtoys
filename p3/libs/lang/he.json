@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "עובדת עם אפליקציות אחרות",
   "app_page_privacy_shared_apps_detail": "יכולה להחליף מידע ישירות עם תוכנות אחרות במחשב שלך.",
   "app_page_privacy_no_extra_title": "לא התבקשה גישה נוספת",
-  "app_page_privacy_no_extra_detail": "האפליקציה הזו נשארת מופרדת מהקבצים, מההתקנים ומהאינטרנט שלך."
+  "app_page_privacy_no_extra_detail": "האפליקציה הזו נשארת מופרדת מהקבצים, מההתקנים ומהאינטרנט שלך.",
+  "badge_tooltip_flatpark_verified": "FlatPark, אומת על ידי המפתח"
 }

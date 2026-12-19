@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "Συνεργασία με άλλες εφαρμογές",
   "app_page_privacy_shared_apps_detail": "Μπορεί να ανταλλάσσει πληροφορίες απευθείας με άλλα προγράμματα στον υπολογιστή σας.",
   "app_page_privacy_no_extra_title": "Δεν ζητήθηκε επιπλέον πρόσβαση",
-  "app_page_privacy_no_extra_detail": "Αυτή η εφαρμογή παραμένει ξεχωριστή από τα αρχεία, τις συσκευές και το διαδίκτυό σας."
+  "app_page_privacy_no_extra_detail": "Αυτή η εφαρμογή παραμένει ξεχωριστή από τα αρχεία, τις συσκευές και το διαδίκτυό σας.",
+  "badge_tooltip_flatpark_verified": "FlatPark, επαληθευμένο από τον προγραμματιστή"
 }

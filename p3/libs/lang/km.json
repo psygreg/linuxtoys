@@ -916,5 +916,6 @@
   "app_page_privacy_usb_devices_detail": "អាចប្រើឧបករណ៍ USB ដែលបានភ្ជាប់ទៅកុំព្យូទ័ររបស់អ្នក។",
   "app_page_privacy_usb_devices_title": "ឧបករណ៍ USB",
   "app_page_privacy_user_accounts_detail": "អាចមើលព័ត៌មានគណនី ឬផ្លាស់ប្ដូរវិធីចូលរបស់អ្នក។",
-  "app_page_privacy_user_accounts_title": "គណនីអ្នកប្រើ"
+  "app_page_privacy_user_accounts_title": "គណនីអ្នកប្រើ",
+  "badge_tooltip_flatpark_verified": "FlatPark បានផ្ទៀងផ្ទាត់ដោយអ្នកអភិវឌ្ឍន៍"
 }

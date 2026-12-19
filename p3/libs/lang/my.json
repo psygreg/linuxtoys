@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "အခြားအက်ပ်များနှင့် လုပ်ဆောင်သည်",
   "app_page_privacy_shared_apps_detail": "သင့်ကွန်ပျူတာပေါ်က အခြားပရိုဂရမ်များနှင့် အချက်အလက် တိုက်ရိုက်ဖလားလို့ရသည်။",
   "app_page_privacy_no_extra_title": "ထပ်ဆင့်ဝင်ရောက်ခွင့် မတောင်းဆိုပါ",
-  "app_page_privacy_no_extra_detail": "ဤအက်ပ်သည် သင့်ဖိုင်များ၊ ကိရိယာများနှင့် အင်တာနက်မှ သီးခြားဆက်လက်ရှိနေပါသည်။"
+  "app_page_privacy_no_extra_detail": "ဤအက်ပ်သည် သင့်ဖိုင်များ၊ ကိရိယာများနှင့် အင်တာနက်မှ သီးခြားဆက်လက်ရှိနေပါသည်။",
+  "badge_tooltip_flatpark_verified": "FlatPark၊ ရေးဆွဲသူမှ အတည်ပြုထားသည်"
 }

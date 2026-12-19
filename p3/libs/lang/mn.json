@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "Бусад апптай ажиллана",
   "app_page_privacy_shared_apps_detail": "Компьютер дээрх бусад программтай шууд мэдээлэл солилцож чадна.",
   "app_page_privacy_no_extra_title": "Нэмэлт хандалт хүсээгүй",
-  "app_page_privacy_no_extra_detail": "Энэ апп таны файл, төхөөрөмж, интернетээс тусгаарлагдсан хэвээр байна."
+  "app_page_privacy_no_extra_detail": "Энэ апп таны файл, төхөөрөмж, интернетээс тусгаарлагдсан хэвээр байна.",
+  "badge_tooltip_flatpark_verified": "FlatPark, хөгжүүлэгч баталгаажуулсан"
 }

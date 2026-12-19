@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "Töötab koos teiste rakendustega",
   "app_page_privacy_shared_apps_detail": "Saab teiste programmidega otse teavet vahetada.",
   "app_page_privacy_no_extra_title": "Lisajuurdepääsu ei taotleta",
-  "app_page_privacy_no_extra_detail": "See rakendus jääb eraldatuks teie failidest, seadmetest ja internetist."
+  "app_page_privacy_no_extra_detail": "See rakendus jääb eraldatuks teie failidest, seadmetest ja internetist.",
+  "badge_tooltip_flatpark_verified": "FlatPark, arendaja kinnitatud"
 }

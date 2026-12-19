@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "Funguje s inými aplikáciami",
   "app_page_privacy_shared_apps_detail": "Môže priamo vymieňať informácie s inými programami vo vašom počítači.",
    "app_page_privacy_no_extra_title": "Nepožaduje žiadny ďalší prístup",
-   "app_page_privacy_no_extra_detail": "Táto aplikácia zostáva oddelená od vašich súborov, zariadení a internetu."
+   "app_page_privacy_no_extra_detail": "Táto aplikácia zostáva oddelená od vašich súborov, zariadení a internetu.",
+  "badge_tooltip_flatpark_verified": "FlatPark, overené vývojárom"
 }

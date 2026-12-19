@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "کار با سایر برنامهها",
   "app_page_privacy_shared_apps_detail": "می‌تواند با سایر نرم افزارهای روی میز کار شما ارتباط برقرار کند.",
   "app_page_privacy_no_extra_title": "درخواست دسترسی اضافی نشده است",
-  "app_page_privacy_no_extra_detail": "این برنامه از فایلها، دستگاهها و اینترنت شما جدا باقی میماند."
+  "app_page_privacy_no_extra_detail": "این برنامه از فایلها، دستگاهها و اینترنت شما جدا باقی میماند.",
+  "badge_tooltip_flatpark_verified": "FlatPark، تأییدشده توسط توسعه‌دهنده"
 }

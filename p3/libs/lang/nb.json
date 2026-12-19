@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "Samarbeider med andre apper",
   "app_page_privacy_shared_apps_detail": "Kan utveksle informasjon direkte med andre programmer på datamaskinen din.",
   "app_page_privacy_no_extra_title": "Ingen ekstra tilgang forespurt",
-  "app_page_privacy_no_extra_detail": "Denne appen forblir adskilt fra filene, enhetene og internett ditt."
+  "app_page_privacy_no_extra_detail": "Denne appen forblir adskilt fra filene, enhetene og internett ditt.",
+  "badge_tooltip_flatpark_verified": "FlatPark, verifisert av utvikleren"
 }

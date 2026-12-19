@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "Hoạt động với ứng dụng khác",
   "app_page_privacy_shared_apps_detail": "Có thể trao đổi thông tin trực tiếp với các chương trình khác trên máy tính của bạn.",
   "app_page_privacy_no_extra_title": "Không yêu cầu quyền truy cập bổ sung",
-  "app_page_privacy_no_extra_detail": "Ứng dụng này vẫn tách biệt với tệp, thiết bị và Internet của bạn."
+  "app_page_privacy_no_extra_detail": "Ứng dụng này vẫn tách biệt với tệp, thiết bị và Internet của bạn.",
+  "badge_tooltip_flatpark_verified": "FlatPark, đã được nhà phát triển xác minh"
 }

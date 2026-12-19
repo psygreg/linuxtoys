@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "Együttműködik más alkalmazásokkal",
   "app_page_privacy_shared_apps_detail": "Képes közvetlenül információt cserélni más programokkal a számítógépén.",
   "app_page_privacy_no_extra_title": "Nincs további hozzáférés kérve",
-  "app_page_privacy_no_extra_detail": "Ez az alkalmazás elkülönül a fájljaitól, eszközeitől és az internettől."
+  "app_page_privacy_no_extra_detail": "Ez az alkalmazás elkülönül a fájljaitól, eszközeitől és az internettől.",
+  "badge_tooltip_flatpark_verified": "FlatPark, fejlesztő által ellenőrzött"
 }

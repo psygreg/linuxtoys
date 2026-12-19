@@ -28,10 +28,11 @@ from pathlib import Path
 from . import popularity
 from . import snap_catalog, homebrew_catalog, appimage_catalog
 from . import _catalog_rs as _catalog_rs
+from . import flatpark_verified
 from .compat import get_linuxtoys_cache_dir
 
 
-CACHE_SCHEMA = 28
+CACHE_SCHEMA = 29
 CACHE_MAX_AGE = 14 * 24 * 60 * 60
 CHECKPOINT_EVERY = 100
 
@@ -43,6 +44,7 @@ EXTENSIONS_PATH = CACHE_DIR / "extensions.json"
 PARTIAL_PATH = CACHE_DIR / "native.partial.json"
 SNAP_CATALOG_PATH = CACHE_DIR / "snap.json"
 APPIMAGE_CATALOG_PATH = CACHE_DIR / "appimage-feed.json"
+FLATPARK_APPROVED_PATH = CACHE_DIR / "flatpark-approved.json"
 SOURCE_INVENTORY_PATH = CACHE_DIR / "source-inventory.json"
 ODRS_RATED_PATH = Path(os.path.expanduser("~/.config/linuxtoys/odrs-ratings.json"))
 ODRS_SUBMIT_URL = "https://odrs.gnome.org/1.0/reviews/api/submit"
@@ -1430,14 +1432,25 @@ def _flatpak_appstream_sources():
     return sources
 
 
-def _load_flatpak_components(generation, *, starter=False):
+def _load_flatpak_components(generation, *, starter=False, force=False):
     """Parse local Flatpak AppStream catalogs directly into the Rust generation."""
     if not _flatpak_supported_host():
         return []
 
+    sources = list(_flatpak_appstream_sources())
+    flatpark_sources = [
+        str(source.get("remote", "")).casefold() == "flatpark"
+        for source in sources
+    ]
+    approved_ids = []
+    if not starter and any(flatpark_sources):
+        approved_ids = flatpark_verified.load_or_refresh(
+            FLATPARK_APPROVED_PATH, force=force
+        )
+
     source_keys = []
     now = int(time.time())
-    for source in _flatpak_appstream_sources():
+    for source, is_flatpark in zip(sources, flatpark_sources):
         source_keys.append(
             f"flatpak:{source['scope']}:{source['installation']}:{source['remote']}:{source['arch']}"
         )
@@ -1452,6 +1465,8 @@ def _load_flatpak_components(generation, *, starter=False):
             "appstream_dir": os.fspath(source.get("appstream_dir", "")),
             "media_baseurl": "",
         }
+        if is_flatpark:
+            rust_source["flatpark_approved_ids"] = approved_ids
         generation.add_flatpak_source(
             os.fspath(source["xml_path"]),
             json.dumps(rust_source, ensure_ascii=False, separators=(",", ":")),
@@ -1704,6 +1719,9 @@ def _source_fingerprints():
     result = {
         "native": native,
         "flatpak": _flatpak_source_fingerprint(),
+        "flatpark_approved": flatpark_verified.snapshot_fingerprint(
+            FLATPARK_APPROVED_PATH
+        ),
         "snap": _snap_source_fingerprint(),
         "homebrew": homebrew_catalog.fingerprint(),
     }
@@ -1720,6 +1738,7 @@ def _default_state():
         "sources": {
             "native": {"complete": False, "updated": 0, "fingerprint": ""},
             "flatpak": {"complete": False, "updated": 0, "fingerprint": ""},
+            "flatpark_approved": {"complete": False, "updated": 0, "fingerprint": ""},
             "snap": {"complete": False, "updated": 0, "fingerprint": ""},
             "homebrew": {"complete": False, "updated": 0, "fingerprint": ""},
         },
@@ -1766,9 +1785,25 @@ def cache_needs_refresh(now=None) -> bool:
     # only repository definitions and local AppStream metadata are stat'ed.
     current = _source_fingerprints()
     sources = state.get("sources", {})
+    has_flatpark = any(
+        str(source.get("remote", "")).casefold() == "flatpark"
+        for source in _flatpak_appstream_sources()
+    )
+    flatpark_updated = float(
+        sources.get("flatpark_approved", {}).get("updated", 0) or 0
+    )
     return (
         current["native"] != sources.get("native", {}).get("fingerprint")
         or current["flatpak"] != sources.get("flatpak", {}).get("fingerprint")
+        or current["flatpark_approved"]
+        != sources.get("flatpark_approved", {}).get("fingerprint")
+        or (
+            has_flatpark
+            and (
+                flatpark_updated <= 0
+                or now - flatpark_updated >= flatpark_verified.TTL_SECONDS
+            )
+        )
         or current["snap"] != sources.get("snap", {}).get("fingerprint")
     )
 
@@ -1974,7 +2009,7 @@ def refresh_cache(force=False, status_callback=None, *, starter=False):
 
             _refresh_missing_flatpak_appstream()
             _progress("reading Flatpak AppStream catalogs...")
-            _flatpak_catalog_sources = _load_flatpak_components(generation)
+            _flatpak_catalog_sources = _load_flatpak_components(generation, force=force)
 
             # Snap Store metadata is normalized into the same source-neutral catalog.
             # A failed refresh retains the previous Snap snapshot and never blocks
@@ -2051,6 +2086,11 @@ def refresh_cache(force=False, status_callback=None, *, starter=False):
                 "complete": True,
                 "updated": now,
                 "fingerprint": fingerprints["flatpak"],
+            }
+            state["sources"]["flatpark_approved"] = {
+                "complete": True,
+                "updated": now,
+                "fingerprint": fingerprints["flatpark_approved"],
             }
             state["sources"]["snap"] = {
                 "complete": True,

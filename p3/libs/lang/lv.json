@@ -916,5 +916,6 @@
   "app_page_privacy_usb_devices_detail": "Var izmantot datoram pievienotās USB ierīces.",
   "app_page_privacy_usb_devices_title": "USB ierīces",
   "app_page_privacy_user_accounts_detail": "Var skatīt konta datus vai mainīt pieteikšanās veidu.",
-  "app_page_privacy_user_accounts_title": "Lietotāju konti"
+  "app_page_privacy_user_accounts_title": "Lietotāju konti",
+  "badge_tooltip_flatpark_verified": "FlatPark, izstrādātāja apstiprināts"
 }

@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "Radi sa drugim aplikacijama",
   "app_page_privacy_shared_apps_detail": "Može direktno da razmenjuje informacije sa drugim programima na vašem računaru.",
    "app_page_privacy_no_extra_title": "Ne traži dodatni pristup",
-   "app_page_privacy_no_extra_detail": "Ova aplikacija ostaje izdvojena od vaših fajlova, uređaja i interneta."
+   "app_page_privacy_no_extra_detail": "Ova aplikacija ostaje izdvojena od vaših fajlova, uređaja i interneta.",
+  "badge_tooltip_flatpark_verified": "FlatPark, потврђено од стране програмера"
 }

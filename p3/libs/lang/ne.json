@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "अन्य एपहरूसँग काम गर्छ",
   "app_page_privacy_shared_apps_detail": "कम्प्युटरका अन्य प्रोग्रामहरूसँग प्रत्यक्ष रूपमा जानकारी आदानप्रदान गर्न सक्छ।",
   "app_page_privacy_no_extra_title": "थप पहुँच अनुरोध गरिएको छैन",
-  "app_page_privacy_no_extra_detail": "यो एप तपाईंका फाइल, उपकरण र इन्टरनेटबाट अलग रहन्छ。"
+  "app_page_privacy_no_extra_detail": "यो एप तपाईंका फाइल, उपकरण र इन्टरनेटबाट अलग रहन्छ。",
+  "badge_tooltip_flatpark_verified": "FlatPark, विकासकर्ताद्वारा प्रमाणित"
 }

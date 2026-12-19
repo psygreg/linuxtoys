@@ -917,5 +917,6 @@
   "app_page_privacy_shared_apps_title": "Trabalha com outros aplicativos",
   "app_page_privacy_shared_apps_detail": "Pode trocar informações diretamente com outros programas do computador.",
   "app_page_privacy_no_extra_title": "Nenhum acesso extra solicitado",
-  "app_page_privacy_no_extra_detail": "Este aplicativo permanece separado de seus arquivos, dispositivos e da internet."
+  "app_page_privacy_no_extra_detail": "Este aplicativo permanece separado de seus arquivos, dispositivos e da internet.",
+  "badge_tooltip_flatpark_verified": "FlatPark, verificado pelo desenvolvedor"
 }

@@ -916,5 +916,6 @@
   "app_page_privacy_usb_devices_detail": "コンピューターに接続された USB デバイスを使用できます。",
   "app_page_privacy_usb_devices_title": "USB デバイス",
   "app_page_privacy_user_accounts_detail": "アカウントの詳細を表示したり、サインイン方法を変更したりできます。",
-  "app_page_privacy_user_accounts_title": "ユーザーアカウント"
+  "app_page_privacy_user_accounts_title": "ユーザーアカウント",
+  "badge_tooltip_flatpark_verified": "FlatPark、開発者確認済み"
 }

@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "Hufanya kazi na programu nyingine",
   "app_page_privacy_shared_apps_detail": "Inaweza kubadilishana taarifa moja kwa moja na programu nyingine kwenye kompyuta yako.",
    "app_page_privacy_no_extra_title": "Hakuna ufikiaji wa ziada unaoombwa",
-   "app_page_privacy_no_extra_detail": "Programu hii inabaki kutengwa na faili zako, vifaa na mtandao."
+   "app_page_privacy_no_extra_detail": "Programu hii inabaki kutengwa na faili zako, vifaa na mtandao.",
+  "badge_tooltip_flatpark_verified": "FlatPark, imethibitishwa na msanidi programu"
 }

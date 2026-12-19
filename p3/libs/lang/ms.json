@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "Bekerja dengan aplikasi lain",
   "app_page_privacy_shared_apps_detail": "Boleh bertukar maklumat terus dengan program lain pada komputer anda.",
   "app_page_privacy_no_extra_title": "Tiada akses tambahan diminta",
-  "app_page_privacy_no_extra_detail": "Aplikasi ini kekal berasingan daripada fail, peranti dan internet anda."
+  "app_page_privacy_no_extra_detail": "Aplikasi ini kekal berasingan daripada fail, peranti dan internet anda.",
+  "badge_tooltip_flatpark_verified": "FlatPark, disahkan pembangun"
 }

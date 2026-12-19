@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "Бо барномаҳои дигар кор мекунад",
   "app_page_privacy_shared_apps_detail": "Метавонад мустақиман бо дигар барномаҳои компютери шумо иттилоот мубодила кунад.",
   "app_page_privacy_no_extra_title": "Дастрасии иловагӣ пурсида нашудааст",
-  "app_page_privacy_no_extra_detail": "Ин барнома аз файлҳо, дастгоҳҳо ва интернети шумо ҷудо мемонад."
+  "app_page_privacy_no_extra_detail": "Ин барнома аз файлҳо, дастгоҳҳо ва интернети шумо ҷудо мемонад.",
+  "badge_tooltip_flatpark_verified": "FlatPark, аз ҷониби таҳиягар тасдиқ шудааст"
 }

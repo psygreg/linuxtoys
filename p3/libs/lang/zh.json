@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "与其他应用协作",
   "app_page_privacy_shared_apps_detail": "可以直接与计算机上的其他程序交换信息。",
   "app_page_privacy_no_extra_title": "未请求额外权限",
-  "app_page_privacy_no_extra_detail": "此应用保持与您的文件、设备和互联网隔离。"
+  "app_page_privacy_no_extra_detail": "此应用保持与您的文件、设备和互联网隔离。",
+  "badge_tooltip_flatpark_verified": "FlatPark，已通过开发者验证"
 }

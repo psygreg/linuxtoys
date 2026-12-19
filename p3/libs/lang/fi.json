@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "Toimii muiden sovellusten kanssa",
   "app_page_privacy_shared_apps_detail": "Voi vaihtaa tietoja suoraan muiden tietokoneellasi olevien ohjelmien kanssa.",
   "app_page_privacy_no_extra_title": "Ei ylimääräisiä käyttöoikeuksia pyydetty",
-  "app_page_privacy_no_extra_detail": "Tämä sovellus pysyy erillään tiedostoistasi, laitteistasi ja internetistä."
+  "app_page_privacy_no_extra_detail": "Tämä sovellus pysyy erillään tiedostoistasi, laitteistasi ja internetistä.",
+  "badge_tooltip_flatpark_verified": "FlatPark, kehittäjän vahvistama"
 }

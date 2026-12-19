@@ -916,5 +916,6 @@
   "app_page_privacy_usb_devices_detail": "Gali naudoti prie kompiuterio prijungtus USB įrenginius.",
   "app_page_privacy_usb_devices_title": "USB įrenginiai",
   "app_page_privacy_user_accounts_detail": "Gali peržiūrėti paskyros duomenis arba pakeisti prisijungimo būdą.",
-  "app_page_privacy_user_accounts_title": "Naudotojų paskyros"
+  "app_page_privacy_user_accounts_title": "Naudotojų paskyros",
+  "badge_tooltip_flatpark_verified": "FlatPark, patvirtinta kūrėjo"
 }

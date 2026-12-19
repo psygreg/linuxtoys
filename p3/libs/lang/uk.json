@@ -916,5 +916,6 @@
   "app_page_privacy_usb_devices_detail": "Може використовувати USB-пристрої, підключені до вашого комп'ютера.",
   "app_page_privacy_usb_devices_title": "USB-пристрої",
   "app_page_privacy_user_accounts_detail": "Може переглядати дані облікового запису або змінювати спосіб входу.",
-  "app_page_privacy_user_accounts_title": "Облікові записи"
+  "app_page_privacy_user_accounts_title": "Облікові записи",
+  "badge_tooltip_flatpark_verified": "FlatPark, підтверджено розробником"
 }

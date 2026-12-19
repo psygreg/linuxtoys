@@ -916,5 +916,6 @@
   "app_page_privacy_shared_apps_title": "Fungerar med andra appar",
   "app_page_privacy_shared_apps_detail": "Kan utbyta information direkt med andra program på din dator.",
    "app_page_privacy_no_extra_title": "Ingen extra åtkomst begärs",
-   "app_page_privacy_no_extra_detail": "Den här appen förblir åtskild från dina filer, enheter och internet."
+   "app_page_privacy_no_extra_detail": "Den här appen förblir åtskild från dina filer, enheter och internet.",
+  "badge_tooltip_flatpark_verified": "FlatPark, verifierad av utvecklaren"
 }

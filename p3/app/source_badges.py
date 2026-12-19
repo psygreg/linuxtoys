@@ -25,6 +25,10 @@ _BADGE_TOOLTIPS = {
         "badge_tooltip_flathub_verified",
         "Flathub, developer verified",
     ),
+    "verified-flatpark": (
+        "badge_tooltip_flatpark_verified",
+        "FlatPark, developer verified",
+    ),
     "distros/linuxtoys": (
         "badge_tooltip_curated",
         "Curated by LinuxToys",
