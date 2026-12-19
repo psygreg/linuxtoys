@@ -1,8 +1,6 @@
 import sys
 import time
 import traceback
-import requests
-from requests.exceptions import ConnectionError, Timeout
 import json
 from io import StringIO
 from pathlib import Path
@@ -747,6 +745,9 @@ def _clear_cached_app_token() -> None:
 
 def _bootstrap_app_token() -> str:
     """Fetch an expiring app token bound to this installation ID."""
+    import requests
+    from requests.exceptions import ConnectionError, Timeout
+
     cached = _get_cached_app_token()
     if cached:
         return cached
@@ -779,6 +780,9 @@ def _bootstrap_app_token() -> str:
 
 
 def _authenticate() -> tuple[str, float]:
+    import requests
+    from requests.exceptions import ConnectionError, Timeout
+
     global _app_token
 
     try:
@@ -1025,6 +1029,9 @@ def submit_issue(
             already-reported current-run log for that feature is blocked and
             reported back as ``{"duplicate": True, ...}``.
     """
+    import requests
+    from requests.exceptions import ConnectionError, Timeout
+
     # Reject reports from outdated releases. Development builds bypass this
     # guard, and version-check failures fail open so reporting still works if
     # the release service is temporarily unavailable.

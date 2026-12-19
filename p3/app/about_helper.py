@@ -1,6 +1,5 @@
 from .gtk_common import Gtk, GdkPixbuf, GLib
 import os
-import requests
 import threading
 import random
 from . import get_app_resource_path, get_icon_path, compat
@@ -277,6 +276,8 @@ class AboutDialog:
         
     def _load_contributors(self):
         """Loads contributors from GitHub API in background thread"""
+        import requests
+
         try:
             response = requests.get(
                 "https://api.github.com/repos/psygreg/linuxtoys/contributors",

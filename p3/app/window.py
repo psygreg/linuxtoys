@@ -9,7 +9,6 @@ import sys
 import time
 
 from . import (
-    action_registry,
     architecture,
     appstream_cache,
     disk_space,
@@ -2538,6 +2537,8 @@ class AppWindow(
         return False
 
     def _appstream_registry_managed(self, info):
+        from . import action_registry
+
         registry_data = action_registry.parse_registry_file()
         candidates = (
             str(info.get("registry_name", "") or "").strip(),
@@ -2678,6 +2679,8 @@ class AppWindow(
 
     def _get_appstream_install_state(self, info):
         """Resolve AppStream page state from this session first, then the registry."""
+        from . import action_registry
+
         if info.get("appstream_source") == "nix":
             return nix_queue.install_state(info)
         appstream_id = str(info.get("appstream_id", "") or "").strip()
@@ -5654,6 +5657,8 @@ class AppWindow(
 
     def _run_single_script_install(self, info, close_app_page=False):
         """Run the normal single-entry confirmation and terminal-view flow."""
+        from . import action_registry
+
         if info.get("appstream_source") == "nix":
             try:
                 nix_queue.add(info, action="install")

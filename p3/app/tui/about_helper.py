@@ -1,6 +1,5 @@
 from pathlib import Path
 
-import requests
 from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
@@ -139,6 +138,7 @@ class AboutWidget(Widget):
 
     @work(exclusive=True, thread=True)
     def _load_contributor_lts(self) -> None:
+        import requests
         try:
             response = requests.get(
                 "https://api.github.com/repos/psygreg/linuxtoys/contributors",

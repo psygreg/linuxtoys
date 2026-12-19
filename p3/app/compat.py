@@ -767,39 +767,40 @@ def get_gpu_compat_keys():
            set: Set of GPU compatibility keys ('gpu', 'gpu-amd', 'gpu-intel',
                'gpu-nvidia', 'gpu-rocm', 'gpu-rusticl', 'gpu-xe', 'hybridgpu')
     """
-    import subprocess
-
     keys = set()
 
-    # lspci output carries friendly device names, but the probe must never be
-    # all-or-nothing: a missing lspci (pciutils removed) or a missing hwdata
-    # ID database (lspci then exits 0 with numeric-only output) must not
-    # silently report "no GPU", which would hide every '# gpu:' script from
-    # the catalog. Each source is isolated; sysfs vendor IDs are the fallback.
-    lspci_output = ""
+    # Read PCI vendor IDs from sysfs first: it is always present and avoids a
+    # lspci process spawn on the startup path. Fall back to lspci only when
+    # sysfs reports no known display vendor, because lspci's friendly names
+    # can still identify GPUs whose vendor file is unavailable or unexpected.
+    vendors = set()
     try:
-        result = subprocess.run(["lspci"], capture_output=True, text=True, timeout=10)
-        lspci_output = result.stdout.lower()
+        vendors = _sysfs_gpu_vendor_ids()
     except Exception:
         pass
-
-    has_amd = "radeon" in lspci_output or "rx" in lspci_output
-    has_intel = False
-    has_nvidia = "nvidia" in lspci_output
-
-    # Check Intel GPU by ensuring 'intel' and ('vga' or '3d') are in the same line
-    for line in lspci_output.split("\n"):
-        if "intel" in line and ("vga" in line or "3d" in line):
-            has_intel = True
-            break
+    has_nvidia = "0x10de" in vendors
+    has_amd = "0x1002" in vendors
+    has_intel = "0x8086" in vendors
 
     if not (has_amd or has_intel or has_nvidia):
-        # lspci unavailable or unresolvable (no ID database); detect display
-        # controllers from sysfs PCI vendor IDs instead.
-        vendors = _sysfs_gpu_vendor_ids()
-        has_nvidia = "0x10de" in vendors
-        has_amd = "0x1002" in vendors
-        has_intel = "0x8086" in vendors
+        import subprocess
+
+        lspci_output = ""
+        try:
+            result = subprocess.run(["lspci"], capture_output=True, text=True, timeout=10)
+            lspci_output = result.stdout.lower()
+        except Exception:
+            pass
+
+        has_amd = "radeon" in lspci_output or "rx" in lspci_output
+        has_intel = False
+        has_nvidia = "nvidia" in lspci_output
+
+        # Check Intel GPU by ensuring 'intel' and ('vga' or '3d') are in the same line
+        for line in lspci_output.split("\n"):
+            if "intel" in line and ("vga" in line or "3d" in line):
+                has_intel = True
+                break
 
     if has_amd or has_intel or has_nvidia:
         keys.add("gpu")

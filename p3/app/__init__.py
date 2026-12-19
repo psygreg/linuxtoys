@@ -65,10 +65,18 @@ def get_icon_path(icon_name):
     _icon_path_cache[icon_name] = result
     return result
 
+def __getattr__(name: str):
+    """Lazily expose the skills fetcher without importing it at startup."""
+    if name == "skills_fetcher":
+        import importlib
+        try:
+            module = importlib.import_module(f"{__name__}.skills_fetcher")
+        except ImportError:
+            module = None
+        globals()[name] = module
+        return module
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 # Make these functions available at package level
 __all__ = ['get_app_resource_path', 'get_icon_path']
-
-try:
-    from . import skills_fetcher
-except ImportError:
-    skills_fetcher = None
