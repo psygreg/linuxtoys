@@ -16,6 +16,7 @@ from . import (
     appstream_cache,
     appstream_extensions,
     flatpak_privacy,
+    snap_privacy,
     flatpak_residue,
     gui_rs,
     gtk_dialogs,
@@ -355,45 +356,73 @@ class AppPageView(Gtk.Box):
             else:
                 self._last_content_widget = self._privacy_fallback_widget
 
+    def _flatpak_privacy_entry(self):
+        selected = dict(self._selected_install_info or {})
+        if flatpak_privacy.supported_remote(selected) is not None:
+            return selected
+        candidates = [self.script_info]
+        candidates.extend(
+            option
+            for option in (self.script_info.get("source_options") or ())
+            if isinstance(option, dict)
+        )
+        for option in candidates:
+            if flatpak_privacy.supported_remote(option) is not None:
+                return dict(option)
+        return None
+
     def _refresh_privacy_notice(self):
         holder = self._privacy_holder
         if holder is None:
             return
         self._privacy_request_generation += 1
         generation = self._privacy_request_generation
-        entry = dict(self._selected_install_info or {})
-        source_key = self._source_key(entry)
         self._clear_privacy_notice()
-        self._privacy_source_key = source_key
-        if flatpak_privacy.supported_remote(entry) is None:
-            self._schedule_featured_fill()
+
+        flatpak_entry = self._flatpak_privacy_entry()
+        if flatpak_entry is not None:
+            entry = flatpak_entry
+            source_key = self._source_key(entry)
+            self._privacy_source_key = source_key
+
+            def worker():
+                try:
+                    payload = flatpak_privacy.fetch_notice(entry)
+                except Exception as exc:
+                    print(f"Flatpak privacy metadata lookup failed: {exc}", flush=True)
+                    payload = None
+                GLib.idle_add(
+                    self._finish_privacy_notice,
+                    generation,
+                    source_key,
+                    payload,
+                )
+
+            threading.Thread(
+                target=worker,
+                daemon=True,
+                name="linuxtoys-flatpak-privacy-probe",
+            ).start()
             return
 
-        def worker():
-            try:
-                payload = flatpak_privacy.fetch_notice(entry)
-            except Exception as exc:
-                print(f"Flatpak privacy metadata lookup failed: {exc}", flush=True)
-                payload = None
-            GLib.idle_add(
-                self._finish_privacy_notice,
-                generation,
-                source_key,
-                payload,
-            )
-
-        threading.Thread(
-            target=worker,
-            daemon=True,
-            name="linuxtoys-flatpak-privacy-probe",
-        ).start()
+        entry = dict(self._selected_install_info or {})
+        source_key = self._source_key(entry)
+        self._privacy_source_key = source_key
+        payload = snap_privacy.notice_payload(entry)
+        if payload is None:
+            self._schedule_featured_fill()
+            return
+        GLib.idle_add(self._finish_privacy_notice, generation, source_key, payload)
 
     def _finish_privacy_notice(self, generation, source_key, payload):
         if self._destroyed or generation != self._privacy_request_generation:
             return False
         if source_key != self._privacy_source_key:
             return False
-        if source_key != self._source_key(self._selected_install_info or {}):
+        expected = self._flatpak_privacy_entry()
+        if expected is None:
+            expected = dict(self._selected_install_info or {})
+        if source_key != self._source_key(expected):
             return False
         holder = self._privacy_holder
         if holder is None:
@@ -414,7 +443,7 @@ class AppPageView(Gtk.Box):
                 on_toggle=self._schedule_featured_fill,
             )
         except Exception as exc:
-            print(f"Flatpak privacy notice failed: {exc}", flush=True)
+            print(f"Privacy notice failed: {exc}", flush=True)
             populated = False
         if not populated:
             self._clear_privacy_notice()
