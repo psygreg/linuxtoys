@@ -917,5 +917,6 @@
   "app_page_privacy_usb_devices_title": "ອຸປະກອນ USB",
   "app_page_privacy_user_accounts_detail": "ສາມາດເບິ່ງລາຍລະອຽດບັນຊີ ຫຼື ປ່ຽນວິທີເຂົ້າສູ່ລະບົບຂອງທ່ານໄດ້.",
   "app_page_privacy_user_accounts_title": "ບັນຊີຜູ້ໃຊ້",
-  "badge_tooltip_flatpark_verified": "FlatPark, ຢືນຢັນໂດຍນັກພັດທະນາ"
+  "badge_tooltip_flatpark_verified": "FlatPark, ຢືນຢັນໂດຍນັກພັດທະນາ",
+  "badge_tooltip_snap_verified": "Snap Store, ຜູ້ເຜີຍແຜ່ທີ່ໄດ້ຮັບການຢືນຢັນ"
 }

@@ -917,5 +917,6 @@
   "app_page_privacy_shared_apps_detail": "Maaari itong magpalitan ng impormasyon nang direkta sa ibang programa sa iyong computer.",
   "app_page_privacy_no_extra_title": "Walang karagdagang access na hiniling",
   "app_page_privacy_no_extra_detail": "Nanatiling hiwalay ang app na ito sa iyong mga file, device at sa internet.",
-  "badge_tooltip_flatpark_verified": "FlatPark, beripikado ng developer"
+  "badge_tooltip_flatpark_verified": "FlatPark, beripikado ng developer",
+  "badge_tooltip_snap_verified": "Snap Store, beripikadong publisher"
 }

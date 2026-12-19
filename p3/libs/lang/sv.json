@@ -915,7 +915,8 @@
   "app_page_privacy_other_apps_broad_detail": "Kan kommunicera med andra program på ditt skrivbord, inklusive tjänster som sparar personlig information.",
   "app_page_privacy_shared_apps_title": "Fungerar med andra appar",
   "app_page_privacy_shared_apps_detail": "Kan utbyta information direkt med andra program på din dator.",
-   "app_page_privacy_no_extra_title": "Ingen extra åtkomst begärs",
-   "app_page_privacy_no_extra_detail": "Den här appen förblir åtskild från dina filer, enheter och internet.",
-  "badge_tooltip_flatpark_verified": "FlatPark, verifierad av utvecklaren"
+  "app_page_privacy_no_extra_title": "Ingen extra åtkomst begärs",
+  "app_page_privacy_no_extra_detail": "Den här appen förblir åtskild från dina filer, enheter och internet.",
+  "badge_tooltip_flatpark_verified": "FlatPark, verifierad av utvecklaren",
+  "badge_tooltip_snap_verified": "Snap Store, verifierad utgivare"
 }

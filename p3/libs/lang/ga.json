@@ -917,5 +917,6 @@
   "app_page_privacy_shared_apps_detail": "Is féidir faisnéis a mhalartú go díreach le cláir eile ar do ríomhaire.",
   "app_page_privacy_no_extra_title": "Gan rochtain bhreise iarrtha",
   "app_page_privacy_no_extra_detail": "Fanann an aip seo ar leithligh ó do chomhaid, gléasanna agus ón idirlíon.",
-  "badge_tooltip_flatpark_verified": "FlatPark, deimhnithe ag an bhforbróir"
+  "badge_tooltip_flatpark_verified": "FlatPark, deimhnithe ag an bhforbróir",
+  "badge_tooltip_snap_verified": "Snap Store, foilsitheoir deimhnithe"
 }

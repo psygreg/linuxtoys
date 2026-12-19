@@ -917,5 +917,6 @@
   "app_page_privacy_shared_apps_detail": "Може да обменя информация директно с други програми на компютъра ви.",
   "app_page_privacy_no_extra_title": "Не е поискан допълнителен достъп",
   "app_page_privacy_no_extra_detail": "Това приложение остава отделено от файловете, устройствата и интернет.",
-  "badge_tooltip_flatpark_verified": "FlatPark, потвърдено от разработчика"
+  "badge_tooltip_flatpark_verified": "FlatPark, потвърдено от разработчика",
+  "badge_tooltip_snap_verified": "Snap Store, потвърден издател"
 }

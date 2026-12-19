@@ -917,5 +917,6 @@
   "app_page_privacy_shared_apps_detail": "Կարող է անմիջապես տեղեկություններ փոխանակել ձեր համակարգչի այլ ծրագրերի հետ:",
   "app_page_privacy_no_extra_title": "Լրացուցիչ հասանելիություն չի պահանջվում",
   "app_page_privacy_no_extra_detail": "Այս հավելվածը մնում է առանձնացված ձեր ֆայլերից, սարքերից և ինտերնետից:",
-  "badge_tooltip_flatpark_verified": "FlatPark, ստուգված է ծրագրավորողի կողմից"
+  "badge_tooltip_flatpark_verified": "FlatPark, ստուգված է ծրագրավորողի կողմից",
+  "badge_tooltip_snap_verified": "Snap Store, հրատարակիչը հաստատված է"
 }

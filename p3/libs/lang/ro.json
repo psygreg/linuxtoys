@@ -915,7 +915,8 @@
   "app_page_privacy_other_apps_broad_detail": "Poate comunica cu alte programe de pe desktopul dumneavoastră, inclusiv servicii care păstrează date personale.",
   "app_page_privacy_shared_apps_title": "Lucrează cu alte aplicații",
   "app_page_privacy_shared_apps_detail": "Poate schimba informații direct cu alte programe de pe computerul dumneavoastră.",
-   "app_page_privacy_no_extra_title": "Nu solicită acces suplimentar",
-   "app_page_privacy_no_extra_detail": "Această aplicație rămâne separată de fișierele, dispozitivele și internetul dumneavoastră.",
-  "badge_tooltip_flatpark_verified": "FlatPark, verificat de dezvoltator"
+  "app_page_privacy_no_extra_title": "Nu solicită acces suplimentar",
+  "app_page_privacy_no_extra_detail": "Această aplicație rămâne separată de fișierele, dispozitivele și internetul dumneavoastră.",
+  "badge_tooltip_flatpark_verified": "FlatPark, verificat de dezvoltator",
+  "badge_tooltip_snap_verified": "Snap Store, editor verificat"
 }

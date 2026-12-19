@@ -142,6 +142,12 @@ def _publisher_name(value):
                    publisher.get("username") or publisher.get("name") or "").strip()
     return str(value.get("developer") or "").strip()
 
+def _publisher_verified(value):
+    publisher = value.get("publisher")
+    if not isinstance(publisher, dict):
+        return False
+    return str(publisher.get("validation") or "").strip().lower() == "verified"
+
 def _media(value):
     icon = ""
     screenshots = []
@@ -198,6 +204,7 @@ def normalize(value, category=""):
         "summary": str(value.get("summary") or "").strip(),
         "description_blocks": [{"type":"paragraph","spans":[{"text":str(value.get("description") or "").strip()}]}],
         "developer": _publisher_name(value),
+        "snap_verified": _publisher_verified(value),
         "icon": icon,
         "screenshots": screenshots,
         "categories": categories,
@@ -221,7 +228,11 @@ def load_or_refresh(cache_path, force=False):
         try:
             if time.time()-path.stat().st_mtime < CACHE_MAX_AGE:
                 data=json.loads(path.read_text(encoding="utf-8"))
-                if isinstance(data,list): return data
+                if isinstance(data,list) and all(
+                    isinstance(item,dict) and "snap_verified" in item
+                    for item in data
+                ):
+                    return data
         except (OSError,ValueError,TypeError):
             pass
     previous=[]

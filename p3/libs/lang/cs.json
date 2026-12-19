@@ -917,5 +917,6 @@
   "app_page_privacy_shared_apps_detail": "Může přímo vyměňovat informace s jinými programy v počítači.",
   "app_page_privacy_no_extra_title": "Nejsou vyžádány žádné další přístupy",
   "app_page_privacy_no_extra_detail": "Tato aplikace zůstává oddělena od vašich souborů, zařízení a internetu.",
-  "badge_tooltip_flatpark_verified": "FlatPark, ověřeno vývojářem"
+  "badge_tooltip_flatpark_verified": "FlatPark, ověřeno vývojářem",
+  "badge_tooltip_snap_verified": "Snap Store, ověřený vydavatel"
 }

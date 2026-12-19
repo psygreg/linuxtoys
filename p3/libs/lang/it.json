@@ -917,5 +917,6 @@
   "app_page_privacy_usb_devices_title": "Dispositivi USB",
   "app_page_privacy_user_accounts_detail": "Può visualizzare i dettagli dell'account o modificare la modalità di accesso.",
   "app_page_privacy_user_accounts_title": "Account utente",
-  "badge_tooltip_flatpark_verified": "FlatPark, verificato dallo sviluppatore"
+  "badge_tooltip_flatpark_verified": "FlatPark, verificato dallo sviluppatore",
+  "badge_tooltip_snap_verified": "Snap Store, editore verificato"
 }

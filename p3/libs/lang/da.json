@@ -917,5 +917,6 @@
   "app_page_privacy_shared_apps_detail": "Kan udveksle oplysninger direkte med andre programmer på din computer.",
   "app_page_privacy_no_extra_title": "Ingen ekstra adgang anmodet om",
   "app_page_privacy_no_extra_detail": "Denne app forbliver adskilt fra dine filer, enheder og internettet.",
-  "badge_tooltip_flatpark_verified": "FlatPark, verificeret af udvikleren"
+  "badge_tooltip_flatpark_verified": "FlatPark, verificeret af udvikleren",
+  "badge_tooltip_snap_verified": "Snap Store, verificeret udgiver"
 }

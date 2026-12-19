@@ -917,5 +917,6 @@
   "app_page_privacy_shared_apps_detail": "በኮምፒውተርዎ ላይ ካሉ ሌሎች ፕሮግራሞች ጋር በቀጥታ መረጃ መለዋወጥ ይችላል።",
   "app_page_privacy_no_extra_title": "ተጨማሪ መዳረሻ አልተጠየቀም",
   "app_page_privacy_no_extra_detail": "ይህ መተግበሪያ ከፋይሎችዎ፣ ከመሳሪያዎችዎ እና ከበይነመረብ ተለይቶ ይቆያል።",
-  "badge_tooltip_flatpark_verified": "FlatPark፣ በገንቢው የተረጋገጠ"
+  "badge_tooltip_flatpark_verified": "FlatPark፣ በገንቢው የተረጋገጠ",
+  "badge_tooltip_snap_verified": "Snap Store፣ በአታሚው የተረጋገጠ"
 }

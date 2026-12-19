@@ -917,5 +917,6 @@
   "app_page_privacy_shared_apps_detail": "Puede intercambiar información directamente con otros programas de tu ordenador.",
   "app_page_privacy_no_extra_title": "No se solicitan accesos adicionales",
   "app_page_privacy_no_extra_detail": "Esta app sigue separada de tus archivos, dispositivos e internet.",
-  "badge_tooltip_flatpark_verified": "FlatPark, verificado por el desarrollador"
+  "badge_tooltip_flatpark_verified": "FlatPark, verificado por el desarrollador",
+  "badge_tooltip_snap_verified": "Snap Store, editor verificado"
 }

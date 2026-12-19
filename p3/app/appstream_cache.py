@@ -32,7 +32,7 @@ from . import flatpark_verified
 from .compat import get_linuxtoys_cache_dir
 
 
-CACHE_SCHEMA = 29
+CACHE_SCHEMA = 30
 CACHE_MAX_AGE = 14 * 24 * 60 * 60
 CHECKPOINT_EVERY = 100
 

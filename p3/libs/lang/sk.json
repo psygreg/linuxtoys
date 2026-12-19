@@ -915,7 +915,8 @@
   "app_page_privacy_other_apps_broad_detail": "Môže komunikovať s inými programami na vašom desktope, vrátane služieb, ktoré uchovávajú osobné údaje.",
   "app_page_privacy_shared_apps_title": "Funguje s inými aplikáciami",
   "app_page_privacy_shared_apps_detail": "Môže priamo vymieňať informácie s inými programami vo vašom počítači.",
-   "app_page_privacy_no_extra_title": "Nepožaduje žiadny ďalší prístup",
-   "app_page_privacy_no_extra_detail": "Táto aplikácia zostáva oddelená od vašich súborov, zariadení a internetu.",
-  "badge_tooltip_flatpark_verified": "FlatPark, overené vývojárom"
+  "app_page_privacy_no_extra_title": "Nepožaduje žiadny ďalší prístup",
+  "app_page_privacy_no_extra_detail": "Táto aplikácia zostáva oddelená od vašich súborov, zariadení a internetu.",
+  "badge_tooltip_flatpark_verified": "FlatPark, overené vývojárom",
+  "badge_tooltip_snap_verified": "Snap Store, overený vydavateľ"
 }

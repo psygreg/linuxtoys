@@ -917,5 +917,6 @@
   "app_page_privacy_shared_apps_detail": "Getur skiptst á upplýsingum beint við önnur forrit í tölvunni þinni.",
   "app_page_privacy_no_extra_title": "Engin viðbótarheimild óskað",
   "app_page_privacy_no_extra_detail": "Þetta forrit er áfram aðskilið frá skrárnum þínum, tækjunum og internetinu.",
-  "badge_tooltip_flatpark_verified": "FlatPark, staðfest af hönnuði"
+  "badge_tooltip_flatpark_verified": "FlatPark, staðfest af hönnuði",
+  "badge_tooltip_snap_verified": "Snap Store, staðfestur útgefandi"
 }

@@ -917,5 +917,6 @@
   "app_page_privacy_shared_apps_detail": "يمكنه تبادل المعلومات مباشرة مع برامج أخرى على جهاز الكمبيوتر لديك.",
   "app_page_privacy_no_extra_title": "لم يُطلب أي وصول إضافي",
   "app_page_privacy_no_extra_detail": "يبقى هذا التطبيق معزولاً عن ملفاتك وأجهزتك والإنترنت.",
-  "badge_tooltip_flatpark_verified": "FlatPark، موثَّق من المطوّر"
+  "badge_tooltip_flatpark_verified": "FlatPark، موثَّق من المطوّر",
+  "badge_tooltip_snap_verified": "Snap Store، الناشر موثَّق"
 }

@@ -917,5 +917,6 @@
   "app_page_privacy_usb_devices_title": "USB cihazları",
   "app_page_privacy_user_accounts_detail": "Hesap ayrıntılarını görebilir veya oturum açma şeklinizi değiştirebilir.",
   "app_page_privacy_user_accounts_title": "Kullanıcı hesapları",
-  "badge_tooltip_flatpark_verified": "FlatPark, geliştirici tarafından doğrulanmış"
+  "badge_tooltip_flatpark_verified": "FlatPark, geliştirici tarafından doğrulanmış",
+  "badge_tooltip_snap_verified": "Snap Store, doğrulanmış yayıncı"
 }

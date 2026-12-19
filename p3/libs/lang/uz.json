@@ -917,5 +917,6 @@
   "app_page_privacy_shared_apps_detail": "Kompyuteringizdagi boshqa dasturlar bilan to'g'ridan-to'g'ri ma'lumot almashishi mumkin.",
   "app_page_privacy_no_extra_title": "Qo'shimcha kirish so'ralmadi",
   "app_page_privacy_no_extra_detail": "Bu ilova fayllaringiz, qurilmalaringiz va internetdan ajratilgan holda qoladi.",
-  "badge_tooltip_flatpark_verified": "FlatPark, dasturchi tomonidan tasdiqlangan"
+  "badge_tooltip_flatpark_verified": "FlatPark, dasturchi tomonidan tasdiqlangan",
+  "badge_tooltip_snap_verified": "Snap Store, tasdiqlangan nashriyotchi"
 }

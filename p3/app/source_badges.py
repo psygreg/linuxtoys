@@ -29,6 +29,7 @@ _BADGE_TOOLTIPS = {
         "badge_tooltip_flatpark_verified",
         "FlatPark, developer verified",
     ),
+    "verified-snap": ("badge_tooltip_snap_verified", "Snap Store, verified publisher"),
     "distros/linuxtoys": (
         "badge_tooltip_curated",
         "Curated by LinuxToys",

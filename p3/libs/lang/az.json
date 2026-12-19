@@ -917,5 +917,6 @@
   "app_page_privacy_shared_apps_detail": "Kompüterinizdəki digər proqramlarla birbaşa məlumat mübadiləsi edə bilər.",
   "app_page_privacy_no_extra_title": "Əlavə giriş tələb olunmur",
   "app_page_privacy_no_extra_detail": "Bu tətbiq fayllarınızdan, cihazlarınızdan və internetdən təcrid olaraq qalır.",
-  "badge_tooltip_flatpark_verified": "FlatPark، tərtibatçı tərəfindən təsdiqlənib"
+  "badge_tooltip_flatpark_verified": "FlatPark، tərtibatçı tərəfindən təsdiqlənib",
+  "badge_tooltip_snap_verified": "Snap Store, nəşriyyatçı tərəfindən təsdiqlənib"
 }

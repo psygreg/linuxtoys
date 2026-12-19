@@ -917,5 +917,6 @@
   "app_page_privacy_shared_apps_detail": "உங்கள் கணினியில் உள்ள பிற நிரல்களுடன் நேரடியாகத் தகவல் பரிமாற முடியும்.",
   "app_page_privacy_no_extra_title": "கூடுதல் அணுகல் கோரப்படவில்லை",
   "app_page_privacy_no_extra_detail": "இந்தச் செயலி உங்கள் கோப்புகள், சாதனங்கள் மற்றும் இணையத்திலிருந்து தனியாகவே இருக்கும்.",
-  "badge_tooltip_flatpark_verified": "FlatPark, டெவலப்பரால் சரிபார்க்கப்பட்டது"
+  "badge_tooltip_flatpark_verified": "FlatPark, டெவலப்பரால் சரிபார்க்கப்பட்டது",
+  "badge_tooltip_snap_verified": "Snap Store, சரிபார்க்கப்பட்ட வெளியீட்டாளர்"
 }

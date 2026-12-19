@@ -915,7 +915,8 @@
   "app_page_privacy_other_apps_broad_detail": "Mund të komunikojë me programe të tjera në desktopin tuaj, duke përfshirë shërbime që ruajnë të dhëna personale.",
   "app_page_privacy_shared_apps_title": "Funksionon me aplikacione të tjera",
   "app_page_privacy_shared_apps_detail": "Mund të shkëmbejë informacione direkt me programe të tjera në kompjuterin tuaj.",
-   "app_page_privacy_no_extra_title": "Nuk kërkohet qasje shtesë",
-   "app_page_privacy_no_extra_detail": "Ky aplikacion qëndron i ndarë nga skedarët, pajisjet dhe interneti juaj.",
-  "badge_tooltip_flatpark_verified": "FlatPark, verifikuar nga zhvilluesi"
+  "app_page_privacy_no_extra_title": "Nuk kërkohet qasje shtesë",
+  "app_page_privacy_no_extra_detail": "Ky aplikacion qëndron i ndarë nga skedarët, pajisjet dhe interneti juaj.",
+  "badge_tooltip_flatpark_verified": "FlatPark, verifikuar nga zhvilluesi",
+  "badge_tooltip_snap_verified": "Snap Store, botues i verifikuar"
 }
