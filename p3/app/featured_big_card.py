@@ -27,6 +27,29 @@ def _width_value(value):
     return width if width > 0 else None
 
 
+def scroll_wheel_step(event) -> int:
+    """Map a scroll event to +/-1, tolerating partial or mock events."""
+    if event is None:
+        return 0
+    direction = getattr(event, "direction", None)
+    if direction is None:
+        return 0
+    if direction == Gdk.ScrollDirection.SMOOTH:
+        try:
+            delta_y = float(getattr(event, "delta_y", 0.0) or 0.0)
+            delta_x = float(getattr(event, "delta_x", 0.0) or 0.0)
+        except (TypeError, ValueError, OverflowError):
+            return 0
+        if abs(delta_y) >= abs(delta_x):
+            return 1 if delta_y > 0 else (-1 if delta_y < 0 else 0)
+        return 1 if delta_x > 0 else (-1 if delta_x < 0 else 0)
+    if direction in (Gdk.ScrollDirection.DOWN, Gdk.ScrollDirection.RIGHT):
+        return 1
+    if direction in (Gdk.ScrollDirection.UP, Gdk.ScrollDirection.LEFT):
+        return -1
+    return 0
+
+
 def extract_screenshot_urls(script_info) -> list[str]:
     """Return ordered, deduplicated screenshot URLs from an entry."""
     if not isinstance(script_info, dict):
@@ -411,24 +434,7 @@ def build_featured_big_card(item_info, height, translations=None):
     def on_viewer_scroll(_widget, event):
         if len(urls) <= 1:
             return False
-        step = 0
-        if event.direction == Gdk.ScrollDirection.SMOOTH:
-            delta_y = float(getattr(event, "delta_y", 0.0) or 0.0)
-            delta_x = float(getattr(event, "delta_x", 0.0) or 0.0)
-            if abs(delta_y) >= abs(delta_x):
-                step = 1 if delta_y > 0 else (-1 if delta_y < 0 else 0)
-            else:
-                step = 1 if delta_x > 0 else (-1 if delta_x < 0 else 0)
-        elif event.direction in (
-            Gdk.ScrollDirection.DOWN,
-            Gdk.ScrollDirection.RIGHT,
-        ):
-            step = 1
-        elif event.direction in (
-            Gdk.ScrollDirection.UP,
-            Gdk.ScrollDirection.LEFT,
-        ):
-            step = -1
+        step = scroll_wheel_step(event)
         if not step:
             return False
         show_slide(state["index"] + step)

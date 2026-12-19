@@ -252,6 +252,25 @@ button.linuxtoys-sidebar-row-current:active {
 }
 .linuxtoys-featured-big-desc { opacity: 0.78; }
 
+.linuxtoys-category-sliders {
+    padding: 8px 32px 12px 32px;
+}
+.linuxtoys-category-slider {
+    padding: 0;
+}
+
+button.linuxtoys-category-slider-nav {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    font-size: 20px;
+}
+
+.linuxtoys-category-slider-counter {
+    font-size: 0.85em;
+    opacity: 0.72;
+}
+
 /* Right-side overlay drawer for utility views. Opaque surface with a border
    and shadow so grid content cannot bleed through the sliding panel. */
 .utility-sidebar {

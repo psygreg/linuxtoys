@@ -595,6 +595,15 @@ class ItemWidgetFactory:
         """Create a standalone Featured big card widget for staging."""
         return build_featured_big_card(item_info, featured_height, self.translations)
 
+    def create_category_slider_card(self, item_info, height):
+        """Create a standalone category-slider big card with wired actions."""
+        widget = build_featured_big_card(
+            item_info, height, self.translations
+        )
+        if widget is None:
+            return None
+        return self._finish_native_item_widget(widget, item_info, {})
+
     def update_native_featured_widget(self, widget, item_info):
         """Rebind one native ordinary Featured card in place."""
         spec = self._native_item_spec(item_info)

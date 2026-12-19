@@ -2379,6 +2379,7 @@ class AppWindow(
     def set_big_cards_enabled(self, enabled):
         """Apply the Featured big-card preference to the active views."""
         self.big_cards_enabled = bool(enabled)
+        self._apply_category_slider_preference()
         self._featured_layout_metrics = None
         self._featured_last_layout = None
         self._featured_row_budget_override = None
@@ -7064,6 +7065,9 @@ class AppWindow(
         # zero-rebuild, in-place refresh as the category cards.
         self._refresh_search_result_removable_states()
         self._refresh_featured_card_states()
+
+        if self.current_category_info is not None:
+            self._refresh_category_slider()
 
         # Card hierarchies now always contain a hidden removal control. Updating
         # state therefore requires no parser work, card reconstruction, or FlowBox

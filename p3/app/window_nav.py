@@ -10,6 +10,7 @@ from .updater.update_dialog import scripts_blocked_by_version
 from . import (
     app_page,
     appstream_parser,
+    category_slider,
     gtk_dialogs,
     nix_extensions,
     nix_hardware,
@@ -320,6 +321,156 @@ class NavCtl:
                 defer_initial=defer_initial,
                 animate_initial=False,
             )
+        self._refresh_category_slider(
+            view,
+            getattr(view, "_linuxtoys_category_info", None)
+            or self.current_category_info,
+        )
+
+    def _slider_item_is_installed(self, item_info):
+        """Return True when a slider item is already installed."""
+        return (
+            self._get_appstream_install_state(item_info) == "installed"
+            or bool(self._is_script_removable(item_info))
+        )
+
+    def _category_slider_enabled(self):
+        """Return whether category slider decks are allowed by the preference."""
+        return bool(getattr(self, "big_cards_enabled", False))
+
+    def _remove_category_slider(self, view):
+        """Tear down a category page's slider deck and stop its timers."""
+        if view is None:
+            return None
+        existing = getattr(view, "_linuxtoys_category_slider", None)
+        if existing is not None:
+            if existing.get_parent() is view:
+                view.remove(existing)
+            existing.destroy()
+        view._linuxtoys_category_slider = None
+        view._linuxtoys_category_slider_items = ()
+        return None
+
+    def _apply_category_slider_preference(self):
+        """Reconcile active and cached decks with the big-cards preference."""
+        if not self._category_slider_enabled():
+            for view in self.main_stack.get_children():
+                self._remove_category_slider(view)
+            return None
+        visible = self.main_stack.get_visible_child()
+        category_info = getattr(visible, "_linuxtoys_category_info", None)
+        if category_info and category_slider.supports_category_slider(category_info):
+            self._refresh_category_slider(visible, category_info)
+        return None
+
+    def _populate_category_slider(self, view, category_info=None):
+        """Refresh a category page's responsive slider deck in place."""
+        if view is None:
+            return None
+        if not self._category_slider_enabled():
+            return self._remove_category_slider(view)
+        category_info = (
+            category_info
+            or getattr(view, "_linuxtoys_category_info", None)
+            or self.current_category_info
+        )
+        if not category_slider.supports_category_slider(category_info):
+            return getattr(view, "_linuxtoys_category_slider", None)
+
+        items = self._category_items_for_display(category_info)
+        try:
+            chosen = category_slider.select_slider_items(
+                items,
+                self._slider_item_is_installed,
+                limit=category_slider.max_slider_selection_limit(),
+            )
+        except Exception as exc:
+            logger.warning(
+                "Category slider selection failed for %s: %s",
+                category_info.get("path"),
+                exc,
+            )
+            chosen = []
+
+        existing = getattr(view, "_linuxtoys_category_slider", None)
+        stored_ids = getattr(view, "_linuxtoys_category_slider_items", ())
+        if not chosen:
+            return self._remove_category_slider(view)
+
+        chosen_ids = tuple(
+            category_slider.slider_item_identity(item) for item in chosen
+        )
+        if existing is not None and stored_ids == chosen_ids:
+            self._refresh_card_tree_states(existing)
+            return existing
+
+        if existing is None:
+            existing = category_slider.CategorySliderDeck(
+                self.translations,
+                lambda item: self.create_category_slider_card(
+                    item, category_slider.SLIDER_CARD_HEIGHT
+                ),
+            )
+            view.pack_start(existing, False, False, 0)
+            content_view = getattr(view, "_linuxtoys_category_content", None)
+            if content_view is not None:
+                view.reorder_child(existing, 1)
+            view._linuxtoys_category_slider = existing
+            existing.set_items(chosen)
+            existing.show_all()
+        else:
+            existing.set_items(chosen)
+            existing.show_all()
+
+        view._linuxtoys_category_slider_items = chosen_ids
+        return existing
+
+    def _refresh_category_slider(self, view=None, category_info=None):
+        """Refresh the category slider deck after install-state changes."""
+        view = view or getattr(self, "scripts_view", None)
+        if view is None:
+            return None
+        category_info = (
+            category_info
+            or getattr(view, "_linuxtoys_category_info", None)
+            or self.current_category_info
+        )
+        if not self._category_slider_enabled():
+            return self._remove_category_slider(view)
+        if not category_slider.supports_category_slider(category_info):
+            return getattr(view, "_linuxtoys_category_slider", None)
+        return self._populate_category_slider(view, category_info)
+
+    def _schedule_category_slider(self, view, category_info):
+        """Populate the category slider deck after the page transition."""
+        if view is None:
+            return
+        if not self._category_slider_enabled():
+            self._remove_category_slider(view)
+            return
+        if not category_slider.supports_category_slider(category_info):
+            return
+        generation = getattr(view, "_linuxtoys_slider_generation", 0) + 1
+        view._linuxtoys_slider_generation = generation
+        try:
+            transition_delay = max(
+                1, int(self.main_stack.get_transition_duration() or 0)
+            )
+        except Exception:
+            transition_delay = 1
+
+        def populate_after_transition():
+            if getattr(view, "_linuxtoys_slider_generation", None) != generation:
+                return False
+            self._populate_category_slider(
+                view,
+                getattr(view, "_linuxtoys_category_info", None) or category_info,
+            )
+            return False
+
+        GLib.timeout_add(
+            transition_delay, populate_after_transition, priority=GLib.PRIORITY_LOW
+        )
 
     def _create_category_browser_view(self, category_info, view_name):
         """Create one complete animated category page: header plus browser content."""
@@ -472,6 +623,8 @@ class NavCtl:
                 info,
                 defer_initial=True,
             )
+
+        self._schedule_category_slider(new_scrolled_view, info)
 
     def open_app_page(self, info, preserve_previous=False):
         """Open a repository entry's optional details page without altering checklist state."""
