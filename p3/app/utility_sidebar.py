@@ -41,6 +41,7 @@ class UtilitySidebarCtl:
         self._utility_sidebar_view = None
         self._utility_sidebar_width = 0
         self._utility_sidebar_refresh_timer = None
+        self._utility_sidebar_last_resize_allocation = None
         self._utility_sidebar_destroy_timer = None
         self._window_outer_overlay.add_overlay(self._utility_sidebar_revealer)
 
@@ -66,6 +67,7 @@ class UtilitySidebarCtl:
 
     def _show_utility_sidebar(self, kind, view):
         """Replace any current drawer content and slide the new view in."""
+        self._cancel_utility_sidebar_refresh()
         if not self._utility_sidebar_can_open():
             return False
         timer = self._utility_sidebar_destroy_timer
@@ -101,6 +103,7 @@ class UtilitySidebarCtl:
 
     def _close_utility_sidebar(self):
         """Start the exit slide, keeping the outgoing view until it finishes."""
+        self._cancel_utility_sidebar_refresh()
         if not self._utility_sidebar_is_open():
             return
 
@@ -130,10 +133,14 @@ class UtilitySidebarCtl:
             UTILITY_SIDEBAR_TRANSITION_MS, finish
         )
 
-    def _schedule_utility_sidebar_refresh(self):
+    def _cancel_utility_sidebar_refresh(self):
         timer = self._utility_sidebar_refresh_timer
         if timer is not None:
             GLib.source_remove(timer)
+            self._utility_sidebar_refresh_timer = None
+
+    def _schedule_utility_sidebar_refresh(self):
+        self._cancel_utility_sidebar_refresh()
         self._utility_sidebar_refresh_timer = GLib.timeout_add(
             UTILITY_SIDEBAR_REFRESH_DEBOUNCE_MS,
             self._refresh_utility_sidebar,
@@ -147,6 +154,13 @@ class UtilitySidebarCtl:
     def _on_window_resize_for_utility_sidebar(self, allocation):
         if not self._utility_sidebar_is_open():
             return
+        if hasattr(allocation, "width"):
+            size = (allocation.width, allocation.height)
+        else:
+            size = tuple(allocation)[:2]
+        if size == self._utility_sidebar_last_resize_allocation:
+            return
+        self._utility_sidebar_last_resize_allocation = size
         self._schedule_utility_sidebar_refresh()
 
     def _refresh_utility_sidebar(self):

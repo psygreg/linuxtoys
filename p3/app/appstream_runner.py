@@ -97,6 +97,8 @@ class AppStreamRunner:
         self._exclusive_holders = set()
         self._job_active = False
         self._current_job_output_parts = []
+        self._change_notify_lock = threading.Lock()
+        self._change_notify_source_id = None
 
     def _record_job_output(self, output):
         if output:
@@ -548,8 +550,16 @@ class AppStreamRunner:
                 return "installed"
         return None
 
+    def _cancel_pending_change_notification(self):
+        with self._change_notify_lock:
+            source_id = self._change_notify_source_id
+            self._change_notify_source_id = None
+        if source_id is not None:
+            GLib.source_remove(source_id)
+
     def shutdown(self):
         self._stopping.set()
+        self._cancel_pending_change_notification()
         with self._condition:
             self._condition.notify_all()
 
@@ -1667,8 +1677,21 @@ class AppStreamRunner:
 
     def _notify_changed(self):
         callback = getattr(self.parent, "_on_appstream_queue_changed", None)
-        if callback is not None:
-            GLib.idle_add(callback)
+        if callback is None:
+            return
+        with self._change_notify_lock:
+            if self._change_notify_source_id is not None:
+                return
+
+            def dispatch_change_notification():
+                with self._change_notify_lock:
+                    self._change_notify_source_id = None
+                callback()
+                return False
+
+            self._change_notify_source_id = GLib.idle_add(
+                dispatch_change_notification
+            )
 
     # Background jobs have no terminal to read after the fact (the AppStream
     # runner drives a hidden PTY), so every job keeps its own transcript on

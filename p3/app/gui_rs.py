@@ -137,8 +137,8 @@ def _load():
         if path.is_file():
             lib = ctypes.CDLL(str(path))
             lib.lt_gui_abi_version.restype = ctypes.c_uint32
-            if lib.lt_gui_abi_version() != 20:
-                raise RuntimeError("Unsupported LinuxToys GUI Rust ABI (expected ABI 20)")
+            if lib.lt_gui_abi_version() != 21:
+                raise RuntimeError("Unsupported LinuxToys GUI Rust ABI (expected ABI 21)")
             lib.lt_gui_inspect_local_package.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t]
             lib.lt_gui_inspect_local_package.restype = ctypes.c_bool
             lib.lt_gui_stack_add_scrolled_flowbox.argtypes = [
@@ -208,6 +208,11 @@ def _load():
                 ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int32,
             ]
             lib.lt_gui_set_image_source.restype = ctypes.c_bool
+            lib.lt_gui_set_scaled_image_source.argtypes = [
+                ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int32, ctypes.c_int32,
+                ctypes.c_void_p,
+            ]
+            lib.lt_gui_set_scaled_image_source.restype = ctypes.c_bool
             lib.lt_gui_populate_infos_head.argtypes = [
                 ctypes.c_void_p, ctypes.POINTER(_InfosHeadSpec),
             ]
@@ -587,6 +592,17 @@ def set_image_source(image, icon_path="", icon_name="", size=38):
     name = str(icon_name or "").encode()
     return bool(lib.lt_gui_set_image_source(
         _pointer(image), path, name, max(1, int(size)),
+    ))
+
+
+def set_scaled_image_source(image, source, width, height, spinner=None):
+    """Set a fixed-size local or remote image without clearing the old pixbuf."""
+    lib = _load()
+    if lib is None or image is None or source is None:
+        return False
+    encoded = os.fsencode(source)
+    return bool(lib.lt_gui_set_scaled_image_source(
+        _pointer(image), encoded, int(width), int(height), _pointer(spinner),
     ))
 
 

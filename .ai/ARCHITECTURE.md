@@ -160,7 +160,7 @@ The remaining `p3/app` layers follow: GUI (§4.2), core runtime (§4.3), TUI/upd
 |---|---|
 | `gtk_common.py` | GTK3/Gdk/Pango/Vte imports + helpers (symbolic-icon resolution with XSI preference, memoized scaled pixbufs, markup escaping, toplevel lookup, `widget_within` subtree test). |
 | `gtk_dialogs.py` | Standard dialog helpers: `run_message_dialog` (custom buttons with optional style classes, or built-in localized button sets via `buttons_type`; `secondary_markup` renders Pango markup, with `pango_bold` as the escaped bold-value helper), version-gate + privilege dialogs, `WaitDialog`, startup-recommendations prompt. |
-| `gui_rs.py` | ctypes bridge to `liblinuxtoys_gui.so` (ABI 20): spec marshalling, native widget recovery, batch cards/grids/sidebar/search groups/markdown+appstream buffers/local-package inspection; `card_child` is the single named-descendant lookup. |
+| `gui_rs.py` | ctypes bridge to `liblinuxtoys_gui.so` (ABI 21): spec marshalling, native widget recovery, batch cards/grids/sidebar/search groups/markdown+appstream buffers/local-package inspection; `card_child` is the single named-descendant lookup. |
 | `easy_cli.py` | Headless CLI mode: arg parsing/dispatch, script/package/flatpak/snap install+uninstall flows, smart mode, auto-revert, registry saves/cleanup (delegates to `term_registry.ExecutionRegistry` — same no-op-skip/prune path as the GUI), version gate, TUI launcher. |
 
 ### 4.3 Core runtime (p3/app top-level)

@@ -155,10 +155,12 @@ fn choose_large_positions(
         previous_cells.symmetric_difference(&cells).count()
     };
 
-    let best_cost = layouts.iter().map(|layout| changed(layout)).min().unwrap_or(0);
+    let costs: Vec<usize> = layouts.iter().map(|layout| changed(layout)).collect();
+    let best_cost = costs.iter().copied().min().unwrap_or(0);
     let mut best: Vec<Vec<(i32, i32)>> = layouts
         .into_iter()
-        .filter(|layout| changed(layout) == best_cost)
+        .zip(costs)
+        .filter_map(|(layout, cost)| (cost == best_cost).then_some(layout))
         .collect();
     let pick = (rng.next_u64() as usize) % best.len();
     best.swap_remove(pick)
@@ -281,10 +283,12 @@ fn choose_large_positions_blocked(
         previous_cells.symmetric_difference(&cells).count()
     };
 
-    let best_cost = layouts.iter().map(|layout| changed(layout)).min().unwrap_or(0);
+    let costs: Vec<usize> = layouts.iter().map(|layout| changed(layout)).collect();
+    let best_cost = costs.iter().copied().min().unwrap_or(0);
     let mut best: Vec<Vec<(i32, i32)>> = layouts
         .into_iter()
-        .filter(|layout| changed(layout) == best_cost)
+        .zip(costs)
+        .filter_map(|(layout, cost)| (cost == best_cost).then_some(layout))
         .collect();
     let pick = (rng.next_u64() as usize) % best.len();
     best.swap_remove(pick)

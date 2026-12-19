@@ -2102,6 +2102,8 @@ struct RuntimeAppStreamEntry {
     category: String,
     appstream_id: String,
     name: String,
+    #[serde(default)]
+    name_lower: String,
     canonical_name: String,
     source: String,
     package_names: Vec<String>,
@@ -2126,6 +2128,7 @@ impl RuntimeAppStreamEntry {
         let category = value.get("category").and_then(Value::as_str).unwrap_or("").to_string();
         let appstream_id = value.get("appstream_id").and_then(Value::as_str).unwrap_or("").to_string();
         let name = value.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+        let name_lower = name.to_lowercase();
         let canonical_name = value.get("appstream_canonical_name").and_then(Value::as_str).unwrap_or("").to_string();
         let source = value.get("appstream_source").and_then(Value::as_str).unwrap_or("").to_string();
         let mut package_names = Vec::new();
@@ -2155,7 +2158,7 @@ impl RuntimeAppStreamEntry {
         let source_descriptors = source_descriptors_from_value(&value);
         let payload = rmp_serde::to_vec_named(&value).ok()?;
         Some(Self {
-            category, appstream_id, name, canonical_name, source, package_names,
+            category, appstream_id, name, name_lower, canonical_name, source, package_names,
             search_packages, nix_packages, description_lower, developer_lower, is_new,
             review_rating, review_subscore, category_review_score, homebrew_install_count,
             source_descriptors, payload,
@@ -2194,8 +2197,11 @@ fn browse_identity_values(value: &serde_json::Map<String, Value>) -> Vec<String>
     values.sort(); values.dedup(); values
 }
 
-fn browse_session_key(value: &serde_json::Map<String, Value>) -> String {
-    browse_identity_values(value).into_iter().next().unwrap_or_else(|| {
+fn browse_session_key_from_identities(
+    identities: &[String],
+    value: &serde_json::Map<String, Value>,
+) -> String {
+    identities.first().cloned().unwrap_or_else(|| {
         format!("entry:{}:{}", value.get("name").and_then(Value::as_str).unwrap_or(""), value.get("path").and_then(Value::as_str).unwrap_or(""))
     })
 }
@@ -2218,8 +2224,11 @@ fn browse_is_curated(value: &serde_json::Map<String, Value>) -> bool {
     let local = value.get("path").and_then(Value::as_str).unwrap_or("").contains(".local/linuxtoys/scripts");
     !local && (value.get("is_repo_entry").and_then(Value::as_bool).unwrap_or(false) || value.get("is_script").and_then(Value::as_bool).unwrap_or(false))
 }
-fn browse_is_known(value: &serde_json::Map<String, Value>, known: &std::collections::HashSet<String>) -> bool {
-    browse_identity_values(value).iter().any(|v| known.contains(v))
+fn browse_is_known_identities(
+    identities: &[String],
+    known: &std::collections::HashSet<String>,
+) -> bool {
+    identities.iter().any(|v| known.contains(v))
 }
 fn browse_is_nix_distributed(value: &serde_json::Map<String, Value>) -> bool {
     value.get("appstream_source").and_then(Value::as_str) == Some("nix")
@@ -2229,28 +2238,27 @@ fn browse_is_nix_distributed(value: &serde_json::Map<String, Value>) -> bool {
             .map(str::trim)
             .is_some_and(|category| !category.is_empty() && category != "nix")
 }
-fn spread_browse_cohort_rs(base: Vec<Value>, cohort: Vec<Value>) -> Vec<Value> {
+fn spread_browse_cohort_rs(base: Vec<Value>, cohort: Vec<(Value, f64)>) -> Vec<Value> {
     // Nixpkgs has no popularity/review feed, so its rows would otherwise sit
     // in one block at the end of a category. Slot them evenly between the
     // ranked rows, with a session-stable random jitter inside each slot so the
     // spread stays even without looking like a fixed interleave.
     if cohort.is_empty() { return base }
-    if base.is_empty() { return cohort }
+    if base.is_empty() { return cohort.into_iter().map(|(item, _)| item).collect() }
     let total = base.len().saturating_add(cohort.len());
     let count = cohort.len();
     let mut slots = Vec::with_capacity(count);
-    for (index, item) in cohort.iter().enumerate() {
+    for (index, (_, spread_unit)) in cohort.iter().enumerate() {
         let left = index.saturating_mul(total) / count;
         let right = ((index + 1).saturating_mul(total) / count).saturating_sub(1).max(left);
         let width = right.saturating_sub(left).saturating_add(1);
-        let key = browse_session_key(item.as_object().unwrap());
         let jitter = if width > 1 {
-            (browse_unit(&key, "nix-category-spread") * (width as f64)) as usize
+            (spread_unit * (width as f64)) as usize
         } else { 0 };
         slots.push(left.saturating_add(jitter.min(width.saturating_sub(1))));
     }
     let mut base = base.into_iter();
-    let mut cohort = cohort.into_iter();
+    let mut cohort = cohort.into_iter().map(|(item, _)| item);
     let mut out = Vec::with_capacity(total);
     let mut slot_index = 0usize;
     for position in 0..total {
@@ -2266,7 +2274,31 @@ fn spread_browse_cohort_rs(base: Vec<Value>, cohort: Vec<Value>) -> Vec<Value> {
     out
 }
 
-fn rank_browse_values(values: &mut [Value], known_popular: &[String]) {
+struct StructuralBrowseRow {
+    value: Value,
+    is_subcategory: bool,
+    name_lower: String,
+}
+
+struct PromotedBrowseRow {
+    value: Value,
+    order_unit: f64,
+    jitter_unit: f64,
+}
+
+struct RankedBrowseRow {
+    value: Value,
+    review_subscore: Option<i64>,
+    order_unit: f64,
+}
+
+struct NixBrowseRow {
+    value: Value,
+    order_unit: f64,
+    spread_unit: f64,
+}
+
+fn rank_browse_values(values: &mut Vec<Value>, known_popular: &[String]) {
     let known:std::collections::HashSet<String>=known_popular.iter().map(|s|s.trim().to_lowercase()).filter(|s|!s.is_empty()).collect();
     let rows:Vec<(Option<f64>,Option<i64>)>=values.iter().map(|v|(v.get("review_rating").and_then(Value::as_f64),v.get("review_count").and_then(Value::as_i64))).collect();
     let reviews=crate::popularity::review_subscores(rows);
@@ -2277,71 +2309,107 @@ fn rank_browse_values(values: &mut [Value], known_popular: &[String]) {
     }
 
     let structural=|m:&serde_json::Map<String,Value>|m.get("is_create_script").and_then(Value::as_bool).unwrap_or(false)||m.get("is_subcategory").and_then(Value::as_bool).unwrap_or(false);
-    let promoted=|m:&serde_json::Map<String,Value>|browse_is_known(m,&known)||browse_is_curated(m);
 
-    let mut structural_values=Vec::new();
-    let mut promoted_values=Vec::new();
-    let mut ranked_values=Vec::new();
-    let mut nix_values=Vec::new();
-    for v in values.iter().cloned(){
-        let Some(m)=v.as_object()else{continue};
-        if structural(m){structural_values.push(v)}
-        else if browse_is_nix_distributed(m){nix_values.push(v)}
-        else if promoted(m){promoted_values.push(v)}
-        else{ranked_values.push(v)}
+    let original_len = values.len();
+    let incoming = std::mem::take(values);
+    let mut structural_values = Vec::new();
+    let mut promoted_values = Vec::new();
+    let mut ranked_values = Vec::new();
+    let mut nix_values = Vec::new();
+    for v in incoming {
+        let Some(m) = v.as_object() else { continue };
+        if structural(m) {
+            let is_subcategory = m.get("is_subcategory").and_then(Value::as_bool).unwrap_or(false);
+            let name_lower = m.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase();
+            structural_values.push(StructuralBrowseRow { value: v, is_subcategory, name_lower });
+            continue;
+        }
+
+        // Every non-structural bucket shares the same identity list for its
+        // session key (and promoted rows also reuse it for the known check).
+        // Compute it once per row instead of on every comparison or multiple
+        // times per row.
+        let identities = browse_identity_values(m);
+        let key = browse_session_key_from_identities(&identities, m);
+        if browse_is_nix_distributed(m) {
+            nix_values.push(NixBrowseRow {
+                order_unit: browse_unit(&key, "nix-category-order"),
+                spread_unit: browse_unit(&key, "nix-category-spread"),
+                value: v,
+            });
+        } else if browse_is_known_identities(&identities, &known) || browse_is_curated(m) {
+            promoted_values.push(PromotedBrowseRow {
+                order_unit: browse_unit(&key, "promoted-order"),
+                jitter_unit: browse_unit(&key, "promoted-jitter"),
+                value: v,
+            });
+        } else {
+            let review_subscore = m.get("review_subscore").and_then(Value::as_i64);
+            ranked_values.push(RankedBrowseRow {
+                review_subscore,
+                order_unit: browse_unit(&key, "order"),
+                value: v,
+            });
+        }
     }
 
-    structural_values.sort_by(|a,b|{
-        let am=a.as_object().unwrap();let bm=b.as_object().unwrap();
-        let asub=am.get("is_subcategory").and_then(Value::as_bool).unwrap_or(false);
-        let bsub=bm.get("is_subcategory").and_then(Value::as_bool).unwrap_or(false);
-        if asub!=bsub{return asub.cmp(&bsub)}
-        am.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase().cmp(&bm.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase())
+    structural_values.sort_by(|a, b| {
+        a.is_subcategory
+            .cmp(&b.is_subcategory)
+            .then_with(|| a.name_lower.cmp(&b.name_lower))
     });
-    ranked_values.sort_by(|a,b|{
-        let am=a.as_object().unwrap();let bm=b.as_object().unwrap();
-        let ar=am.get("review_subscore").and_then(Value::as_i64);
-        let br=bm.get("review_subscore").and_then(Value::as_i64);
-        match (ar,br){
-            (Some(a),Some(b)) if a!=b=>return b.cmp(&a),
-            (Some(_),None)=>return std::cmp::Ordering::Less,
-            (None,Some(_))=>return std::cmp::Ordering::Greater,
-            _=>{}
+    ranked_values.sort_by(|a, b| {
+        match (a.review_subscore, b.review_subscore) {
+            (Some(left), Some(right)) if left != right => return right.cmp(&left),
+            (Some(_), None) => return std::cmp::Ordering::Less,
+            (None, Some(_)) => return std::cmp::Ordering::Greater,
+            _ => {}
         }
-        let ak=browse_session_key(am);let bk=browse_session_key(bm);
-        browse_unit(&ak,"order").total_cmp(&browse_unit(&bk,"order"))
+        a.order_unit.total_cmp(&b.order_unit)
     });
-    promoted_values.sort_by(|a,b|{
-        let ak=browse_session_key(a.as_object().unwrap());let bk=browse_session_key(b.as_object().unwrap());
-        browse_unit(&ak,"promoted-order").total_cmp(&browse_unit(&bk,"promoted-order"))
-    });
-    nix_values.sort_by(|a,b|{
-        let ak=browse_session_key(a.as_object().unwrap());let bk=browse_session_key(b.as_object().unwrap());
-        browse_unit(&ak,"nix-category-order").total_cmp(&browse_unit(&bk,"nix-category-order"))
-    });
+    promoted_values.sort_by(|a, b| a.order_unit.total_cmp(&b.order_unit));
+    nix_values.sort_by(|a, b| a.order_unit.total_cmp(&b.order_unit));
 
-    let total=ranked_values.len()+promoted_values.len();
-    let count=promoted_values.len();
-    let top_ten=(total+9)/10;
+    let ranked_len = ranked_values.len();
+    let promoted_len = promoted_values.len();
+    let total = ranked_len + promoted_len;
+    let count = promoted_len;
+    let top_ten = (total + 9) / 10;
     // Preserve at least one ordinary result between promoted entries whenever
     // possible. If 10% is too small, widen only the promotion window needed.
-    let top_slots=top_ten.max(count.saturating_mul(2).saturating_sub(1)).min(total);
-    if count>0 {
-        let mut placed=0usize;
-        for (i,item) in promoted_values.into_iter().enumerate(){
-            let left=i*top_slots/count;
-            let right=(((i+1)*top_slots)/count).saturating_sub(1).max(left);
-            let width=right-left+1;
-            let key=browse_session_key(item.as_object().unwrap());
-            let jitter=if width>1{(browse_unit(&key,"promoted-jitter")*(width as f64)) as usize}else{0};
-            let pos=(left+jitter).min(top_slots.saturating_sub(1))+placed;
-            ranked_values.insert(pos.min(ranked_values.len()),item);
-            placed+=1;
+    let top_slots = top_ten.max(count.saturating_mul(2).saturating_sub(1)).min(total);
+    let mut ranked_values = ranked_values;
+    if count > 0 {
+        let mut placed = 0usize;
+        for (i, item) in promoted_values.into_iter().enumerate() {
+            let left = i * top_slots / count;
+            let right = (((i + 1) * top_slots) / count).saturating_sub(1).max(left);
+            let width = right - left + 1;
+            let jitter = if width > 1 {
+                (item.jitter_unit * (width as f64)) as usize
+            } else { 0 };
+            let pos = (left + jitter).min(top_slots.saturating_sub(1)) + placed;
+            ranked_values.insert(pos.min(ranked_values.len()), RankedBrowseRow {
+                value: item.value,
+                review_subscore: None,
+                order_unit: 0.0,
+            });
+            placed += 1;
         }
     }
 
-    structural_values.extend(spread_browse_cohort_rs(ranked_values, nix_values));
-    for (dst,src) in values.iter_mut().zip(structural_values){*dst=src;}
+    let mut ordered: Vec<Value> = Vec::with_capacity(ranked_len + promoted_len + structural_values.len() + nix_values.len());
+    ordered.extend(structural_values.into_iter().map(|row| row.value));
+    let ranked_payload = ranked_values.into_iter().map(|row| row.value).collect();
+    let nix_payload = nix_values
+        .into_iter()
+        .map(|row| (row.value, row.spread_unit))
+        .collect();
+    ordered.extend(spread_browse_cohort_rs(ranked_payload, nix_payload));
+    values.resize(original_len, Value::Null);
+    for (dst, src) in values.iter_mut().zip(ordered) {
+        *dst = src;
+    }
 }
 
 /// Whether an entry may appear in Featured.
@@ -2383,7 +2451,14 @@ impl AppStreamCatalog {
         Self::from_entries(entries, cache_key)
     }
 
-    fn from_entries(entries: Vec<RuntimeAppStreamEntry>, cache_key: String) -> Self {
+    fn from_entries(mut entries: Vec<RuntimeAppStreamEntry>, cache_key: String) -> Self {
+        // Older binary caches predate the cached lowercase name; populate it
+        // once on load rather than re-allocating it on every search scan.
+        for entry in &mut entries {
+            if entry.name_lower.is_empty() && !entry.name.is_empty() {
+                entry.name_lower = entry.name.to_lowercase();
+            }
+        }
         let mut by_category: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
         let mut by_id = std::collections::HashMap::new();
         let mut by_name = std::collections::HashMap::new();
@@ -2634,7 +2709,7 @@ impl AppStreamCatalog {
 
         for (index, entry) in self.entries.iter().enumerate() {
             if !source.is_empty() && entry.source != source { continue; }
-            let name = entry.name.to_lowercase();
+            let name = entry.name_lower.as_str();
             let packages = &entry.search_packages;
             let developer = &entry.developer_lower;
             let mut score = 0i64;
@@ -2672,7 +2747,7 @@ impl AppStreamCatalog {
             let mut score = 0i64;
             if new_match && entry.is_new { score += 90; }
 
-            let name_score = crate::fuzzy::score_field(&tokens, &entry.name, 100)
+            let name_score = crate::fuzzy::score_field_lower(&tokens, &entry.name_lower, 100)
                 .max(crate::fuzzy::score_field(&tokens, &entry.canonical_name, 90))
                 .max(crate::fuzzy::score_field_lower(&tokens, &entry.developer_lower, 55));
             let package_score = entry
@@ -2694,7 +2769,7 @@ impl AppStreamCatalog {
         matches.sort_by(|(left_index, left_score), (right_index, right_score)| {
             right_score
                 .cmp(left_score)
-                .then_with(|| self.entries[*left_index].name.to_lowercase().cmp(&self.entries[*right_index].name.to_lowercase()))
+                .then_with(|| self.entries[*left_index].name_lower.cmp(&self.entries[*right_index].name_lower))
         });
 
         let mut out = Vec::with_capacity(matches.len());
@@ -4806,6 +4881,7 @@ mod featured_eligibility_tests {
             category: category.into(),
             appstream_id: format!("{source}.example"),
             name: "Example".into(),
+            name_lower: "example".into(),
             canonical_name: "Example".into(),
             source: source.into(),
             package_names: vec!["example".into()],

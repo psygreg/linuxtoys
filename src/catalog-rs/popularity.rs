@@ -69,42 +69,40 @@ pub(crate) fn score_for_item(
     generated_session_score(key, SCORE_MIN, SCORE_MAX)
 }
 
+/// Accumulate the Bayesian prior over every valid row in one pass.
 #[pyfunction]
 pub(crate) fn review_subscores(rows: Vec<(Option<f64>, Option<i64>)>) -> Vec<Option<i64>> {
-    let valid: Vec<(usize, f64, i64)> = rows
-        .iter()
-        .enumerate()
-        .filter_map(|(index, (rating, count))| {
-            let rating = (*rating)?;
-            let count = (*count)?;
-            if count > 0 && (0.0..=100.0).contains(&rating) {
-                Some((index, rating, count))
-            } else {
-                None
-            }
-        })
-        .collect();
+    let valid = |rating: Option<f64>, count: Option<i64>| -> Option<(f64, i64)> {
+        let rating = rating?;
+        let count = count?;
+        (count > 0 && (0.0..=100.0).contains(&rating)).then_some((rating, count))
+    };
 
-    let mut out = vec![None; rows.len()];
-    if valid.is_empty() {
-        return out;
+    // Accumulate the prior in one pass; the previous implementation first
+    // allocated a `valid` vector and then allocated a second output vector.
+    let mut total_reviews: i64 = 0;
+    let mut rating_total = 0.0f64;
+    for &(rating, count) in &rows {
+        if let Some((rating, count)) = valid(rating, count) {
+            total_reviews += count;
+            rating_total += rating * (count as f64);
+        }
     }
-
-    let total_reviews: i64 = valid.iter().map(|(_, _, count)| *count).sum();
     let prior = if total_reviews > 0 {
-        valid.iter().map(|(_, rating, count)| rating * (*count as f64)).sum::<f64>()
-            / total_reviews as f64
+        rating_total / total_reviews as f64
     } else {
         50.0
     };
 
-    for (index, rating, count) in valid {
-        let count = count as f64;
-        let weighted = ((count * rating) + (REVIEW_CONFIDENCE_COUNT * prior))
-            / (count + REVIEW_CONFIDENCE_COUNT);
-        out[index] = Some(((weighted / 100.0) * SCORE_MAX as f64).round() as i64);
-    }
-    out
+    rows.into_iter()
+        .map(|(rating, count)| {
+            let (rating, count) = valid(rating, count)?;
+            let count = count as f64;
+            let weighted = ((count * rating) + (REVIEW_CONFIDENCE_COUNT * prior))
+                / (count + REVIEW_CONFIDENCE_COUNT);
+            Some(((weighted / 100.0) * SCORE_MAX as f64).round() as i64)
+        })
+        .collect()
 }
 
 

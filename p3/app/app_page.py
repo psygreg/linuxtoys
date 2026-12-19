@@ -4,6 +4,7 @@ import subprocess
 import webbrowser
 import hashlib
 import threading
+import tempfile
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -132,6 +133,8 @@ class AppPageView(Gtk.Box):
         self._screenshot_autoplay_source = None
         self._screenshot_previous_button = None
         self._screenshot_next_button = None
+        self._screenshot_frames = []
+        self._screenshot_count = 0
         self._destroyed = False
         self._featured_fill_source = None
         self._featured_fill_signature = None
@@ -149,6 +152,7 @@ class AppPageView(Gtk.Box):
         self._description_translated_blocks = None
         self._description_view = None
         self._description_showing_translation = False
+        self._deferred_content_built = False
         self._body_holder = None
         self._body_stack = None
         self._body_switcher = None
@@ -189,27 +193,15 @@ class AppPageView(Gtk.Box):
         self._content_box = content
 
         self._last_content_widget = None
-
-        screenshots = script_info.get("screenshots") or []
-        if screenshots:
-            screenshot_viewer = self._build_screenshot_viewer(screenshots)
-            content.pack_start(screenshot_viewer, False, False, 0)
-            self._last_content_widget = screenshot_viewer
-
-        long_description = str(script_info.get("long_description", "") or "").strip()
-        long_description_blocks = script_info.get("long_description_blocks") or []
-        if long_description_blocks and script_info.get("long_description_format") == "appstream":
-            description = self._build_translatable_appstream_description(long_description_blocks)
-            content.pack_start(description, False, False, 0)
-            self._last_content_widget = description
-        elif long_description:
-            description = self._build_long_description(
-                long_description,
-                script_info.get("long_description_format") == "markdown",
-            )
-            content.pack_start(description, False, False, 0)
-            self._last_content_widget = description
-
+        # Body elements deferred until first map live here so they keep their
+        # original position ahead of the dormant Featured section.
+        self._deferred_body_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=18
+        )
+        # Never let a container show_all expose the empty wrapper (or start
+        # spinner animations) before the lazy body exists.
+        self._deferred_body_box.set_no_show_all(True)
+        self._content_box.pack_start(self._deferred_body_box, False, False, 0)
         self._build_featured_fill()
         self._body_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.pack_start(self._body_holder, True, True, 0)
@@ -285,6 +277,37 @@ class AppPageView(Gtk.Box):
         # Initial population comes from map; window resizing is handled by the
         # single top-level settled-resize coordinator.
         self.connect("map", self._schedule_featured_fill)
+
+    def _ensure_deferred_content(self):
+        """Build the expensive screenshot/description body once, on first map."""
+        if self._destroyed or self._deferred_content_built:
+            return
+        self._deferred_content_built = True
+
+        # Appended to a box packed before Featured in __init__, preserving the
+        # original relative order (screenshots, description, then Featured).
+        screenshots = self.script_info.get("screenshots") or []
+        if screenshots:
+            screenshot_viewer = self._build_screenshot_viewer(screenshots)
+            self._deferred_body_box.pack_start(screenshot_viewer, False, False, 0)
+            self._last_content_widget = screenshot_viewer
+
+        long_description = str(self.script_info.get("long_description", "") or "").strip()
+        long_description_blocks = self.script_info.get("long_description_blocks") or []
+        if long_description_blocks and self.script_info.get("long_description_format") == "appstream":
+            description = self._build_translatable_appstream_description(long_description_blocks)
+            self._deferred_body_box.pack_start(description, False, False, 0)
+            self._last_content_widget = description
+        elif long_description:
+            description = self._build_long_description(
+                long_description,
+                self.script_info.get("long_description_format") == "markdown",
+            )
+            self._deferred_body_box.pack_start(description, False, False, 0)
+            self._last_content_widget = description
+        if self._deferred_body_box.get_children():
+            self._deferred_body_box.set_no_show_all(False)
+            self._deferred_body_box.show_all()
 
     def _build_featured_fill(self):
         """Create a dormant Featured section used only when the page has spare height."""
@@ -422,7 +445,10 @@ class AppPageView(Gtk.Box):
         # Screenshot presentation stays fixed, but source variant selection follows
         # the final allocation in both grow and shrink directions.
         if self.screenshot_stack is not None:
-            for frame in self.screenshot_stack.get_children():
+            for frame in self._screenshot_frames:
+                if not getattr(frame, "_linuxtoys_screenshot_requested_url", ""):
+                    # Never start a lazy frame just because the window resized.
+                    continue
                 try:
                     self._on_screenshot_size_allocate(frame, frame.get_allocation())
                 except (RuntimeError, AttributeError):
@@ -443,6 +469,7 @@ class AppPageView(Gtk.Box):
 
     def _refresh_featured_fill(self):
         """Fill only the viewport space below the page's actual rendered content."""
+        self._ensure_deferred_content()
         self._featured_fill_source = None
         if self._destroyed or self._featured_fill_box is None:
             return False
@@ -883,6 +910,10 @@ class AppPageView(Gtk.Box):
         if self.get_allocated_width() <= 1 or self.get_allocated_height() <= 1:
             return False
         if self._content_scroller.get_allocated_width() <= 1:
+            return False
+        # Body content is built on first map; never advertise readiness before
+        # screenshots and the long description actually exist.
+        if not self._deferred_content_built:
             return False
 
         # Remote screenshot placeholders materially change page height when they
@@ -2367,9 +2398,10 @@ class AppPageView(Gtk.Box):
         self._refresh_rating_state()
 
     def _on_page_mapped(self, *_args):
-        """Re-derive install state after the page was hidden behind a terminal."""
+        """Build deferred body once on map, then re-derive install state."""
         if self._destroyed:
             return False
+        self._ensure_deferred_content()
         self.refresh_install_state()
         return False
 
@@ -2719,6 +2751,10 @@ class AppPageView(Gtk.Box):
         # allocations. Source-variant selection can remain settled-resize-only.
         self._fit_screenshot_to_frame(frame, allocation)
 
+        # Frames that have never been shown stay unrequested: an allocation is
+        # not a signal to start downloading a lazy carousel slide.
+        if not getattr(frame, "_linuxtoys_screenshot_requested_url", ""):
+            return
         if getattr(self.parent, "_window_resize_pending", False):
             return
         variants = getattr(frame, "_linuxtoys_screenshot_variants", ())
@@ -2778,7 +2814,13 @@ class AppPageView(Gtk.Box):
                 target_width, target_height, GdkPixbuf.InterpType.BILINEAR
             )
         if displayed is not None:
-            image.set_from_pixbuf(displayed)
+            # Our own set_from_pixbuf also emits notify::pixbuf. Suppress it so
+            # the fitted display image never replaces the native master pixbuf.
+            frame._linuxtoys_screenshot_fitting = True
+            try:
+                image.set_from_pixbuf(displayed)
+            finally:
+                frame._linuxtoys_screenshot_fitting = False
             frame._linuxtoys_screenshot_display_size = (target_width, target_height)
 
     def _build_screenshot_viewer(self, screenshots):
@@ -2791,6 +2833,7 @@ class AppPageView(Gtk.Box):
         self.screenshot_stack.set_transition_duration(220)
 
         valid_count = 0
+        frames = []
         for screenshot in screenshots:
             variants = self._screenshot_variants(screenshot)
             if not variants:
@@ -2807,15 +2850,34 @@ class AppPageView(Gtk.Box):
             frame._linuxtoys_screenshot_variants = variants
             frame._linuxtoys_screenshot_master_pixbuf = None
             frame._linuxtoys_screenshot_image = None
+            frame._linuxtoys_screenshot_overlay = None
+            frame._linuxtoys_screenshot_spinner = None
             frame._linuxtoys_screenshot_display_size = None
             frame._linuxtoys_screenshot_source_width = 0
             frame._linuxtoys_screenshot_requested_url = ""
             frame._linuxtoys_screenshot_request_id = 0
+            frame._linuxtoys_screenshot_fitting = False
+            frame._linuxtoys_screenshot_initial_gate_pending = False
+            frame._linuxtoys_screenshot_settled = False
+            frame._linuxtoys_screenshot_pixbuf_handler_id = 0
+
+            # Stable frame shell: a single image whose pixbuf the native binder
+            # swaps, plus an optional spinner added as an overlay on demand.
+            overlay = Gtk.Overlay()
+            image = Gtk.Image()
+            image.set_halign(Gtk.Align.CENTER)
+            image.set_valign(Gtk.Align.CENTER)
+            overlay.add(image)
+            frame.add(overlay)
+            frame._linuxtoys_screenshot_overlay = overlay
+            frame._linuxtoys_screenshot_image = image
+            frame._linuxtoys_screenshot_pixbuf_handler_id = image.connect(
+                "notify::pixbuf", self._on_screenshot_pixbuf_changed, frame, ""
+            )
             frame.connect("size-allocate", self._on_screenshot_size_allocate)
 
-            if not self._request_screenshot_variant(frame, variant, initial=True):
-                continue
-
+            # Requests are deferred: only the initially visible frame is loaded
+            # here; every other frame waits until it actually becomes visible.
             click_box = Gtk.EventBox()
             click_box.add(frame)
             click_box.set_tooltip_text(self.translations.get(
@@ -2839,13 +2901,24 @@ class AppPageView(Gtk.Box):
             )
             click_box.connect("realize", self._on_screenshot_frame_realize)
             self.screenshot_stack.add_named(click_box, f"shot_{valid_count}")
+            frames.append(frame)
             valid_count += 1
 
         if not valid_count:
+            self._screenshot_frames = []
             return outer
 
+        self._screenshot_frames = frames
         self._screenshot_count = valid_count
         self.screenshot_stack.set_visible_child_name("shot_0")
+        # Gate Featured on the initial load before hooking visible-child
+        # notifications, so the first frame is not consumed as a plain lazy load.
+        self._ensure_screenshot_loaded(frames[0], initial=True)
+        # Covers autoplay, nav buttons and any programmatic visible-slide switch.
+        self.screenshot_stack.connect(
+            "notify::visible-child", self._on_visible_screenshot_changed
+        )
+
         chrome = gui_rs.populate_screenshot_chrome(
             outer, self.screenshot_stack,
             previous_tooltip=self.translations.get(
@@ -2876,87 +2949,103 @@ class AppPageView(Gtk.Box):
 
         return outer
 
+    def _ensure_screenshot_loaded(self, frame, *, initial=False):
+        """Request a frame's first source, once it is actually needed."""
+        if getattr(frame, "_linuxtoys_screenshot_requested_url", ""):
+            return True
+        variants = getattr(frame, "_linuxtoys_screenshot_variants", ()) or ()
+        if not variants:
+            return False
+        variant = self._choose_screenshot_variant(
+            variants, self._screenshot_target_width(frame, frame.get_allocation())
+        )
+        if not variant:
+            return False
+        if not self._remote_screenshot_format_supported(variant.get("url", "")):
+            return False
+        return self._request_screenshot_variant(frame, variant, initial=initial)
+
     def _request_screenshot_variant(self, frame, variant, *, initial=False):
+        """Bind a source to the frame's persistent Gtk.Image via native Rust."""
         path = str(variant.get("url", "") or "").strip()
         if not path:
+            return False
+        if path == getattr(frame, "_linuxtoys_screenshot_requested_url", ""):
+            # Already bound (or still in flight): never re-bind the same URL.
             return False
 
         frame._linuxtoys_screenshot_requested_url = path
         frame._linuxtoys_screenshot_request_id += 1
-        request_id = frame._linuxtoys_screenshot_request_id
 
+        image = getattr(frame, "_linuxtoys_screenshot_image", None)
+        overlay = getattr(frame, "_linuxtoys_screenshot_overlay", None)
+        if image is None or overlay is None:
+            return False
+
+        # Generation guard carried on the signal closure: a late pixbuf from a
+        # superseded variant must not overwrite the newest visible choice.
+        old_handler = getattr(frame, "_linuxtoys_screenshot_pixbuf_handler_id", 0)
+        if old_handler:
+            try:
+                image.disconnect(old_handler)
+            except Exception:
+                pass
+        frame._linuxtoys_screenshot_pixbuf_handler_id = image.connect(
+            "notify::pixbuf", self._on_screenshot_pixbuf_changed, frame, path
+        )
+
+        spinner = None
         if path.startswith(("https://", "http://")):
-            spinner = None
-            if initial:
+            spinner = getattr(frame, "_linuxtoys_screenshot_spinner", None)
+            if spinner is None:
                 spinner = Gtk.Spinner()
-                spinner.start()
                 spinner.set_halign(Gtk.Align.CENTER)
                 spinner.set_valign(Gtk.Align.CENTER)
-                frame.add(spinner)
+                spinner.connect(
+                    "notify::visible", self._on_screenshot_spinner_visibility, frame
+                )
+                overlay.add_overlay(spinner)
+                frame._linuxtoys_screenshot_spinner = spinner
+            spinner.set_no_show_all(False)
+            spinner.start()
+            spinner.show()
+            if initial:
+                # Only the first visible screenshot gates Featured measuring.
+                frame._linuxtoys_screenshot_initial_gate_pending = True
                 self._remote_screenshots_pending += 1
-            self._load_remote_screenshot_async(
-                path, frame, spinner, variant, request_id, initial=initial
-            )
-            return True
 
-        try:
-            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 760, 430, True)
-            image = Gtk.Image()
-            image.set_halign(Gtk.Align.CENTER)
-            image.set_valign(Gtk.Align.CENTER)
-            old = frame.get_child()
-            if old is not None:
-                frame.remove(old)
-            frame.add(image)
-            frame._linuxtoys_screenshot_master_pixbuf = pixbuf
-            frame._linuxtoys_screenshot_image = image
-            frame._linuxtoys_screenshot_display_size = None
-            self._fit_screenshot_to_frame(frame)
-            frame.queue_resize()
-            GLib.idle_add(self._fit_screenshot_to_frame, frame)
-            frame._linuxtoys_screenshot_source_width = int(variant.get("width", 0) or 0)
-            return True
-        except Exception:
+        bound = gui_rs.set_scaled_image_source(image, path, 760, 430, spinner)
+        if not bound:
+            # Bind failure or unusable local file: the spinner is the only
+            # progress indicator and no pixbuf notification will follow.
+            if spinner is not None:
+                spinner.stop()
+                spinner.set_no_show_all(True)
+                spinner.hide()
+            self._remote_screenshot_settled(frame)
             return False
+        return True
 
     @staticmethod
     def _screenshot_cache_target(url):
-        """Disk cache location for one screenshot URL (shared with the lightbox)."""
-        cache_dir = Path(os.path.expanduser("~/.cache/linuxtoys/appstream/screenshots"))
+        """Disk cache location for one URL, shared with the native binder."""
         digest = hashlib.sha256(url.encode("utf-8")).hexdigest()
-        return cache_dir / f"{digest}.img"
-
-    def _load_remote_screenshot_async(self, url, frame, spinner, variant, request_id, *, initial=False):
-        """Fetch only the selected AppStream screenshot variant without blocking GTK."""
-        target = self._screenshot_cache_target(url)
-
-        def worker():
-            try:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                if not target.is_file():
-                    request = Request(url, headers={"User-Agent": "LinuxToys AppStream"})
-                    with urlopen(request, timeout=20) as response:
-                        data = response.read(12 * 1024 * 1024 + 1)
-                    if len(data) > 12 * 1024 * 1024:
-                        raise ValueError("screenshot exceeds size limit")
-                    atomic_write_bytes(target, data)
-                if not self._destroyed:
-                    GLib.idle_add(
-                        self._finish_remote_screenshot, frame, spinner, str(target),
-                        variant, request_id, initial
-                    )
-            except Exception:
-                if not self._destroyed:
-                    GLib.idle_add(
-                        self._fail_remote_screenshot, frame, spinner, request_id, initial
-                    )
-
-        threading.Thread(target=worker, daemon=True).start()
+        xdg_cache = str(os.environ.get("XDG_CACHE_HOME") or "").strip()
+        if xdg_cache:
+            cache_root = Path(xdg_cache)
+        else:
+            home = str(os.environ.get("HOME") or "").strip()
+            cache_root = Path(home) / ".cache" if home else Path(tempfile.gettempdir())
+        return (
+            cache_root / "linuxtoys" / "appstream" / "screenshots"
+            / digest
+        )
 
     def _remote_screenshot_settled(self, frame):
-        """Release the Featured measurement gate once an initial screenshot settles."""
-        if getattr(frame, "_linuxtoys_screenshot_settled", False):
+        """Release the one-shot Featured gate for the initial remote screenshot."""
+        if not getattr(frame, "_linuxtoys_screenshot_initial_gate_pending", False):
             return
+        frame._linuxtoys_screenshot_initial_gate_pending = False
         frame._linuxtoys_screenshot_settled = True
         self._remote_screenshots_pending = max(
             0, self._remote_screenshots_pending - 1
@@ -2964,66 +3053,46 @@ class AppPageView(Gtk.Box):
         if self._remote_screenshots_pending == 0 and not self._destroyed:
             GLib.timeout_add(80, self._schedule_featured_fill)
 
-    def _finish_remote_screenshot(self, frame, spinner, path, variant, request_id, initial):
-        if self._destroyed:
-            return False
-
-        # A resize can request a larger variant while an older request is still in
-        # flight. Cache the old response, but never let it replace the newer one.
-        stale = request_id != getattr(frame, "_linuxtoys_screenshot_request_id", 0)
-        if stale and not (initial and spinner is not None and frame.get_child() is spinner):
-            if initial:
-                self._remote_screenshot_settled(frame)
-            return False
-
-        try:
-            # Source resolution follows the current allocation, but presentation
-            # size must not.  Giving Gtk.Image a maximized-window-sized pixbuf
-            # makes that pixbuf part of GTK's preferred-width calculation and can
-            # prevent the window from shrinking again.  Keep the same stable
-            # presentation size used by local screenshots.
-            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                path, 760, 430, True
-            )
-            image = Gtk.Image()
-            image.set_halign(Gtk.Align.CENTER)
-            image.set_valign(Gtk.Align.CENTER)
-            old = frame.get_child()
-            if old is not None:
-                if isinstance(old, Gtk.Spinner):
-                    old.stop()
-                frame.remove(old)
-            frame.add(image)
-            frame._linuxtoys_screenshot_master_pixbuf = pixbuf
-            frame._linuxtoys_screenshot_image = image
-            frame._linuxtoys_screenshot_display_size = None
-            self._fit_screenshot_to_frame(frame)
-            frame.queue_resize()
-            GLib.idle_add(self._fit_screenshot_to_frame, frame)
-            frame._linuxtoys_screenshot_source_width = int(variant.get("width", 0) or 0)
-            frame.show_all()
-            if initial:
-                self._remote_screenshot_settled(frame)
-        except Exception:
-            return self._fail_remote_screenshot(frame, spinner, request_id, initial)
-        return False
-
-    def _fail_remote_screenshot(self, frame, spinner, request_id=None, initial=True):
-        if self._destroyed:
-            return False
-        if request_id is not None and request_id != getattr(frame, "_linuxtoys_screenshot_request_id", 0):
-            if initial:
-                self._remote_screenshot_settled(frame)
-            return False
-        try:
-            if spinner is not None and frame.get_child() is spinner:
-                spinner.stop()
-                spinner.hide()
-        except Exception:
-            pass
-        if initial:
+    def _on_screenshot_spinner_visibility(self, spinner, _pspec, frame):
+        """Spinner hide is the universal completion/failure signal from Rust."""
+        if not spinner.get_visible():
             self._remote_screenshot_settled(frame)
-        return False
+
+    def _on_screenshot_pixbuf_changed(self, image, _pspec, frame, expected_url=""):
+        if getattr(frame, "_linuxtoys_screenshot_fitting", False):
+            return
+        if expected_url and expected_url != getattr(
+            frame, "_linuxtoys_screenshot_requested_url", ""
+        ):
+            # Stale native completion: a newer size/variant request has won.
+            return
+        pixbuf = image.get_pixbuf()
+        if pixbuf is None:
+            return
+        if frame._linuxtoys_screenshot_master_pixbuf is pixbuf:
+            # Native apply may notify both on set_from_pixbuf and explicitly.
+            return
+        # Rust delivers a master pixbuf inside the 760x430 envelope; fit it down
+        # for stable presentation and queue a resize as the old loader did.
+        frame._linuxtoys_screenshot_master_pixbuf = pixbuf
+        frame._linuxtoys_screenshot_display_size = None
+        frame._linuxtoys_screenshot_source_width = 0
+        self._fit_screenshot_to_frame(frame)
+        frame.queue_resize()
+        # A warm cache hit may paint before the spinner's hide notification.
+        self._remote_screenshot_settled(frame)
+
+    def _on_visible_screenshot_changed(self, stack, _pspec):
+        """Lazy-load whichever slide became visible (cycles, autoplay, jumps)."""
+        index = self.screenshot_index
+        child = stack.get_visible_child()
+        if child is not None:
+            name = str(stack.get_child_name(child) or "")
+            if name.startswith("shot_") and name[5:].isdigit():
+                index = int(name[5:])
+        frames = self._screenshot_frames
+        if 0 <= index < len(frames):
+            self._ensure_screenshot_loaded(frames[index])
 
     def _on_screenshot_nav_clicked(self, _button, direction):
         """Stop autoplay permanently once the user navigates the carousel."""
@@ -3071,6 +3140,11 @@ class AppPageView(Gtk.Box):
         self.screenshot_stack.set_visible_child_name(
             f"shot_{self.screenshot_index}"
         )
+        # Explicit lazy load (also covered by notify::visible-child).
+        if 0 <= self.screenshot_index < len(self._screenshot_frames):
+            self._ensure_screenshot_loaded(
+                self._screenshot_frames[self.screenshot_index]
+            )
         self._update_screenshot_counter()
         self._sync_lightbox_to_visible_frame()
 

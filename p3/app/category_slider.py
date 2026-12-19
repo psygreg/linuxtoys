@@ -133,6 +133,9 @@ def partition_slider_items(items, count) -> list[list]:
 class CategorySlider(Gtk.EventBox):
     """Auto-cycling stack of the most popular apps in one category."""
 
+    _TRANSITION_DURATION_MS = 220
+    _EVICTION_SLACK_MS = 60
+
     def __init__(self, translations=None, card_factory=None):
         super().__init__()
         self.set_hexpand(True)
@@ -152,9 +155,13 @@ class CategorySlider(Gtk.EventBox):
         self._translations = translations or {}
         self._card_factory = card_factory
         self._items = []
-        self._cards = []
+        self._cards = {}
+        self._missing_cards = set()
         self._index = 0
+        self._generation = 0
         self._timer_id = None
+        self._eviction_timer_id = None
+        self._prefetch_idle_id = None
         self._hovered = False
         self._destroyed = False
 
@@ -182,7 +189,7 @@ class CategorySlider(Gtk.EventBox):
         self._stack.set_hexpand(True)
         self._stack.set_vexpand(False)
         self._stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT)
-        self._stack.set_transition_duration(220)
+        self._stack.set_transition_duration(self._TRANSITION_DURATION_MS)
 
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         row.set_hexpand(True)
@@ -206,43 +213,164 @@ class CategorySlider(Gtk.EventBox):
     def set_items(self, items):
         """Replace the displayed slides without animating the rebuild."""
         self._stop_timer()
+        self._cancel_eviction()
+        self._cancel_prefetch()
+        self._generation += 1
         for child in list(self._stack.get_children()):
             self._stack.remove(child)
             child.destroy()
-        self._items = []
-        self._cards = []
+        self._cards.clear()
+        self._missing_cards.clear()
         self._index = 0
+        if callable(self._card_factory):
+            self._items = list(items or ())
+            if self._items:
+                self._stack.set_transition_type(Gtk.StackTransitionType.NONE)
+                self._ensure_card(0)
+                self._stack.set_transition_type(
+                    Gtk.StackTransitionType.SLIDE_LEFT
+                )
+        else:
+            self._items = []
 
-        factory = self._card_factory
-        if callable(factory):
-            self._stack.set_transition_type(Gtk.StackTransitionType.NONE)
-            for item in items or ():
-                card = factory(item)
-                if card is None:
-                    continue
-                index = len(self._cards)
-                self._stack.add_named(card, f"slide_{index}")
-                self._cards.append(card)
-                self._items.append(item)
-                card.show_all()
-            self._stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT)
-
-        if self._cards:
-            self._stack.set_visible_child(self._cards[0])
+        card = self._cards.get(self._index)
+        if card is not None:
+            self._stack.set_visible_child(card)
         self._update_chrome()
         if self.get_mapped():
             self._start_timer()
+            self._schedule_prefetch()
 
     def get_items(self):
-        """Return a shallow snapshot of the displayed items."""
+        """Return a shallow snapshot of all logical items."""
         return list(self._items)
 
+    def _ensure_card(self, index):
+        """Build and cache one logical slide only when it is not realized."""
+        if (
+            self._destroyed
+            or index < 0
+            or index >= len(self._items)
+            or not callable(self._card_factory)
+        ):
+            return None
+        card = self._cards.get(index)
+        if card is not None:
+            return card
+        if index in self._missing_cards:
+            return None
+        card = self._card_factory(self._items[index])
+        if card is None:
+            self._missing_cards.add(index)
+            return None
+        self._stack.add_named(card, f"slide_{index}")
+        card.show_all()
+        self._cards[index] = card
+        return card
+
+    def _resolve_target(self, index, direction=1):
+        """Skip unavailable slides while looking for a realizable target."""
+        count = len(self._items)
+        if not count:
+            return None
+        step = -1 if direction < 0 else 1
+        for offset in range(count):
+            candidate = (index + step * offset) % count
+            if self._ensure_card(candidate) is not None:
+                return candidate
+        return None
+
+    def _resident_indices(self):
+        """Wrap-aware set of indexes kept resident: previous, current, next."""
+        count = len(self._items)
+        if not count:
+            return set()
+        index = self._index % count
+        return {(index - 1) % count, index, (index + 1) % count}
+
+    def _schedule_eviction(self):
+        """Prune distant cards after the stack transition has finished."""
+        self._cancel_eviction()
+        if self._destroyed or not self._items:
+            return
+        generation = self._generation
+        delay = self._TRANSITION_DURATION_MS + self._EVICTION_SLACK_MS
+        self._eviction_timer_id = GLib.timeout_add(
+            delay, self._on_eviction_timeout, generation
+        )
+
+    def _cancel_eviction(self):
+        if self._eviction_timer_id is None:
+            return
+        try:
+            GLib.source_remove(self._eviction_timer_id)
+        except Exception:
+            pass
+        self._eviction_timer_id = None
+
+    def _on_eviction_timeout(self, generation):
+        self._eviction_timer_id = None
+        if self._destroyed or generation != self._generation:
+            return False
+        self._evict_distant_cards()
+        return False
+
+    def _evict_distant_cards(self):
+        keep = self._resident_indices()
+        visible = self._stack.get_visible_child()
+        for index, card in list(self._cards.items()):
+            if index in keep or card is visible:
+                continue
+            self._stack.remove(card)
+            card.destroy()
+            del self._cards[index]
+
+    def _schedule_prefetch(self):
+        """Realize immediate neighbors in one low-priority idle callback."""
+        if (
+            self._destroyed
+            or self._prefetch_idle_id is not None
+            or not self.get_mapped()
+            or not callable(self._card_factory)
+            or len(self._items) < 2
+        ):
+            return
+        generation = self._generation
+        priority = getattr(GLib, "PRIORITY_LOW", 0)
+        self._prefetch_idle_id = GLib.idle_add(
+            self._on_prefetch_idle, generation, priority=priority
+        )
+
+    def _cancel_prefetch(self):
+        if self._prefetch_idle_id is None:
+            return
+        try:
+            GLib.source_remove(self._prefetch_idle_id)
+        except Exception:
+            pass
+        self._prefetch_idle_id = None
+
+    def _on_prefetch_idle(self, generation):
+        self._prefetch_idle_id = None
+        if (
+            self._destroyed
+            or generation != self._generation
+            or not self.get_mapped()
+        ):
+            return False
+        for index in self._resident_indices():
+            self._ensure_card(index)
+        return False
+
     def _show_slide(self, index, direction=1):
-        count = len(self._cards)
+        count = len(self._items)
         if not count:
             return
-        index %= count
-        if index == self._index and self._stack.get_visible_child() is self._cards[index]:
+        target = self._resolve_target(index % count, direction)
+        if target is None:
+            return
+        card = self._cards[target]
+        if target == self._index and self._stack.get_visible_child() is card:
             return
         transition = (
             Gtk.StackTransitionType.SLIDE_RIGHT
@@ -250,9 +378,11 @@ class CategorySlider(Gtk.EventBox):
             else Gtk.StackTransitionType.SLIDE_LEFT
         )
         self._stack.set_transition_type(transition)
-        self._index = index
-        self._stack.set_visible_child(self._cards[index])
-        self._counter.set_text(f"{index + 1} / {count}")
+        self._index = target
+        self._stack.set_visible_child(card)
+        self._counter.set_text(f"{target + 1} / {count}")
+        self._schedule_eviction()
+        self._schedule_prefetch()
 
     def _on_nav_clicked(self, button, delta):
         self._show_slide(self._index + delta, delta)
@@ -278,7 +408,7 @@ class CategorySlider(Gtk.EventBox):
         return detail in internal
 
     def _on_scroll(self, widget, event):
-        if len(self._cards) < 2:
+        if len(self._items) < 2:
             return False
         step = self._scroll_step(event)
         if not step:
@@ -307,7 +437,7 @@ class CategorySlider(Gtk.EventBox):
             self._destroyed
             or self._hovered
             or self._timer_id is not None
-            or len(self._cards) < 2
+            or len(self._items) < 2
             or not self.get_mapped()
         ):
             return
@@ -320,7 +450,7 @@ class CategorySlider(Gtk.EventBox):
         if (
             self._destroyed
             or self._hovered
-            or len(self._cards) < 2
+            or len(self._items) < 2
             or not self.get_mapped()
         ):
             return False
@@ -339,16 +469,21 @@ class CategorySlider(Gtk.EventBox):
 
     def _on_map(self, widget):
         self._start_timer()
+        self._schedule_prefetch()
 
     def _on_unmap(self, widget):
         self._stop_timer()
+        self._cancel_prefetch()
 
     def _on_destroy(self, widget):
         self._destroyed = True
+        self._generation += 1
         self._stop_timer()
+        self._cancel_eviction()
+        self._cancel_prefetch()
 
     def _update_chrome(self):
-        count = len(self._cards)
+        count = len(self._items)
         visible = count > 1
         for widget in (self._prev_button, self._next_button, self._counter):
             if visible:

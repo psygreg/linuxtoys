@@ -3,7 +3,7 @@ use gdk_pixbuf::Pixbuf;
 use glib::translate::{from_glib_none, ToGlibPtr};
 use gtk::prelude::*;
 use std::cell::RefCell;
-use std::collections::{hash_map::DefaultHasher, HashMap};
+use std::collections::{hash_map::DefaultHasher, HashMap, HashSet, VecDeque};
 use std::ffi::{c_char, CStr};
 use std::fs;
 use std::hash::{Hash, Hasher};
@@ -11,7 +11,8 @@ use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 #[derive(Clone, Hash, Eq, PartialEq)]
@@ -26,7 +27,13 @@ struct PixbufKey {
 thread_local! {
     static PIXBUF_CACHE: RefCell<HashMap<PixbufKey, Pixbuf>> =
         RefCell::new(HashMap::new());
+    static WATERMARK_CACHE: RefCell<HashMap<PixbufKey, Pixbuf>> =
+        RefCell::new(HashMap::new());
+    static RATING_CSS_PROVIDER: RefCell<Option<gtk::CssProvider>> = RefCell::new(None);
 }
+
+const PIXBUF_CACHE_LIMIT: usize = 256;
+const WATERMARK_CACHE_LIMIT: usize = 96;
 
 fn cstr(ptr: *const c_char) -> String {
     if ptr.is_null() {
@@ -37,7 +44,7 @@ fn cstr(ptr: *const c_char) -> String {
         .into_owned()
 }
 
-fn load_scaled(path: &str, width: i32, height: i32) -> Option<Pixbuf> {
+fn pixbuf_cache_key(path: &str, width: i32, height: i32) -> Option<PixbufKey> {
     if path.is_empty() {
         return None;
     }
@@ -48,14 +55,17 @@ fn load_scaled(path: &str, width: i32, height: i32) -> Option<Pixbuf> {
         .duration_since(std::time::UNIX_EPOCH)
         .ok()?
         .as_nanos();
-    let key = PixbufKey {
+    Some(PixbufKey {
         path: path.to_owned(),
         mtime_ns,
         len: meta.len(),
         width,
         height,
-    };
+    })
+}
 
+fn load_scaled(path: &str, width: i32, height: i32) -> Option<Pixbuf> {
+    let key = pixbuf_cache_key(path, width, height)?;
     if let Some(pixbuf) = PIXBUF_CACHE.with(|cache| cache.borrow().get(&key).cloned()) {
         return Some(pixbuf);
     }
@@ -63,38 +73,181 @@ fn load_scaled(path: &str, width: i32, height: i32) -> Option<Pixbuf> {
     let pixbuf = Pixbuf::from_file_at_scale(path, width, height, true).ok()?;
     PIXBUF_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        cache.retain(|k, _| {
-            !(k.path == path && k.width == width && k.height == height && k != &key)
-        });
+        if !cache.contains_key(&key) && cache.len() >= PIXBUF_CACHE_LIMIT {
+            if let Some(evict) = cache.keys().next().cloned() {
+                cache.remove(&evict);
+            }
+        }
         cache.insert(key, pixbuf.clone());
     });
     Some(pixbuf)
 }
 
 const REMOTE_ICON_LIMIT: u64 = 4 * 1024 * 1024;
+const REMOTE_SCREENSHOT_LIMIT: u64 = 12 * 1024 * 1024;
+const FETCH_WORKER_COUNT: usize = 4;
+const FETCH_QUEUE_CAPACITY: usize = 32;
+const REMOTE_POLL_INTERVAL_MS: u64 = 75;
 
-static REMOTE_ICON_FETCHES: OnceLock<Mutex<HashMap<String, Option<bool>>>> = OnceLock::new();
-
-thread_local! {
-    static REMOTE_IMAGE_BINDINGS: RefCell<HashMap<usize, String>> = RefCell::new(HashMap::new());
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum RemoteSourceKind {
+    Icon,
+    Screenshot,
 }
 
-fn remote_fetches() -> &'static Mutex<HashMap<String, Option<bool>>> {
-    REMOTE_ICON_FETCHES.get_or_init(|| Mutex::new(HashMap::new()))
+impl RemoteSourceKind {
+    fn byte_limit(self) -> u64 {
+        match self {
+            RemoteSourceKind::Icon => REMOTE_ICON_LIMIT,
+            RemoteSourceKind::Screenshot => REMOTE_SCREENSHOT_LIMIT,
+        }
+    }
+}
+
+struct RemoteFetchJob {
+    id: u64,
+    source: String,
+    target: PathBuf,
+    kind: RemoteSourceKind,
+}
+
+struct RemoteFetchResult {
+    id: u64,
+    source: String,
+    target: PathBuf,
+    success: bool,
+}
+
+struct RemoteJobQueue {
+    pending: Mutex<VecDeque<RemoteFetchJob>>,
+    ready: Condvar,
+}
+
+struct RemoteFetchPool {
+    jobs: Arc<RemoteJobQueue>,
+    results: Mutex<mpsc::Receiver<RemoteFetchResult>>,
+    // Keep the workers alive for the process lifetime; the pool is lazy.
+    _workers: Vec<std::thread::JoinHandle<()>>,
+}
+
+static REMOTE_FETCH_POOL: OnceLock<RemoteFetchPool> = OnceLock::new();
+static NEXT_REMOTE_FETCH_ID: AtomicU64 = AtomicU64::new(1);
+static NEXT_REMOTE_BINDING_TOKEN: AtomicU64 = AtomicU64::new(1);
+static REMOTE_POLL_SCHEDULED: AtomicBool = AtomicBool::new(false);
+
+fn remote_fetch_pool() -> &'static RemoteFetchPool {
+    REMOTE_FETCH_POOL.get_or_init(|| {
+        let jobs = Arc::new(RemoteJobQueue {
+            pending: Mutex::new(VecDeque::new()),
+            ready: Condvar::new(),
+        });
+        let (result_tx, results) = mpsc::channel();
+        let mut workers = Vec::with_capacity(FETCH_WORKER_COUNT);
+        for _ in 0..FETCH_WORKER_COUNT {
+            let queue = Arc::clone(&jobs);
+            let sender = result_tx.clone();
+            workers.push(
+                std::thread::Builder::new()
+                    .name("linuxtoys-image-fetch".to_string())
+                    .spawn(move || run_remote_fetch_worker(queue, sender))
+                    .expect("failed to start LinuxToys image fetch worker"),
+            );
+        }
+        RemoteFetchPool {
+            jobs,
+            results: Mutex::new(results),
+            _workers: workers,
+        }
+    })
+}
+
+fn run_remote_fetch_worker(
+    queue: Arc<RemoteJobQueue>,
+    sender: mpsc::Sender<RemoteFetchResult>,
+) {
+    loop {
+        let job = {
+            let mut pending = queue
+                .pending
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            while pending.is_empty() {
+                pending = queue
+                    .ready
+                    .wait(pending)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+            }
+            pending.pop_front()
+        };
+        let Some(job) = job else {
+            continue;
+        };
+        let success = (|| -> Result<(), String> {
+            let data = fetch_remote_data(&job.source, job.kind)?;
+            if let Some(parent) = job.target.parent() {
+                fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+            }
+            atomic_write_file(&job.target, &data, "tmp")?;
+            Ok(())
+        })()
+        .is_ok();
+        let _ = sender.send(RemoteFetchResult {
+            id: job.id,
+            source: job.source,
+            target: job.target,
+            success,
+        });
+    }
+}
+
+struct RemoteBinding {
+    source: String,
+    token: u64,
+    target: PathBuf,
+    width: i32,
+    height: i32,
+    job_id: Option<u64>,
+    image: glib::WeakRef<gtk::Image>,
+    spinner: Option<glib::WeakRef<gtk::Widget>>,
+}
+
+struct PendingRemoteFetch {
+    id: u64,
+    waiters: Vec<(usize, u64)>,
+}
+
+thread_local! {
+    static REMOTE_IMAGE_BINDINGS: RefCell<HashMap<usize, RemoteBinding>> =
+        RefCell::new(HashMap::new());
+    static PENDING_REMOTE_FETCHES: RefCell<HashMap<PathBuf, PendingRemoteFetch>> =
+        RefCell::new(HashMap::new());
+    static REMOTE_DESTROY_WATCHED: RefCell<HashSet<usize>> = RefCell::new(HashSet::new());
+}
+
+fn is_remote_url(value: &str) -> bool {
+    value.starts_with("https://") || value.starts_with("http://")
 }
 
 fn is_remote_image(value: &str) -> bool {
-    value.starts_with("https://") || value.starts_with("http://") || value.starts_with("/v2/")
+    is_remote_url(value) || value.starts_with("/v2/")
+}
+
+fn remote_cache_dir(subdir: &str) -> PathBuf {
+    if let Some(cache) = std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()) {
+        return PathBuf::from(cache).join(format!("linuxtoys/{subdir}"));
+    }
+    if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+        return PathBuf::from(home).join(format!(".cache/linuxtoys/{subdir}"));
+    }
+    std::env::temp_dir().join(format!("linuxtoys/{subdir}"))
 }
 
 fn remote_icon_cache_dir() -> PathBuf {
-    if let Some(cache) = std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(cache).join("linuxtoys/appstream/icons");
-    }
-    if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(home).join(".cache/linuxtoys/appstream/icons");
-    }
-    std::env::temp_dir().join("linuxtoys/appstream/icons")
+    remote_cache_dir("appstream/icons")
+}
+
+fn remote_screenshot_cache_dir() -> PathBuf {
+    remote_cache_dir("appstream/screenshots")
 }
 
 fn remote_icon_path(source: &str) -> PathBuf {
@@ -103,24 +256,32 @@ fn remote_icon_path(source: &str) -> PathBuf {
     remote_icon_cache_dir().join(format!("{:016x}.img", hasher.finish()))
 }
 
-fn fetch_http_icon(source: &str) -> Result<Vec<u8>, String> {
+fn screenshot_cache_path(source: &str) -> Option<PathBuf> {
+    let mut checksum = glib::Checksum::new(glib::ChecksumType::Sha256)?;
+    checksum.update(source.as_bytes());
+    let digest = checksum.string()?;
+    Some(remote_screenshot_cache_dir().join(digest.to_string()))
+}
+
+fn fetch_http_data(source: &str, kind: RemoteSourceKind) -> Result<Vec<u8>, String> {
+    let limit = kind.byte_limit();
     let response = ureq::get(source)
         .set("User-Agent", "LinuxToys AppStream")
         .timeout(Duration::from_secs(20))
         .call()
         .map_err(|error| error.to_string())?;
-    let mut reader = response.into_reader().take(REMOTE_ICON_LIMIT + 1);
+    let mut reader = response.into_reader().take(limit + 1);
     let mut data = Vec::new();
     reader
         .read_to_end(&mut data)
         .map_err(|error| error.to_string())?;
-    if data.is_empty() || data.len() as u64 > REMOTE_ICON_LIMIT {
-        return Err("remote icon is empty or exceeds size limit".to_string());
+    if data.is_empty() || data.len() as u64 > limit {
+        return Err("remote image is empty or exceeds size limit".to_string());
     }
     Ok(data)
 }
 
-fn fetch_snapd_icon(source: &str) -> Result<Vec<u8>, String> {
+fn fetch_snapd_data(source: &str, limit: u64) -> Result<Vec<u8>, String> {
     let mut stream = UnixStream::connect("/run/snapd.socket").map_err(|error| error.to_string())?;
     stream.set_read_timeout(Some(Duration::from_secs(20))).ok();
     stream.set_write_timeout(Some(Duration::from_secs(20))).ok();
@@ -138,105 +299,267 @@ fn fetch_snapd_icon(source: &str) -> Result<Vec<u8>, String> {
     let header_end = response
         .windows(4)
         .position(|window| window == b"\r\n\r\n")
-        .ok_or_else(|| "invalid snapd icon response".to_string())?;
+        .ok_or_else(|| "invalid snapd image response".to_string())?;
     let header = std::str::from_utf8(&response[..header_end]).map_err(|error| error.to_string())?;
     let status = header.lines().next().unwrap_or_default();
     if !status.contains(" 200 ") {
-        return Err(format!("snapd icon request failed: {status}"));
+        return Err(format!("snapd image request failed: {status}"));
     }
     let data = response[(header_end + 4)..].to_vec();
-    if data.is_empty() || data.len() as u64 > REMOTE_ICON_LIMIT {
-        return Err("snapd icon is empty or exceeds size limit".to_string());
+    if data.is_empty() || data.len() as u64 > limit {
+        return Err("snapd image is empty or exceeds size limit".to_string());
     }
     Ok(data)
 }
 
-fn fetch_remote_icon(source: &str) -> Result<Vec<u8>, String> {
-    if source.starts_with("https://") || source.starts_with("http://") {
-        fetch_http_icon(source)
-    } else if source.starts_with("/v2/") {
-        fetch_snapd_icon(source)
+fn fetch_remote_data(source: &str, kind: RemoteSourceKind) -> Result<Vec<u8>, String> {
+    if is_remote_url(source) {
+        fetch_http_data(source, kind)
+    } else if kind == RemoteSourceKind::Icon && source.starts_with("/v2/") {
+        fetch_snapd_data(source, kind.byte_limit())
     } else {
-        Err("unsupported remote icon source".to_string())
+        Err("unsupported remote image source".to_string())
     }
 }
 
-fn bind_remote_image(image: &gtk::Image, source: &str, size: i32) {
-    let source = source.to_string();
-    let target = remote_icon_path(&source);
-    let key = widget_key(image);
+fn apply_image_pixbuf(image: &gtk::Image, pixbuf: &Pixbuf) {
+    image.set_from_pixbuf(Some(pixbuf));
+}
 
+fn stop_and_hide_spinner(spinner: &Option<glib::WeakRef<gtk::Widget>>) {
+    if let Some(spinner) = spinner.as_ref().and_then(|weak| weak.upgrade()) {
+        if let Ok(spin) = spinner.clone().downcast::<gtk::Spinner>() {
+            spin.stop();
+        }
+        spinner.set_no_show_all(true);
+        spinner.hide();
+    }
+}
+
+fn clear_remote_binding(key: usize) {
     REMOTE_IMAGE_BINDINGS.with(|bindings| {
-        bindings.borrow_mut().insert(key, source.clone());
+        bindings.borrow_mut().remove(&key);
+    });
+    PENDING_REMOTE_FETCHES.with(|fetches| {
+        let mut fetches = fetches.borrow_mut();
+        fetches.retain(|_, fetch| {
+            fetch.waiters.retain(|(waiter, _)| *waiter != key);
+            !fetch.waiters.is_empty()
+        });
+    });
+}
+
+fn watch_remote_destroy(key: usize, image: &gtk::Image) {
+    let should_connect = REMOTE_DESTROY_WATCHED.with(|watched| watched.borrow_mut().insert(key));
+    if !should_connect {
+        return;
+    }
+    image.connect_destroy(move |_| {
+        clear_remote_binding(key);
+        REMOTE_DESTROY_WATCHED.with(|watched| {
+            watched.borrow_mut().remove(&key);
+        });
+    });
+}
+
+fn bind_remote_image_impl(
+    image: &gtk::Image,
+    source: &str,
+    width: i32,
+    height: i32,
+    kind: RemoteSourceKind,
+    spinner: Option<glib::WeakRef<gtk::Widget>>,
+) -> bool {
+    let target = if kind == RemoteSourceKind::Screenshot {
+        match screenshot_cache_path(source) {
+            Some(target) => target,
+            None => {
+                stop_and_hide_spinner(&spinner);
+                return false;
+            }
+        }
+    } else {
+        remote_icon_path(source)
+    };
+    let key = widget_key(image);
+    clear_remote_binding(key);
+    watch_remote_destroy(key, image);
+
+    let token = NEXT_REMOTE_BINDING_TOKEN.fetch_add(1, Ordering::Relaxed);
+    REMOTE_IMAGE_BINDINGS.with(|bindings| {
+        bindings.borrow_mut().insert(
+            key,
+            RemoteBinding {
+                source: source.to_string(),
+                token,
+                target: target.clone(),
+                width,
+                height,
+                job_id: None,
+                image: image.downgrade(),
+                spinner: spinner.clone(),
+            },
+        );
     });
 
     if target.is_file() {
-        if let Some(pixbuf) = load_scaled(target.to_string_lossy().as_ref(), size, size) {
-            image.set_from_pixbuf(Some(&pixbuf));
-            return;
+        if let Some(pixbuf) = load_scaled(target.to_string_lossy().as_ref(), width, height) {
+            clear_remote_binding(key);
+            apply_image_pixbuf(image, &pixbuf);
+            stop_and_hide_spinner(&spinner);
+            return true;
         }
         let _ = fs::remove_file(&target);
     }
 
-    let should_spawn = {
-        let mut fetches = remote_fetches()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        match fetches.get(&source).copied() {
-            Some(None) => false,
-            _ => {
-                fetches.insert(source.clone(), None);
-                true
+    let (job_id, overflow) = PENDING_REMOTE_FETCHES.with(|fetches| {
+        let mut fetches = fetches.borrow_mut();
+        if let Some(pending) = fetches.get_mut(&target) {
+            let waiter = (key, token);
+            if !pending.waiters.contains(&waiter) {
+                pending.waiters.push(waiter);
             }
-        }
-    };
-
-    if should_spawn {
-        let worker_source = source.clone();
-        let worker_target = target.clone();
-        std::thread::spawn(move || {
-            let success = (|| -> Result<(), String> {
-                let data = fetch_remote_icon(&worker_source)?;
-                if let Some(parent) = worker_target.parent() {
-                    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-                }
-                atomic_write_file(&worker_target, &data, "tmp")?;
-                Ok(())
-            })()
-            .is_ok();
-            let mut fetches = remote_fetches()
+            (Some(pending.id), false)
+        } else {
+            let id = NEXT_REMOTE_FETCH_ID.fetch_add(1, Ordering::Relaxed);
+            let job = RemoteFetchJob {
+                id,
+                source: source.to_string(),
+                target: target.clone(),
+                kind,
+            };
+            let pool = remote_fetch_pool();
+            let mut pending = pool
+                .jobs
+                .pending
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            fetches.insert(worker_source, Some(success));
-        });
-    }
-
-    let image = image.clone();
-    glib::timeout_add_local(Duration::from_millis(75), move || {
-        let still_bound = REMOTE_IMAGE_BINDINGS.with(|bindings| {
-            bindings.borrow().get(&key).map(String::as_str) == Some(source.as_str())
-        });
-        if !still_bound {
-            return glib::ControlFlow::Break;
-        }
-
-        let state = remote_fetches()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(&source)
-            .copied()
-            .flatten();
-        match state {
-            None => glib::ControlFlow::Continue,
-            Some(false) => glib::ControlFlow::Break,
-            Some(true) => {
-                if let Some(pixbuf) = load_scaled(target.to_string_lossy().as_ref(), size, size) {
-                    image.set_from_pixbuf(Some(&pixbuf));
-                }
-                glib::ControlFlow::Break
+            if pending.len() >= FETCH_QUEUE_CAPACITY {
+                (None, true)
+            } else {
+                pending.push_back(job);
+                drop(pending);
+                pool.jobs.ready.notify_one();
+                fetches.insert(
+                    target.clone(),
+                    PendingRemoteFetch {
+                        id,
+                        waiters: vec![(key, token)],
+                    },
+                );
+                (Some(id), false)
             }
         }
     });
+
+    if overflow {
+        // The bounded queue is full: fail this bind without blocking GTK and
+        // leave no persistent failure entry, so a later bind retries.
+        clear_remote_binding(key);
+        stop_and_hide_spinner(&spinner);
+        return false;
+    }
+
+    REMOTE_IMAGE_BINDINGS.with(|bindings| {
+        if let Some(binding) = bindings.borrow_mut().get_mut(&key) {
+            binding.job_id = job_id;
+        }
+    });
+    schedule_remote_poll();
+    true
+}
+
+fn bind_remote_image(image: &gtk::Image, source: &str, size: i32) {
+    let _ = bind_remote_image_impl(
+        image,
+        source,
+        size,
+        size,
+        RemoteSourceKind::Icon,
+        None,
+    );
+}
+
+fn process_remote_result(result: RemoteFetchResult) {
+    let waiters = PENDING_REMOTE_FETCHES.with(|fetches| {
+        let mut fetches = fetches.borrow_mut();
+        let expected_id = fetches.get(&result.target).map(|fetch| fetch.id);
+        if expected_id == Some(result.id) {
+            fetches
+                .remove(&result.target)
+                .map(|fetch| fetch.waiters)
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        }
+    });
+
+    for (key, token) in waiters {
+        // Drop stale tokens and stale widget refs before touching GTK state.
+        let binding = REMOTE_IMAGE_BINDINGS.with(|bindings| {
+            let mut bindings = bindings.borrow_mut();
+            let current = bindings.get(&key).is_some_and(|binding| {
+                binding.source == result.source
+                    && binding.token == token
+                    && binding.job_id == Some(result.id)
+            });
+            if current {
+                bindings.remove(&key)
+            } else {
+                None
+            }
+        });
+        let Some(binding) = binding else {
+            continue;
+        };
+
+        stop_and_hide_spinner(&binding.spinner);
+        if !result.success {
+            continue;
+        }
+        let Some(image) = binding.image.upgrade() else {
+            continue;
+        };
+        if let Some(pixbuf) = load_scaled(
+            binding.target.to_string_lossy().as_ref(),
+            binding.width,
+            binding.height,
+        ) {
+            apply_image_pixbuf(&image, &pixbuf);
+        }
+    }
+}
+
+fn poll_remote_images() -> bool {
+    let results = remote_fetch_pool()
+        .results
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    loop {
+        match results.try_recv() {
+            Ok(result) => process_remote_result(result),
+            Err(mpsc::TryRecvError::Empty) | Err(mpsc::TryRecvError::Disconnected) => break,
+        }
+    }
+    REMOTE_IMAGE_BINDINGS.with(|bindings| !bindings.borrow().is_empty())
+}
+
+fn schedule_remote_poll() {
+    if REMOTE_POLL_SCHEDULED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    glib::timeout_add_local(Duration::from_millis(REMOTE_POLL_INTERVAL_MS), || {
+        if poll_remote_images() {
+            glib::ControlFlow::Continue
+        } else {
+            REMOTE_POLL_SCHEDULED.store(false, Ordering::Release);
+            glib::ControlFlow::Break
+        }
+    });
+}
+
+thread_local! {
+    static SYMBOLIC_ICON_CACHE: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
 }
 
 /// Prefer the XSI (xapp-symbolic-icons) equivalent of a `*-symbolic` icon name,
@@ -245,6 +568,11 @@ fn bind_remote_image(image: &gtk::Image, source: &str, size: i32) {
 fn resolve_symbolic_icon(name: &str) -> String {
     if !name.ends_with("-symbolic") {
         return name.to_string();
+    }
+    if let Some(cached) =
+        SYMBOLIC_ICON_CACHE.with(|cache| cache.borrow().get(name).cloned())
+    {
+        return cached;
     }
     let base = &name[..name.len() - "-symbolic".len()];
     let mapped = match base {
@@ -255,23 +583,27 @@ fn resolve_symbolic_icon(name: &str) -> String {
         other => other,
     };
     let xsi = format!("xsi-{mapped}-symbolic");
-    if let Some(theme) = gtk::IconTheme::default() {
-        if theme.has_icon(&xsi) {
-            return xsi;
+    let resolved = if gtk::IconTheme::default().is_some_and(|theme| theme.has_icon(&xsi)) {
+        xsi
+    } else {
+        name.to_string()
+    };
+    SYMBOLIC_ICON_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.len() >= 512 {
+            cache.clear();
         }
-    }
-    name.to_string()
+        cache.insert(name.to_string(), resolved.clone());
+    });
+    resolved
 }
 
 fn set_image_source(image: &gtk::Image, icon_path: &str, icon_name: &str, size: i32) {
-    let key = widget_key(image);
-    REMOTE_IMAGE_BINDINGS.with(|bindings| {
-        bindings.borrow_mut().remove(&key);
-    });
+    clear_remote_binding(widget_key(image));
 
-    if !icon_path.is_empty() && Path::new(icon_path).exists() {
+    if !icon_path.is_empty() {
         if let Some(pixbuf) = load_scaled(icon_path, size, size) {
-            image.set_from_pixbuf(Some(&pixbuf));
+            apply_image_pixbuf(image, &pixbuf);
             return;
         }
     }
@@ -350,8 +682,12 @@ fn corner_coverage(x: usize, y: usize, width: usize, height: usize, radius: f64)
 }
 
 fn category_watermark_pixbuf(path: &str, width: i32, height: i32) -> Option<Pixbuf> {
-    if width <= 0 || height <= 0 || path.is_empty() || !Path::new(path).exists() {
+    if width <= 0 || height <= 0 || path.is_empty() {
         return None;
+    }
+    let cache_key = pixbuf_cache_key(path, width, height)?;
+    if let Some(cached) = WATERMARK_CACHE.with(|cache| cache.borrow().get(&cache_key).cloned()) {
+        return Some(cached);
     }
 
     let supersample = 2usize;
@@ -362,7 +698,7 @@ fn category_watermark_pixbuf(path: &str, width: i32, height: i32) -> Option<Pixb
     // the bleed crop otherwise hides the top edge of icons whose important
     // artwork concentrates there.
     let icon_y = ((height - icon_size) as f64 / 2.0).round() as isize + 10;
-    let source = Pixbuf::from_file_at_scale(path, icon_size_ss, icon_size_ss, true).ok()?;
+    let source = load_scaled(path, icon_size_ss, icon_size_ss)?;
 
     let sw = source.width().max(0) as usize;
     let sh = source.height().max(0) as usize;
@@ -382,58 +718,145 @@ fn category_watermark_pixbuf(path: &str, width: i32, height: i32) -> Option<Pixb
     let tw = width as usize;
     let th = height as usize;
     let mut output = vec![0u8; tw.saturating_mul(th).saturating_mul(4)];
+    let use_alpha = has_alpha && channels >= 4;
     let ss = supersample as isize;
     let icon_x_ss = icon_x.saturating_mul(ss);
     let icon_y_ss = icon_y.saturating_mul(ss);
-    let samples = (supersample * supersample) as f64;
 
-    for y in 0..th {
-        for x in 0..tw {
-            let mut alpha_sum = 0.0;
-            let mut red_premul = 0.0;
-            let mut green_premul = 0.0;
-            let mut blue_premul = 0.0;
-
-            for sy in 0..supersample {
-                for sx in 0..supersample {
-                    let source_x = (x * supersample + sx) as isize - icon_x_ss;
-                    let source_y = (y * supersample + sy) as isize - icon_y_ss;
-                    if source_x < 0
-                        || source_y < 0
-                        || source_x as usize >= sw
-                        || source_y as usize >= sh
-                    {
-                        continue;
-                    }
-                    let offset = source_y as usize * stride + source_x as usize * channels;
-                    if offset + 2 >= pixels.len() {
-                        continue;
-                    }
-                    let alpha = if has_alpha && channels >= 4 && offset + 3 < pixels.len() {
-                        pixels[offset + 3] as f64 / 255.0
-                    } else {
-                        1.0
-                    };
-                    alpha_sum += alpha;
-                    red_premul += pixels[offset] as f64 * alpha;
-                    green_premul += pixels[offset + 1] as f64 * alpha;
-                    blue_premul += pixels[offset + 2] as f64 * alpha;
-                }
-            }
-
-            let alpha = (alpha_sum / samples) * corner_coverage(x, y, tw, th, 10.0);
+    // Integer supersample offsets are always (2*x - icon, 2*y - icon).
+    let tw_i = tw as isize;
+    let th_i = th as isize;
+    let sw_i = sw as isize;
+    let sh_i = sh as isize;
+    let start_x = icon_x.clamp(0, tw_i) as usize;
+    let end_x = {
+        let raw = sw_i.saturating_add(icon_x_ss);
+        if raw <= 0 { 0 } else { (raw / 2).min(tw_i) as usize }
+    };
+    let start_y = icon_y.clamp(0, th_i) as usize;
+    let end_y = {
+        let raw = sh_i.saturating_add(icon_y_ss);
+        if raw <= 0 { 0 } else { (raw / 2).min(th_i) as usize }
+    };
+    for y in start_y..end_y {
+        let source_y0 = (y as isize * ss - icon_y_ss) as usize;
+        let near_y = y < 10 || y.saturating_add(10) >= th;
+        for x in start_x..end_x {
+            let source_x0 = (x as isize * ss - icon_x_ss) as usize;
             let out = (y * tw + x) * 4;
-            if alpha_sum > 0.0 {
-                output[out] = (red_premul / alpha_sum).round().clamp(0.0, 255.0) as u8;
-                output[out + 1] = (green_premul / alpha_sum).round().clamp(0.0, 255.0) as u8;
-                output[out + 2] = (blue_premul / alpha_sum).round().clamp(0.0, 255.0) as u8;
+            let near_corner = near_y && (x < 10 || x.saturating_add(10) >= tw);
+
+            // The icon ends at fractional source coverage near its right/bottom
+            // edge: there only one of the four supersamples may be valid.
+            if source_x0 + 1 >= sw || source_y0 + 1 >= sh {
+                let mut alpha_sum = 0.0f64;
+                let mut red_premul = 0.0f64;
+                let mut green_premul = 0.0f64;
+                let mut blue_premul = 0.0f64;
+                for sy in 0..supersample {
+                    let source_y = source_y0 + sy;
+                    if source_y >= sh {
+                        continue;
+                    }
+                    for sx in 0..supersample {
+                        let source_x = source_x0 + sx;
+                        if source_x >= sw {
+                            continue;
+                        }
+                        let offset = source_y * stride + source_x * channels;
+                        if offset + 2 >= pixels.len() {
+                            continue;
+                        }
+                        let alpha = if use_alpha && offset + 3 < pixels.len() {
+                            pixels[offset + 3] as f64 / 255.0
+                        } else {
+                            1.0
+                        };
+                        alpha_sum += alpha;
+                        red_premul += pixels[offset] as f64 * alpha;
+                        green_premul += pixels[offset + 1] as f64 * alpha;
+                        blue_premul += pixels[offset + 2] as f64 * alpha;
+                    }
+                }
+                let coverage = if near_corner {
+                    corner_coverage(x, y, tw, th, 10.0)
+                } else {
+                    1.0
+                };
+                let alpha = (alpha_sum / 4.0) * coverage;
+                if alpha_sum > 0.0 {
+                    output[out] = (red_premul / alpha_sum).round().clamp(0.0, 255.0) as u8;
+                    output[out + 1] = (green_premul / alpha_sum).round().clamp(0.0, 255.0) as u8;
+                    output[out + 2] = (blue_premul / alpha_sum).round().clamp(0.0, 255.0) as u8;
+                }
+                output[out + 3] = (alpha * 255.0).round().clamp(0.0, 255.0) as u8;
+                continue;
             }
-            output[out + 3] = (alpha * 255.0).round().clamp(0.0, 255.0) as u8;
+
+            let offset = source_y0 * stride + source_x0 * channels;
+            let offset_right = offset + channels;
+            let offset_bottom = offset + stride;
+            let offset_bottom_right = offset_bottom + channels;
+
+            if use_alpha {
+                let a0 = pixels[offset + 3] as u32;
+                let a1 = pixels[offset_right + 3] as u32;
+                let a2 = pixels[offset_bottom + 3] as u32;
+                let a3 = pixels[offset_bottom_right + 3] as u32;
+                let sum_a = a0 + a1 + a2 + a3;
+                if sum_a == 0 {
+                    continue;
+                }
+                let sum_r = pixels[offset] as u32 * a0
+                    + pixels[offset_right] as u32 * a1
+                    + pixels[offset_bottom] as u32 * a2
+                    + pixels[offset_bottom_right] as u32 * a3;
+                let sum_g = pixels[offset + 1] as u32 * a0
+                    + pixels[offset_right + 1] as u32 * a1
+                    + pixels[offset_bottom + 1] as u32 * a2
+                    + pixels[offset_bottom_right + 1] as u32 * a3;
+                let sum_b = pixels[offset + 2] as u32 * a0
+                    + pixels[offset_right + 2] as u32 * a1
+                    + pixels[offset_bottom + 2] as u32 * a2
+                    + pixels[offset_bottom_right + 2] as u32 * a3;
+                let half = sum_a / 2;
+                output[out] = ((sum_r + half) / sum_a) as u8;
+                output[out + 1] = ((sum_g + half) / sum_a) as u8;
+                output[out + 2] = ((sum_b + half) / sum_a) as u8;
+                output[out + 3] = if near_corner {
+                    let coverage = corner_coverage(x, y, tw, th, 10.0);
+                    ((sum_a as f64 / 4.0 * coverage).round().clamp(0.0, 255.0)) as u8
+                } else {
+                    ((sum_a + 2) / 4).min(255) as u8
+                };
+            } else {
+                let sum_r = pixels[offset] as u32
+                    + pixels[offset_right] as u32
+                    + pixels[offset_bottom] as u32
+                    + pixels[offset_bottom_right] as u32;
+                let sum_g = pixels[offset + 1] as u32
+                    + pixels[offset_right + 1] as u32
+                    + pixels[offset_bottom + 1] as u32
+                    + pixels[offset_bottom_right + 1] as u32;
+                let sum_b = pixels[offset + 2] as u32
+                    + pixels[offset_right + 2] as u32
+                    + pixels[offset_bottom + 2] as u32
+                    + pixels[offset_bottom_right + 2] as u32;
+                output[out] = ((sum_r + 2) / 4) as u8;
+                output[out + 1] = ((sum_g + 2) / 4) as u8;
+                output[out + 2] = ((sum_b + 2) / 4) as u8;
+                output[out + 3] = if near_corner {
+                    let coverage = corner_coverage(x, y, tw, th, 10.0);
+                    (255.0 * coverage).round().clamp(0.0, 255.0) as u8
+                } else {
+                    255
+                };
+            }
         }
     }
 
     let bytes = glib::Bytes::from_owned(output);
-    Some(Pixbuf::from_bytes(
+    let pixbuf = Pixbuf::from_bytes(
         &bytes,
         gdk_pixbuf::Colorspace::Rgb,
         true,
@@ -441,7 +864,17 @@ fn category_watermark_pixbuf(path: &str, width: i32, height: i32) -> Option<Pixb
         width,
         height,
         width.saturating_mul(4),
-    ))
+    );
+    WATERMARK_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if !cache.contains_key(&cache_key) && cache.len() >= WATERMARK_CACHE_LIMIT {
+            if let Some(evict) = cache.keys().next().cloned() {
+                cache.remove(&evict);
+            }
+        }
+        cache.insert(cache_key, pixbuf.clone());
+    });
+    Some(pixbuf)
 }
 
 fn register_category_watermark(
@@ -845,7 +1278,7 @@ pub unsafe extern "C" fn lt_gui_stack_remove_child_after_transition(
 
 #[no_mangle]
 pub extern "C" fn lt_gui_abi_version() -> u32 {
-    20
+    21
 }
 
 fn command_stdout(program: &str, args: &[&str]) -> Option<String> {
@@ -1478,6 +1911,58 @@ pub unsafe extern "C" fn lt_gui_set_image_source(
     true
 }
 
+/// Bind a fixed-size app-page image without clearing its previous pixbuf while
+/// a remote source is downloading.
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_set_scaled_image_source(
+    image: *mut gtk::ffi::GtkWidget,
+    source: *const c_char,
+    width: i32,
+    height: i32,
+    spinner: *mut gtk::ffi::GtkWidget,
+) -> bool {
+    ensure_gtk_initialized();
+    if image.is_null() || source.is_null() || width <= 0 || height <= 0 {
+        return false;
+    }
+    let widget: gtk::Widget = from_glib_none(image);
+    let image = match widget.downcast::<gtk::Image>() {
+        Ok(image) => image,
+        Err(_) => return false,
+    };
+    let source = cstr(source);
+    if source.is_empty() {
+        return false;
+    }
+
+    let spinner_widget: Option<gtk::Widget> = if spinner.is_null() {
+        None
+    } else {
+        Some(from_glib_none(spinner))
+    };
+    let spinner_weak = spinner_widget.as_ref().map(|widget| widget.downgrade());
+
+    clear_remote_binding(widget_key(&image));
+    if !is_remote_url(&source) {
+        let pixbuf = load_scaled(&source, width, height);
+        let loaded = pixbuf.is_some();
+        if let Some(pixbuf) = pixbuf {
+            apply_image_pixbuf(&image, &pixbuf);
+        }
+        stop_and_hide_spinner(&spinner_weak);
+        return loaded;
+    }
+
+    bind_remote_image_impl(
+        &image,
+        &source,
+        width,
+        height,
+        RemoteSourceKind::Screenshot,
+        spinner_weak,
+    )
+}
+
 #[repr(C)]
 pub struct LtGuiItemCardSpec {
     name: *const c_char,
@@ -2038,6 +2523,51 @@ fn named_descendant(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
     None
 }
 
+struct ItemCardTargets {
+    label: Option<gtk::Label>,
+    icon: Option<gtk::Image>,
+    surface: Option<gtk::Widget>,
+    overlay: Option<gtk::Overlay>,
+    badge: Option<gtk::Widget>,
+}
+
+fn find_item_card_targets(root: &gtk::Widget) -> ItemCardTargets {
+    let mut found = ItemCardTargets {
+        label: None,
+        icon: None,
+        surface: None,
+        overlay: None,
+        badge: None,
+    };
+    let mut stack = vec![root.clone()];
+    while let Some(widget) = stack.pop() {
+        match widget.widget_name().as_str() {
+            "linuxtoys-native-name" if found.label.is_none() => {
+                found.label = widget.clone().downcast::<gtk::Label>().ok();
+            }
+            "linuxtoys-native-icon" if found.icon.is_none() => {
+                found.icon = widget.clone().downcast::<gtk::Image>().ok();
+            }
+            "linuxtoys-native-surface" if found.surface.is_none() => {
+                found.surface = Some(widget.clone());
+            }
+            "linuxtoys-native-overlay" if found.overlay.is_none() => {
+                found.overlay = widget.clone().downcast::<gtk::Overlay>().ok();
+            }
+            "linuxtoys-native-badge" if found.badge.is_none() => {
+                found.badge = Some(widget.clone());
+            }
+            _ => {}
+        }
+        if let Ok(container) = widget.downcast::<gtk::Container>() {
+            let children = container.children();
+            stack.reserve(children.len());
+            stack.extend(children.into_iter().rev());
+        }
+    }
+    found
+}
+
 unsafe fn update_item_card_from_spec(event_box: &gtk::EventBox, spec: &LtGuiItemCardSpec) -> bool {
     // Featured ordinary cards never use checklist/remove controls. Refuse a
     // structural role change rather than trying to mutate the widget hierarchy.
@@ -2046,27 +2576,11 @@ unsafe fn update_item_card_from_spec(event_box: &gtk::EventBox, spec: &LtGuiItem
     }
 
     let root: gtk::Widget = event_box.clone().upcast();
-    let label = match named_descendant(&root, "linuxtoys-native-name")
-        .and_then(|w| w.downcast::<gtk::Label>().ok())
-    {
-        Some(label) => label,
-        None => return false,
-    };
-    let icon = match named_descendant(&root, "linuxtoys-native-icon")
-        .and_then(|w| w.downcast::<gtk::Image>().ok())
-    {
-        Some(icon) => icon,
-        None => return false,
-    };
-    let surface = match named_descendant(&root, "linuxtoys-native-surface") {
-        Some(surface) => surface,
-        None => return false,
-    };
-    let overlay = match named_descendant(&root, "linuxtoys-native-overlay")
-        .and_then(|w| w.downcast::<gtk::Overlay>().ok())
-    {
-        Some(overlay) => overlay,
-        None => return false,
+    let targets = find_item_card_targets(&root);
+    let (Some(label), Some(icon), Some(surface), Some(overlay)) =
+        (targets.label, targets.icon, targets.surface, targets.overlay)
+    else {
+        return false;
     };
 
     let name = cstr(spec.name);
@@ -2090,7 +2604,7 @@ unsafe fn update_item_card_from_spec(event_box: &gtk::EventBox, spec: &LtGuiItem
         style.remove_class("script-item-new");
     }
 
-    if let Some(old_badge) = named_descendant(&root, "linuxtoys-native-badge") {
+    if let Some(old_badge) = targets.badge {
         overlay.remove(&old_badge);
     }
     if !badge_path.is_empty() {
@@ -2372,10 +2886,17 @@ pub unsafe extern "C" fn lt_gui_populate_app_page_header(
         rating.set_halign(gtk::Align::End);
         rating.set_valign(gtk::Align::Center);
 
-        let provider = gtk::CssProvider::new();
-        let _ = provider.load_from_data(
-            b"button { min-width: 20px; min-height: 20px; padding: 1px 3px; margin: 0; }",
-        );
+        let provider = RATING_CSS_PROVIDER.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            if slot.is_none() {
+                let provider = gtk::CssProvider::new();
+                let _ = provider.load_from_data(
+                    b"button { min-width: 20px; min-height: 20px; padding: 1px 3px; margin: 0; }",
+                );
+                *slot = Some(provider);
+            }
+            slot.as_ref().unwrap().clone()
+        });
 
         for stars in 1..=5 {
             let button = gtk::Button::with_label("☆");
@@ -2579,19 +3100,66 @@ unsafe fn create_list_row_from_spec(spec: &LtGuiListRowSpec) -> gtk::Box {
     outer
 }
 
+struct ListRowTargets {
+    name: Option<gtk::Label>,
+    secondary: Option<gtk::Label>,
+    text: Option<gtk::Box>,
+    status_slot: Option<gtk::Widget>,
+    status: Option<gtk::Widget>,
+    launch: Option<gtk::Widget>,
+    action: Option<gtk::Widget>,
+}
+
+fn find_list_row_targets(root: &gtk::Widget) -> ListRowTargets {
+    let mut found = ListRowTargets {
+        name: None,
+        secondary: None,
+        text: None,
+        status_slot: None,
+        status: None,
+        launch: None,
+        action: None,
+    };
+    let mut stack = vec![root.clone()];
+    while let Some(widget) = stack.pop() {
+        match widget.widget_name().as_str() {
+            "linuxtoys-list-row-name" if found.name.is_none() => {
+                found.name = widget.clone().downcast::<gtk::Label>().ok();
+            }
+            "linuxtoys-list-row-secondary" if found.secondary.is_none() => {
+                found.secondary = widget.clone().downcast::<gtk::Label>().ok();
+            }
+            "linuxtoys-list-row-text" if found.text.is_none() => {
+                found.text = widget.clone().downcast::<gtk::Box>().ok();
+            }
+            "linuxtoys-list-row-status-slot" if found.status_slot.is_none() => {
+                found.status_slot = Some(widget.clone());
+            }
+            "linuxtoys-list-row-status" if found.status.is_none() => {
+                found.status = Some(widget.clone());
+            }
+            "linuxtoys-list-row-launch" if found.launch.is_none() => {
+                found.launch = Some(widget.clone());
+            }
+            "linuxtoys-list-row-action" if found.action.is_none() => {
+                found.action = Some(widget.clone());
+            }
+            _ => {}
+        }
+        if let Ok(container) = widget.downcast::<gtk::Container>() {
+            let children = container.children();
+            stack.reserve(children.len());
+            stack.extend(children.into_iter().rev());
+        }
+    }
+    found
+}
+
 unsafe fn update_list_row_from_spec(row: &gtk::Box, spec: &LtGuiListRowSpec) -> bool {
     let root: gtk::Widget = row.clone().upcast();
-    let name = match named_descendant(&root, "linuxtoys-list-row-name")
-        .and_then(|w| w.downcast::<gtk::Label>().ok())
-    {
-        Some(value) => value,
-        None => return false,
-    };
-    let secondary = match named_descendant(&root, "linuxtoys-list-row-secondary")
-        .and_then(|w| w.downcast::<gtk::Label>().ok())
-    {
-        Some(value) => value,
-        None => return false,
+    let targets = find_list_row_targets(&root);
+    let (Some(name), Some(secondary)) = (targets.name, targets.secondary) else {
+        return false;
     };
 
     let name_text = cstr(spec.name);
@@ -2626,9 +3194,7 @@ unsafe fn update_list_row_from_spec(row: &gtk::Box, spec: &LtGuiListRowSpec) -> 
         gtk::Align::Start
     });
     secondary.set_xalign(0.0);
-    if let Some(text) = named_descendant(&root, "linuxtoys-list-row-text")
-        .and_then(|w| w.downcast::<gtk::Box>().ok())
-    {
+    if let Some(text) = targets.text {
         text.set_hexpand(embedded);
     }
 
@@ -2642,9 +3208,9 @@ unsafe fn update_list_row_from_spec(row: &gtk::Box, spec: &LtGuiListRowSpec) -> 
 
     // Status indicator changes between GtkSpinner and GtkImage. Replace its
     // complete fixed-size slot so both roles retain identical geometry.
-    if let Some(old) = named_descendant(&root, "linuxtoys-list-row-status-slot") {
+    if let Some(old) = targets.status_slot {
         row.remove(&old);
-    } else if let Some(old) = named_descendant(&root, "linuxtoys-list-row-status") {
+    } else if let Some(old) = targets.status {
         // Compatibility with rows created by an older version of this code.
         row.remove(&old);
     }
@@ -2689,7 +3255,7 @@ unsafe fn update_list_row_from_spec(row: &gtk::Box, spec: &LtGuiListRowSpec) -> 
     }
 
     // Launch role can also change as installed-state metadata is refreshed.
-    if let Some(old) = named_descendant(&root, "linuxtoys-list-row-launch") {
+    if let Some(old) = targets.launch {
         row.remove(&old);
     }
     if spec.launch != 0 {
@@ -2704,7 +3270,7 @@ unsafe fn update_list_row_from_spec(row: &gtk::Box, spec: &LtGuiListRowSpec) -> 
     }
 
     // Queue action role may appear/disappear or switch Cancel -> Remove.
-    if let Some(old) = named_descendant(&root, "linuxtoys-list-row-action") {
+    if let Some(old) = targets.action {
         row.remove(&old);
     }
     if spec.action_kind != 0 {
@@ -2936,7 +3502,6 @@ pub unsafe extern "C" fn lt_gui_reconcile_list_rows(
             row
         };
         container.reorder_child(&row, position as i32);
-        row.show_all();
     }
 
     for (_key, row) in existing {

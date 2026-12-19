@@ -165,6 +165,7 @@ class AppWindow(
         self._navigation_prewarm_generation = 0
         self._navigation_prewarm_extra_delay_ms = 180
         self._last_settled_window_size = None
+        self._last_navigation_prewarm_window_size = None
         self._featured_last_count = None
         self._featured_swap_timer = None
         self._featured_hovered = False
@@ -4165,6 +4166,18 @@ class AppWindow(
         _available, installed = self._partition_category_items(category_info)
         return bool(installed)
 
+    @staticmethod
+    def _cancel_flowbox_pending_population(flowbox):
+        """Drop timers left by a superseded lazy-population pass."""
+        for attr in (
+            "_linuxtoys_deferred_population_source",
+            "_linuxtoys_specials_readiness_source",
+        ):
+            source_id = getattr(flowbox, attr, None)
+            if source_id is not None:
+                GLib.source_remove(source_id)
+                setattr(flowbox, attr, None)
+
     def _load_scripts_into_flowbox(
         self,
         flowbox,
@@ -4186,9 +4199,11 @@ class AppWindow(
                 getattr(flowbox, "_linuxtoys_population_generation", 0) + 1
             )
             flowbox._linuxtoys_population_generation = scheduled_generation
+            self._cancel_flowbox_pending_population(flowbox)
             transition_delay = max(1, int(self.main_stack.get_transition_duration()))
 
             def populate_after_transition():
+                flowbox._linuxtoys_deferred_population_source = None
                 if (
                     getattr(flowbox, "_linuxtoys_population_generation", None)
                     != scheduled_generation
@@ -4203,7 +4218,7 @@ class AppWindow(
                 )
                 return False
 
-            GLib.timeout_add(
+            flowbox._linuxtoys_deferred_population_source = GLib.timeout_add(
                 transition_delay,
                 populate_after_transition,
                 priority=GLib.PRIORITY_LOW,
@@ -4217,6 +4232,7 @@ class AppWindow(
         generation = getattr(flowbox, "_linuxtoys_population_generation", 0) + 1
         flowbox._linuxtoys_population_generation = generation
         flowbox._linuxtoys_lazy_state = None
+        self._cancel_flowbox_pending_population(flowbox)
 
         category_path = category_info["path"]
 
@@ -4233,20 +4249,25 @@ class AppWindow(
                     getattr(flowbox, "_linuxtoys_population_generation", None)
                     != generation
                 ):
+                    flowbox._linuxtoys_specials_readiness_source = None
                     return False
                 if self.category_cache is not expected_cache:
+                    flowbox._linuxtoys_specials_readiness_source = None
                     self._load_scripts_into_flowbox(
                         flowbox, category_info, defer_initial=False
                     )
                     return False
                 if not expected_cache.is_populated:
                     return True
+                flowbox._linuxtoys_specials_readiness_source = None
                 self._load_scripts_into_flowbox(
                     flowbox, category_info, defer_initial=False
                 )
                 return False
 
-            GLib.timeout_add(100, populate_specials_when_ready)
+            flowbox._linuxtoys_specials_readiness_source = GLib.timeout_add(
+                100, populate_specials_when_ready
+            )
             return
 
         category_tab = getattr(flowbox, "_linuxtoys_category_tab", None)
@@ -4766,6 +4787,7 @@ class AppWindow(
                         + 1
                     )
                     flowbox._linuxtoys_lazy_state = None
+                    self._cancel_flowbox_pending_population(flowbox)
             self._load_category_view_flowboxes(
                 inner, category_info, defer_initial=defer_initial
             )
@@ -4784,6 +4806,7 @@ class AppWindow(
                     getattr(flowbox, "_linuxtoys_population_generation", 0) + 1
                 )
                 flowbox._linuxtoys_lazy_state = None
+                self._cancel_flowbox_pending_population(flowbox)
         view._linuxtoys_nix_loaded = True
         self._watch_category_footer_tabs(view, category_info)
         self._update_category_tabs_visibility(view, category_info)
@@ -6073,6 +6096,9 @@ class AppWindow(
         # callback. Never build against geometry that is still moving.
         if self._window_resize_pending or self._window_resize_settling:
             return False
+        settled_size = tuple(
+            getattr(self, "_pending_window_size", self.get_size())
+        )
 
         # Reallocate the persistent hidden root menu to the settled Stack geometry.
         # Unlike category history it is a singleton, so rebuilding it would disturb
@@ -6097,7 +6123,12 @@ class AppWindow(
                 self._featured_layout_metrics = None
                 self._refresh_random_scripts_display(force=False)
 
-        self._prewarm_retained_navigation_views(generation)
+        # Repeated configure events at the same settled size must not rebuild
+        # the retained Back targets again; a genuine resize still gets a fresh
+        # hidden prewarm at the new geometry.
+        if settled_size != self._last_navigation_prewarm_window_size:
+            self._last_navigation_prewarm_window_size = settled_size
+            self._prewarm_retained_navigation_views(generation)
         return False
 
     def _flush_visible_category_watermarks(self):
