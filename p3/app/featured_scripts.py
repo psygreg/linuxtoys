@@ -852,114 +852,21 @@ class FeaturedCtl:
         weights) with no GTK access, so a parser worker can pre-warm the
         cache and the main thread never pays the full-pool scan.
         """
-        # Registry and installed-package state are shared by the entire candidate
-        # pool. Read each once instead of making every AppStream descriptor repeat
-        # the same registry parse / installed-state lookup.
+        # Registry state is shared by the entire candidate pool. Read it once
+        # instead of making every AppStream descriptor repeat the parse.
         try:
             executed_names = _get_executed_script_names()
         except Exception:
             executed_names = set()
-
-        try:
-            installed_snapshot = installed_packages.snapshot()
-        except Exception:
-            installed_snapshot = {
-                "manager": None,
-                "native": set(),
-                "flatpak": {},
-                "loaded": False,
-            }
-
-        nix_installed = installed_snapshot.get("nix", set())
-        flatpak_installed = installed_snapshot.get("flatpak", {})
-        native_installed = installed_snapshot.get("native", set())
-        snap_installed = installed_snapshot.get("snap", set())
-        homebrew_installed = installed_snapshot.get("homebrew", set())
-
-        def package_values(value):
-            values = value if isinstance(value, (list, tuple, set)) else (value,)
-            for item in values:
-                text = str(item or "").strip()
-                if text:
-                    yield text
-
-        def source_candidates(entry):
-            yield entry
-            for option in entry.get("source_options") or ():
-                if isinstance(option, dict):
-                    yield option
-
-        def appstream_is_removable(script):
-            # Merged cards carry several sources: an executed identity wins for all.
-            for candidate in source_candidates(script):
-                for key in ("registry_name", "appstream_id", "id", "name"):
-                    name = str(candidate.get(key) or "").strip()
-                    if name and name in executed_names:
-                        return True
-
-            for candidate in source_candidates(script):
-                source = str(candidate.get("appstream_source", "") or "").strip()
-                packages = list(package_values(candidate.get("package-name")))
-
-                if source == "nix":
-                    attrs = list(packages)
-                    attr = str(candidate.get("nix_name") or "").strip()
-                    if attr:
-                        attrs.append(attr)
-                    appstream_id = str(candidate.get("appstream_id") or "").strip()
-                    if appstream_id.casefold().startswith("nix:"):
-                        attrs.append(appstream_id[4:])
-                    if any(value.casefold() in nix_installed for value in attrs):
-                        return True
-                    # Hardware profiles resolve outside the flat attr snapshot.
-                    if candidate.get("nix_hardware"):
-                        try:
-                            if installed_packages.match(candidate) is not None:
-                                return True
-                        except Exception:
-                            pass
-
-                elif source == "flatpak":
-                    ids = packages
-                    if not ids:
-                        ids = list(package_values(candidate.get("appstream_id")))
-                        ids += list(package_values(candidate.get("id")))
-                    if any(app_id.casefold() in flatpak_installed for app_id in ids):
-                        return True
-
-                elif source in ("native", "aur"):
-                    if any(package in native_installed for package in packages):
-                        return True
-
-                elif source == "snap":
-                    snaps = list(packages)
-                    snap_name = str(candidate.get("snap_name") or "").strip()
-                    if snap_name:
-                        snaps.append(snap_name)
-                    if any(snap.casefold() in snap_installed for snap in snaps):
-                        return True
-
-                elif source == "homebrew":
-                    brews = list(packages)
-                    brew_name = str(candidate.get("homebrew_name") or "").strip()
-                    if brew_name:
-                        brews.append(brew_name)
-                    for brew in brews:
-                        folded = brew.casefold()
-                        matched = folded in homebrew_installed
-                        if not matched and "/" in folded:
-                            matched = folded.rsplit("/", 1)[-1] in homebrew_installed
-                        if matched:
-                            return True
-
-            return False
 
         eligible = []
         for script in scripts_pool:
             if script.get("appstream_source") == "homebrew":
                 continue
             if script.get("is_appstream_entry"):
-                removable = appstream_is_removable(script)
+                removable = installed_packages.appstream_removable(
+                    script, executed_names
+                )
             else:
                 # Structural/repository entries are already represented in
                 # ScriptCache's removable cache, so this is normally a dict lookup.

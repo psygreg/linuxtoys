@@ -795,6 +795,15 @@ def installed_source(info, executed_names=None):
     return None
 
 
+def appstream_removable(script_info, executed_names=None):
+    """Single removable-state predicate shared by ScriptCache and Featured."""
+    if not isinstance(script_info, dict):
+        return False
+    if provider_has_transaction(script_info):
+        return True
+    return installed_source(script_info, executed_names) is not None
+
+
 # --- Provider dependency protection -----------------------------------------
 #
 # Some features install OTHER software the user may keep around: Homebrew

@@ -234,6 +234,16 @@ class ScriptCache:
         """Return whether one cached script can currently be uninstalled."""
         script_path = script_info.get("path", "")
         is_appstream = bool(script_info.get("is_appstream_entry"))
+        # AppStream entries can be installed outside LinuxToys (or from a
+        # non-default source of a merged card). Their observed package state is
+        # therefore part of removability, not just Registry state. Provider
+        # features with any registry transaction (even operation-less) also
+        # count as installed.
+        if is_appstream:
+            return installed_packages.appstream_removable(
+                script_info, executed_names
+            )
+
         # Provider features (Homebrew, Flathub, Snapcraft, Paru, Gear Lever)
         # count as installed with ANY registry transaction, even one without
         # recorded operations (e.g. Flathub only adds a remote); the dependency
@@ -245,15 +255,6 @@ class ScriptCache:
         if script_info.get("appstream_source") in ("homebrew", "nix"):
             return (
                 installed_packages.installed_source(script_info, executed_names)
-                is not None
-            )
-        # AppStream entries can be installed outside LinuxToys (or from a
-        # non-default source of a merged card). Their observed package state is
-        # therefore part of removability, not just Registry state.
-        if is_appstream:
-            return (
-                registered
-                or installed_packages.installed_source(script_info, executed_names)
                 is not None
             )
 
