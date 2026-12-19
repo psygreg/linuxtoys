@@ -3085,9 +3085,8 @@ class AppPageView(Gtk.Box):
     def _on_visible_screenshot_changed(self, stack, _pspec):
         """Lazy-load whichever slide became visible (cycles, autoplay, jumps)."""
         index = self.screenshot_index
-        child = stack.get_visible_child()
-        if child is not None:
-            name = str(stack.get_child_name(child) or "")
+        if stack.get_visible_child() is not None:
+            name = str(stack.get_visible_child_name() or "")
             if name.startswith("shot_") and name[5:].isdigit():
                 index = int(name[5:])
         frames = self._screenshot_frames

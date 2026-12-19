@@ -6,6 +6,11 @@ import threading
 from .gtk_common import Gdk, GLib, Gtk
 from . import parser, popularity, category_affinity, installed_packages, _catalog_rs
 from .featured_big_card import is_big_card_eligible
+from .debug_bridge import (
+    featured_debug_enabled,
+    featured_debug_snapshot,
+    log_featured_debug,
+)
 from .revert_helper import _get_executed_script_names
 
 class FeaturedCtl:
@@ -499,25 +504,42 @@ class FeaturedCtl:
 
     def _calculate_random_scripts_count(self):
         """Calculate Featured geometry and the number of actual app cards shown."""
+        debug = featured_debug_enabled()
         if (
             not self.all_scripts
             or self.current_category_info is not None
             or self.main_stack.get_visible_child_name() != "categories"
         ):
             self._featured_layout_metrics = None
+            if debug:
+                log_featured_debug(
+                    "COUNT_SKIP",
+                    reason="not-main-menu-or-empty-pool",
+                    snapshot=featured_debug_snapshot(self),
+                )
             return 0
 
         viewport_height = self.categories_view.get_allocated_height()
-        categories_height = self.categories_flowbox.get_allocated_height()
-        # Allocations exclude widget margins, but the menu's margins occupy real
-        # viewport height above Featured. Include them in the used bottom edge.
-        categories_height += (
+        categories_height_raw = self.categories_flowbox.get_allocated_height()
+        category_margins = (
             self.categories_flowbox.get_margin_top()
             + self.categories_flowbox.get_margin_bottom()
         )
+        # Allocations exclude widget margins, but the menu's margins occupy real
+        # viewport height above Featured. Include them in the used bottom edge.
+        categories_height = categories_height_raw + category_margins
 
         if viewport_height <= 1 or categories_height <= 1:
             self._featured_layout_metrics = None
+            if debug:
+                log_featured_debug(
+                    "COUNT_SKIP",
+                    reason="unallocated-view-or-menu",
+                    viewport_height=viewport_height,
+                    menu_height_raw=categories_height_raw,
+                    menu_margins=category_margins,
+                    snapshot=featured_debug_snapshot(self),
+                )
             return 0
 
         container = self.featured_scripts_container
@@ -548,6 +570,21 @@ class FeaturedCtl:
         )
         if capacity is None:
             self._featured_layout_metrics = None
+            if debug:
+                log_featured_debug(
+                    "COUNT_SKIP",
+                    reason="capacity-none",
+                    viewport_height=viewport_height,
+                    menu_height_raw=categories_height_raw,
+                    menu_margins=category_margins,
+                    menu_height_used=categories_height,
+                    vertical_margins=vertical_margins,
+                    separator_height=separator_height,
+                    label_height=label_height,
+                    section_spacing=section_spacing,
+                    fixed_featured_height=fixed_featured_height,
+                    snapshot=featured_debug_snapshot(self),
+                )
             return 0
 
         max_rows = capacity["rows"]
@@ -558,6 +595,20 @@ class FeaturedCtl:
         eligible_count = len(self._eligible_featured_scripts())
         if eligible_count <= 0:
             self._featured_layout_metrics = None
+            if debug:
+                log_featured_debug(
+                    "COUNT_SKIP",
+                    reason="no-eligible-scripts",
+                    viewport_height=viewport_height,
+                    menu_height_raw=categories_height_raw,
+                    menu_margins=category_margins,
+                    menu_height_used=categories_height,
+                    fixed_featured_height=fixed_featured_height,
+                    max_rows=max_rows,
+                    columns=columns,
+                    eligible_count=eligible_count,
+                    snapshot=featured_debug_snapshot(self),
+                )
             return 0
 
         # ``calculate_featured_capacity`` returns how many rows *could* fit in the
@@ -590,6 +641,8 @@ class FeaturedCtl:
         min_rows_for_big = (
             9 if target_big >= 3 else 7 if target_big >= 2 else 5 if target_big > 0 else 1
         )
+        initial_rows = rows
+        compact_trace = []
 
         for _ in range(8):
             slot_count = rows * columns
@@ -603,9 +656,19 @@ class FeaturedCtl:
             )
             item_capacity = max(0, slot_count - large_count - 9 * target_big)
             item_count = min(eligible_count, item_capacity)
+            step = {
+                "rows": rows,
+                "slots": slot_count,
+                "target_big": target_big,
+                "large_count": large_count,
+                "item_capacity": item_capacity,
+                "item_count": item_count,
+            }
             if item_count < target_big:
                 target_big = item_count
                 min_rows_for_big = 1
+                step["compact_rows"] = "retry-target-big"
+                compact_trace.append(step)
                 continue
             large_count = min(large_count, max(0, item_count - target_big))
 
@@ -619,6 +682,9 @@ class FeaturedCtl:
                     window_rows,
                     max(compact_rows, min_rows_for_big),
                 )
+            step["required_slots"] = required_slots
+            step["compact_rows"] = compact_rows
+            compact_trace.append(step)
             if compact_rows == rows:
                 break
             rows = compact_rows
@@ -647,6 +713,33 @@ class FeaturedCtl:
             "item_count": item_count,
             "big_count": big_count,
         }
+        if debug:
+            log_featured_debug(
+                "COUNT_RESULT",
+                snapshot=featured_debug_snapshot(self),
+                viewport_height=viewport_height,
+                menu_height_raw=categories_height_raw,
+                menu_margins=category_margins,
+                menu_height_used=categories_height,
+                vertical_margins=vertical_margins,
+                separator_height=separator_height,
+                label_height=label_height,
+                section_spacing=section_spacing,
+                fixed_featured_height=fixed_featured_height,
+                capacity=capacity,
+                max_rows=max_rows,
+                columns=columns,
+                row_spacing=row_spacing,
+                card_height=card_height,
+                eligible_count=eligible_count,
+                row_budget_override=row_budget_override,
+                window_rows=window_rows,
+                initial_rows=initial_rows,
+                min_rows_for_big=min_rows_for_big,
+                compact_trace=compact_trace,
+                metrics=self._featured_layout_metrics,
+                result_count=item_count,
+            )
         return item_count
 
     @staticmethod
@@ -1262,6 +1355,12 @@ class FeaturedCtl:
 
     def _hide_featured_section(self, discard=False):
         """Hide Featured Scripts without losing its current state by default."""
+        if featured_debug_enabled():
+            log_featured_debug(
+                "HIDE_FEATURED_SECTION",
+                discard=discard,
+                snapshot=featured_debug_snapshot(self),
+            )
         if getattr(self, "_featured_swap_timer", None):
             GLib.source_remove(self._featured_swap_timer)
             self._featured_swap_timer = None
@@ -1305,25 +1404,49 @@ class FeaturedCtl:
 
     def _reveal_initial_featured_layout(self):
         """Reveal Featured after the first grid allocation has settled."""
+        debug = featured_debug_enabled()
         if (
             not self.all_scripts
             or self.current_category_info is not None
             or self.main_stack.get_visible_child_name() != "categories"
             or getattr(self, "_language_transition_active", False)
         ):
+            if debug:
+                log_featured_debug(
+                    "REVEAL_INITIAL_SKIP",
+                    reason="state-changed",
+                    snapshot=featured_debug_snapshot(self),
+                )
             return False
 
         grid = self.random_scripts_flowbox
+        grid_preferred = grid.get_preferred_height()
+        container_preferred = None
+        if grid_preferred[1] > 0:
+            container_preferred = (
+                self.featured_scripts_container.get_preferred_height()
+            )
 
-        if (
-            grid.get_preferred_height()[1] <= 0
-            or self.featured_scripts_container.get_preferred_height()[1] <= 0
-        ):
+        if grid_preferred[1] <= 0 or container_preferred[1] <= 0:
+            if debug:
+                log_featured_debug(
+                    "REVEAL_INITIAL_WAIT",
+                    grid_preferred_height=grid_preferred,
+                    container_preferred_height=container_preferred,
+                    snapshot=featured_debug_snapshot(self),
+                )
             GLib.timeout_add(16, self._reveal_initial_featured_layout)
             return False
 
         self.featured_scripts_revealer.set_reveal_child(True)
         grid.set_opacity(1.0)
+        if debug:
+            log_featured_debug(
+                "REVEAL_INITIAL",
+                grid_preferred_height=grid_preferred,
+                container_preferred_height=container_preferred,
+                snapshot=featured_debug_snapshot(self),
+            )
         return False
 
     def _populate_random_scripts(self, scripts, count, layout):
@@ -1336,12 +1459,33 @@ class FeaturedCtl:
         """
         self._featured_swap_timer = None
         self._featured_swap_required_by_layout = False
+        debug = featured_debug_enabled()
 
         on_categories_view = (
             self.current_category_info is None
             and self.main_stack.get_visible_child_name() == "categories"
         )
+        if debug:
+            log_featured_debug(
+                "POPULATE_ENTER",
+                requested_count=count,
+                requested_scripts=len(scripts or ()),
+                layout=dict(layout or {}),
+                requested_keys=[
+                    self._featured_script_key(script)
+                    for script in (scripts or ())
+                ],
+                snapshot=featured_debug_snapshot(self),
+            )
         if not self.all_scripts or not on_categories_view or count <= 0:
+            if debug:
+                log_featured_debug(
+                    "POPULATE_SKIP",
+                    reason="empty-or-not-main-menu",
+                    on_categories_view=on_categories_view,
+                    all_scripts=bool(self.all_scripts),
+                    snapshot=featured_debug_snapshot(self),
+                )
             return False
 
         scripts = list(scripts or ())
@@ -1470,9 +1614,36 @@ class FeaturedCtl:
             self._featured_layout_metrics["big_count"] = big_count
             self._featured_layout_metrics["large_count"] = large_count
 
+        if debug:
+            log_featured_debug(
+                "POPULATE_RESOLVED",
+                planned_item_count=planned_count,
+                planned_big_count=planned_big_count,
+                requested_big_count=requested_big_count,
+                actual_big_count=actual_big_count,
+                final_count=count,
+                final_big_count=big_count,
+                final_large_count=large_count,
+                rows=rows,
+                columns=columns,
+                layout=dict(layout),
+                metrics=getattr(self, "_featured_layout_metrics", None),
+                selected_keys=[
+                    self._featured_script_key(script) for script in scripts
+                ],
+            )
+
         card_height = int(layout.get("card_height", 52))
         row_spacing = int(layout.get("row_spacing", 12))
         if rows <= 0 or columns <= 0:
+            if debug:
+                log_featured_debug(
+                    "POPULATE_SKIP",
+                    reason="invalid-rows-columns",
+                    rows=rows,
+                    columns=columns,
+                    snapshot=featured_debug_snapshot(self),
+                )
             return False
 
         new_signature = (rows, columns, large_count, big_count, count)
@@ -1549,6 +1720,25 @@ class FeaturedCtl:
         if isinstance(getattr(self, "_featured_layout_metrics", None), dict):
             self._featured_layout_metrics["big_count"] = big_count
             self._featured_layout_metrics["large_count"] = large_count
+        if debug:
+            log_featured_debug(
+                "POPULATE_PLAN",
+                new_signature=new_signature,
+                plan=plan,
+                big_entries=[
+                    (position, self._featured_script_key(script))
+                    for script, position in big_entries
+                ],
+                large_entries=[
+                    (position, self._featured_script_key(script))
+                    for script, position in large_entries
+                ],
+                normal_entries=[
+                    (position, self._featured_script_key(script))
+                    for script, position in normal_entries
+                ],
+                previous_large_positions=sorted(previous_large_positions),
+            )
 
         # Track every cell occupied by big and large cards for occupancy checks.
         occupied = set()
@@ -1695,6 +1885,45 @@ class FeaturedCtl:
             self.random_scripts_flowbox.set_opacity(1.0)
 
         self._schedule_featured_geometry_reconcile()
+        if debug:
+            attached_cells = []
+            for widget in self.random_scripts_flowbox.get_children():
+                attached_cells.append(
+                    (
+                        int(self.random_scripts_flowbox.child_get_property(
+                            widget, "left-attach"
+                        )),
+                        int(self.random_scripts_flowbox.child_get_property(
+                            widget, "top-attach"
+                        )),
+                        int(self.random_scripts_flowbox.child_get_property(
+                            widget, "width"
+                        )),
+                        int(self.random_scripts_flowbox.child_get_property(
+                            widget, "height"
+                        )),
+                    )
+                )
+            log_featured_debug(
+                "POPULATE_EXIT",
+                created_widgets=len(created_widgets),
+                attached_cells=sorted(attached_cells),
+                attached_max_row=max(
+                    (top + height for _left, top, _width, height in attached_cells),
+                    default=0,
+                ),
+                attached_max_column=max(
+                    (left + width for left, _top, width, _height in attached_cells),
+                    default=0,
+                ),
+                grid_preferred_height=self.random_scripts_flowbox.get_preferred_height(),
+                container_preferred_height=(
+                    self.featured_scripts_container.get_preferred_height()
+                ),
+                last_layout=self._featured_last_layout,
+                metrics=getattr(self, "_featured_layout_metrics", None),
+                snapshot=featured_debug_snapshot(self),
+            )
 
         return created_widgets
 
@@ -1715,43 +1944,140 @@ class FeaturedCtl:
             getattr(self, "_featured_reconcile_generation", 0) + 1
         )
         generation = self._featured_reconcile_generation
+        debug = featured_debug_enabled()
+        if debug:
+            log_featured_debug(
+                "RECONCILE_SCHEDULED",
+                generation=generation,
+                delays_ms=(350, 900, 1800),
+                snapshot=featured_debug_snapshot(self),
+            )
 
-        def _reconcile_pass():
+        def _reconcile_pass(delay_ms):
             if getattr(self, "_featured_reconcile_generation", 0) != generation:
+                if debug:
+                    log_featured_debug(
+                        "RECONCILE_SKIP",
+                        delay_ms=delay_ms,
+                        generation=generation,
+                        reason="stale-generation",
+                        current_generation=getattr(
+                            self, "_featured_reconcile_generation", None
+                        ),
+                    )
                 return False  # a newer populate owns reconciliation
             if (
                 getattr(self, "_language_transition_active", False)
                 or self.main_stack.get_visible_child_name() != "categories"
             ):
+                if debug:
+                    log_featured_debug(
+                        "RECONCILE_SKIP",
+                        delay_ms=delay_ms,
+                        generation=generation,
+                        reason="language-or-not-main-menu",
+                        snapshot=featured_debug_snapshot(self),
+                    )
                 return False
             # A pending card swap or a running revealer transition reports
             # transient heights. Measuring during one produced phantom overflow
             # and shaved a planned row on every rotation.
             if getattr(self, "_featured_swap_timer", None):
+                if debug:
+                    log_featured_debug(
+                        "RECONCILE_SKIP",
+                        delay_ms=delay_ms,
+                        generation=generation,
+                        reason="swap-timer-pending",
+                        snapshot=featured_debug_snapshot(self),
+                    )
                 return False
             for revealer in (self.featured_scripts_revealer,):
                 if (
                     revealer.get_reveal_child() != revealer.get_child_revealed()
                 ):
+                    if debug:
+                        log_featured_debug(
+                            "RECONCILE_SKIP",
+                            delay_ms=delay_ms,
+                            generation=generation,
+                            reason="revealer-not-settled",
+                            snapshot=featured_debug_snapshot(self),
+                        )
                     return False
             view_height = self.categories_view.get_allocated_height()
             menu_height = self.categories_flowbox.get_allocated_height()
             if view_height <= 1 or menu_height <= 1:
+                if debug:
+                    log_featured_debug(
+                        "RECONCILE_SKIP",
+                        delay_ms=delay_ms,
+                        generation=generation,
+                        reason="unallocated",
+                        view_height=view_height,
+                        menu_height=menu_height,
+                        snapshot=featured_debug_snapshot(self),
+                    )
                 return False
             menu_height += (
                 self.categories_flowbox.get_margin_top()
                 + self.categories_flowbox.get_margin_bottom()
             )
             budget = view_height - menu_height
-            container_height = (
-                self.featured_scripts_container.get_preferred_height()[1]
-            )
+            container = self.featured_scripts_container
+            allocated_height = container.get_allocated_height()
+            if allocated_height <= 1:
+                if debug:
+                    log_featured_debug(
+                        "RECONCILE_SKIP",
+                        delay_ms=delay_ms,
+                        generation=generation,
+                        reason="container-unallocated",
+                        view_height=view_height,
+                        menu_height=menu_height,
+                        budget=budget,
+                        snapshot=featured_debug_snapshot(self),
+                    )
+                return False
+            # Measure the settled section allocation rather than its preferred
+            # height. GtkGrid reports a height-for-width preference based on
+            # the large cards' minimum column width, which can exceed the row
+            # metrics the slot planner uses even though the rendered section
+            # fits inside the viewport. Allocation excludes widget margins, so
+            # add the container's vertical margins back to get the space it
+            # actually occupies below the menu.
+            vertical_margins = container.get_margin_top() + container.get_margin_bottom()
+            container_height = allocated_height + vertical_margins
             if container_height <= budget:
                 self._featured_overflow_pending = None
+                if debug:
+                    log_featured_debug(
+                        "RECONCILE_FIT",
+                        delay_ms=delay_ms,
+                        view_height=view_height,
+                        menu_height=menu_height,
+                        budget=budget,
+                        container_allocated_height=allocated_height,
+                        container_margins=vertical_margins,
+                        container_height=container_height,
+                        snapshot=featured_debug_snapshot(self),
+                    )
                 return False
             metrics = getattr(self, "_featured_layout_metrics", None) or {}
             rows = int(metrics.get("rows", 0))
             if rows <= 1:
+                if debug:
+                    log_featured_debug(
+                        "RECONCILE_SKIP",
+                        delay_ms=delay_ms,
+                        generation=generation,
+                        reason="only-one-row",
+                        view_height=view_height,
+                        menu_height=menu_height,
+                        budget=budget,
+                        container_height=container_height,
+                        metrics=metrics,
+                    )
                 return False
 
             # Two consecutive identical sightings before shaving. A single
@@ -1760,20 +2086,55 @@ class FeaturedCtl:
             state = (rows, container_height, budget)
             if getattr(self, "_featured_overflow_pending", None) != state:
                 self._featured_overflow_pending = state
+                if debug:
+                    log_featured_debug(
+                        "RECONCILE_OVERFLOW_PENDING",
+                        delay_ms=delay_ms,
+                        view_height=view_height,
+                        menu_height=menu_height,
+                        budget=budget,
+                        container_height=container_height,
+                        overflow=container_height - budget,
+                        state=state,
+                        metrics=metrics,
+                        snapshot=featured_debug_snapshot(self),
+                    )
                 return False
             # The row_budget_override already encodes this exact shave: the
             # clamp is applied to every rotation, so re-shaving the same
             # measured overflow would keep removing rows reroll after reroll.
             if getattr(self, "_featured_last_shave_state", None) == state:
+                if debug:
+                    log_featured_debug(
+                        "RECONCILE_SKIP",
+                        delay_ms=delay_ms,
+                        reason="already-shaved-state",
+                        state=state,
+                    )
                 return False
             self._featured_overflow_pending = None
             self._featured_last_shave_state = state
+            previous_override = getattr(self, "_featured_row_budget_override", None)
             self._featured_row_budget_override = rows - 1
+            if debug:
+                log_featured_debug(
+                    "RECONCILE_SHAVE",
+                    delay_ms=delay_ms,
+                    view_height=view_height,
+                    menu_height=menu_height,
+                    budget=budget,
+                    container_height=container_height,
+                    overflow=container_height - budget,
+                    previous_override=previous_override,
+                    new_override=self._featured_row_budget_override,
+                    metrics=metrics,
+                    snapshot=featured_debug_snapshot(self),
+                )
             self._refresh_random_scripts_display(force=False)
             return False
 
         for delay_ms in (350, 900, 1800):
-            GLib.timeout_add(delay_ms, _reconcile_pass)
+            GLib.timeout_add(delay_ms, _reconcile_pass, delay_ms)
 
     def _refresh_random_scripts_display(self, force=False):
         """
@@ -1782,10 +2143,24 @@ class FeaturedCtl:
         The first set reveals the whole section. Later replacements fade the cards
         out, swap them while hidden, then fade the replacement set in.
         """
+        debug = featured_debug_enabled()
+        if debug:
+            log_featured_debug(
+                "REFRESH_ENTER",
+                force=force,
+                snapshot=featured_debug_snapshot(self),
+            )
         if not getattr(self, "_featured_pool_complete", False):
             # The bootstrap pool is structural-only (LinuxToys-exclusive
             # entries): spawning from it rolls an appless Featured section.
             # publish_full_featured triggers the spawn with the full pool.
+            if debug:
+                log_featured_debug(
+                    "REFRESH_SKIP",
+                    force=force,
+                    reason="pool-incomplete",
+                    snapshot=featured_debug_snapshot(self),
+                )
             return False
         on_categories_view = (
             self.current_category_info is None
@@ -1796,6 +2171,15 @@ class FeaturedCtl:
             # Navigation is not an invalidation event. A queued timer/resize callback
             # can arrive just after the stack changes, so simply stop here and keep
             # the existing cards intact for the next visit to the main menu.
+            if debug:
+                log_featured_debug(
+                    "REFRESH_SKIP",
+                    force=force,
+                    reason="empty-or-not-main-menu",
+                    on_categories_view=on_categories_view,
+                    all_scripts=bool(self.all_scripts),
+                    snapshot=featured_debug_snapshot(self),
+                )
             return False
 
         count = self._calculate_random_scripts_count()
@@ -1803,6 +2187,13 @@ class FeaturedCtl:
         if count <= 0:
             # Temporarily hide when no complete row fits, but retain the chosen cards.
             self._hide_featured_section(discard=False)
+            if debug:
+                log_featured_debug(
+                    "REFRESH_HIDE",
+                    force=force,
+                    reason="count<=0",
+                    snapshot=featured_debug_snapshot(self),
+                )
             return True
 
         current_children = self.random_scripts_flowbox.get_children()
@@ -1817,6 +2208,17 @@ class FeaturedCtl:
         layout_changed = (
             layout_signature != getattr(self, "_featured_last_layout", None)
         )
+        if debug:
+            log_featured_debug(
+                "REFRESH_PLAN",
+                force=force,
+                count=count,
+                layout=layout,
+                layout_signature=layout_signature,
+                layout_changed=layout_changed,
+                current_children=len(current_children),
+                snapshot=featured_debug_snapshot(self),
+            )
 
         if not (force or layout_changed or not current_children):
             # Same plan with cards already on screen: nothing to roll, just make
@@ -1824,13 +2226,30 @@ class FeaturedCtl:
             self.featured_scripts_revealer.show_all()
             self.featured_scripts_revealer.set_reveal_child(True)
             self.random_scripts_flowbox.set_opacity(1.0)
+            if debug:
+                log_featured_debug(
+                    "REFRESH_REVEAL_EXISTING",
+                    force=force,
+                    snapshot=featured_debug_snapshot(self),
+                )
             return True
 
         scripts = self._select_random_scripts(count)
+        if debug:
+            log_featured_debug(
+                "REFRESH_SELECTED",
+                force=force,
+                selected_count=len(scripts),
+                selected_keys=[
+                    self._featured_script_key(script) for script in scripts
+                ],
+            )
 
         if getattr(self, "_featured_swap_timer", None):
             GLib.source_remove(self._featured_swap_timer)
             self._featured_swap_timer = None
+            if debug:
+                log_featured_debug("REFRESH_SWAP_TIMER_CLEARED", force=force)
 
         if current_children and (force or not layout_changed):
             # Content rotations keep the cosmetic cross-fade. A forced reroll can
@@ -1839,6 +2258,13 @@ class FeaturedCtl:
             # it is still a cosmetic rotation and must fade rather than hard-swap.
             # Structural resizes arrive with force=False and still rebuild directly.
             self._featured_swap_required_by_layout = False
+            if debug:
+                log_featured_debug(
+                    "REFRESH_CROSSFADE",
+                    count=count,
+                    layout=layout,
+                    snapshot=featured_debug_snapshot(self),
+                )
             self._crossfade_featured_cards(scripts, count, layout)
         else:
             # A settled resize that changes rows/columns is structural, not a
@@ -1847,10 +2273,24 @@ class FeaturedCtl:
             # cycle, which is what produced the one-off title/card gap on the second
             # draw. Apply the final geometry immediately instead.
             self._featured_swap_required_by_layout = False
+            if debug:
+                log_featured_debug(
+                    "REFRESH_POPULATE",
+                    count=count,
+                    layout=layout,
+                    layout_changed=layout_changed,
+                    snapshot=featured_debug_snapshot(self),
+                )
             self._populate_random_scripts(scripts, count, layout)
             if layout_changed:
                 self.random_scripts_flowbox.queue_resize()
                 self.featured_scripts_container.queue_resize()
+        if debug:
+            log_featured_debug(
+                "REFRESH_EXIT",
+                force=force,
+                snapshot=featured_debug_snapshot(self),
+            )
 
         return True
 
@@ -1864,13 +2304,7 @@ class FeaturedCtl:
         using that stale size caused a wrong Featured set to flash before the real
         allocation arrived.
         """
-        if self.main_stack.get_visible_child_name() != "categories":
-            return
-        if getattr(self, "_language_transition_active", False):
-            # The language transaction owns Featured until translated category
-            # geometry and native decoration are fully settled.
-            return
-
+        debug = featured_debug_enabled()
         allocation_size = (
             max(0, int(getattr(_allocation, "width", 0))),
             max(0, int(getattr(_allocation, "height", 0))),
@@ -1878,12 +2312,45 @@ class FeaturedCtl:
         allocation_changed = (
             allocation_size != getattr(self, "_featured_viewport_allocation", None)
         )
+        if debug:
+            log_featured_debug(
+                "SIZE_ALLOCATE",
+                allocation_size=allocation_size,
+                allocation_changed=allocation_changed,
+                waiting_for_allocation=bool(
+                    getattr(self, "_featured_waiting_for_allocation", False)
+                ),
+                visible_page=self.main_stack.get_visible_child_name(),
+                focused=getattr(self, "_window_focused", True),
+                snapshot=featured_debug_snapshot(self),
+            )
+        if self.main_stack.get_visible_child_name() != "categories":
+            return
+        if getattr(self, "_language_transition_active", False):
+            # The language transaction owns Featured until translated category
+            # geometry and native decoration are fully settled.
+            if debug:
+                log_featured_debug(
+                    "SIZE_ALLOCATE_SKIP",
+                    reason="language-transition",
+                    allocation_size=allocation_size,
+                )
+            return
+
         if not getattr(self, "_window_focused", True):
             # Focus changes can emit transient allocations. Compare against the
             # last focused baseline on focus-in instead of treating them as
             # settled geometry, and never rebuild while inactive.
             if allocation_changed:
                 self._featured_resize_deferred = True
+            if debug:
+                log_featured_debug(
+                    "SIZE_ALLOCATE_SKIP",
+                    reason="unfocused",
+                    allocation_size=allocation_size,
+                    allocation_changed=allocation_changed,
+                    deferred=bool(getattr(self, "_featured_resize_deferred", False)),
+                )
             return
         if allocation_changed:
             self._featured_geometry_changed_pending = True
@@ -1891,6 +2358,12 @@ class FeaturedCtl:
             getattr(self, "_featured_waiting_for_allocation", False)
         )
         if not allocation_changed and not waiting_for_allocation:
+            if debug:
+                log_featured_debug(
+                    "SIZE_ALLOCATE_SKIP",
+                    reason="unchanged-and-not-waiting",
+                    allocation_size=allocation_size,
+                )
             return
         self._featured_viewport_allocation = allocation_size
 
@@ -1899,6 +2372,14 @@ class FeaturedCtl:
         # may not have changed size. A navigation return deliberately bypasses the
         # duplicate-allocation guard once via _featured_waiting_for_allocation.
         request_settle = getattr(self, "_request_window_resize_settle", None)
+        if debug:
+            log_featured_debug(
+                "SIZE_ALLOCATE_SETTLE",
+                allocation_size=allocation_size,
+                allocation_changed=allocation_changed,
+                waiting_for_allocation=waiting_for_allocation,
+                has_window_settle=request_settle is not None,
+            )
         if request_settle is not None:
             request_settle()
         else:
@@ -1906,15 +2387,33 @@ class FeaturedCtl:
 
     def _apply_featured_resize(self):
         """Apply the resize-triggered featured-section update using settled geometry."""
+        debug = featured_debug_enabled()
         self._featured_resize_timer = None
+        if debug:
+            log_featured_debug(
+                "APPLY_RESIZE_ENTER",
+                snapshot=featured_debug_snapshot(self),
+            )
 
         if getattr(self, "_language_transition_active", False):
+            if debug:
+                log_featured_debug(
+                    "APPLY_RESIZE_SKIP",
+                    reason="language-transition",
+                    snapshot=featured_debug_snapshot(self),
+                )
             return False
 
         if not getattr(self, "_window_focused", True):
             # Geometry churn around focus transitions must not rebuild or reroll
             # Featured while the window is inactive. Replay it once on focus-in.
             self._featured_resize_deferred = True
+            if debug:
+                log_featured_debug(
+                    "APPLY_RESIZE_SKIP",
+                    reason="unfocused",
+                    snapshot=featured_debug_snapshot(self),
+                )
             return False
         self._featured_resize_deferred = False
 
@@ -1925,6 +2424,20 @@ class FeaturedCtl:
         if geometry_changed:
             # New geometry gets a fresh measurement; the geometry reconcile
             # scheduled by the next populate re-clamps if it still overflows.
+            if debug:
+                log_featured_debug(
+                    "APPLY_RESIZE_GEOMETRY_CHANGED_CLEAR_OVERRIDE",
+                    previous_override=getattr(
+                        self, "_featured_row_budget_override", None
+                    ),
+                    previous_overflow_pending=getattr(
+                        self, "_featured_overflow_pending", None
+                    ),
+                    previous_shave_state=getattr(
+                        self, "_featured_last_shave_state", None
+                    ),
+                    snapshot=featured_debug_snapshot(self),
+                )
             self._featured_row_budget_override = None
             self._featured_overflow_pending = None
             self._featured_last_shave_state = None
@@ -1934,6 +2447,15 @@ class FeaturedCtl:
             and self.all_scripts
             and self.main_stack.get_visible_child_name() == "categories"
         ):
+            if debug:
+                log_featured_debug(
+                    "APPLY_RESIZE_SKIP",
+                    reason="preconditions",
+                    should_start_timer=self.should_start_random_timer,
+                    has_scripts=bool(self.all_scripts),
+                    visible_page=self.main_stack.get_visible_child_name(),
+                    snapshot=featured_debug_snapshot(self),
+                )
             return False
 
         # A background catalog publication may land while the main menu is already
@@ -1948,15 +2470,32 @@ class FeaturedCtl:
             self, "_catalog_featured_force_refresh", False
         ):
             self._featured_waiting_for_allocation = False
+            if debug:
+                log_featured_debug(
+                    "APPLY_RESIZE_SKIP",
+                    reason="catalog-featured-force-refresh-pending",
+                    snapshot=featured_debug_snapshot(self),
+                )
             return False
 
         # A language change made on another view leaves Featured pending; the
         # menu return is the moment its cards can be rebuilt with real geometry.
         if getattr(self, "_language_featured_refresh_pending", False):
             self._language_featured_refresh_pending = False
+            if debug:
+                log_featured_debug(
+                    "APPLY_RESIZE_LANGUAGE_REFRESH",
+                    snapshot=featured_debug_snapshot(self),
+                )
             self._refresh_random_scripts_display(force=True)
             self._restart_random_scripts_refresh_timer()
         else:
+            if debug:
+                log_featured_debug(
+                    "APPLY_RESIZE_REFRESH",
+                    geometry_changed=geometry_changed,
+                    snapshot=featured_debug_snapshot(self),
+                )
             self._refresh_random_scripts_display(force=False)
 
         # A navigation return is complete only after a fresh allocation has been
@@ -1966,8 +2505,20 @@ class FeaturedCtl:
         if getattr(self, "_featured_waiting_for_allocation", False):
             self._featured_waiting_for_allocation = False
             if not catalog_pending:
+                if debug:
+                    log_featured_debug(
+                        "APPLY_RESIZE_START_TIMER",
+                        reason="navigation-return-settled",
+                        snapshot=featured_debug_snapshot(self),
+                    )
                 self._restart_random_scripts_refresh_timer()
 
+        if debug:
+            log_featured_debug(
+                "APPLY_RESIZE_EXIT",
+                geometry_changed=geometry_changed,
+                snapshot=featured_debug_snapshot(self),
+            )
         return False
 
     def _on_featured_card_key_press(self, widget, event):
@@ -2212,6 +2763,17 @@ class FeaturedCtl:
 
     def _on_featured_card_enter(self, _widget, _event):
         """Pause Featured rotation while the pointer is over a card."""
+        debug = featured_debug_enabled()
+        if debug:
+            log_featured_debug(
+                "CARD_ENTER",
+                had_refresh_timer=bool(self.random_scripts_refresh_timer),
+                had_swap_timer=bool(getattr(self, "_featured_swap_timer", None)),
+                swap_required_by_layout=bool(
+                    getattr(self, "_featured_swap_required_by_layout", False)
+                ),
+                snapshot=featured_debug_snapshot(self),
+            )
         self._featured_hovered = True
 
         if self.random_scripts_refresh_timer:
@@ -2231,12 +2793,23 @@ class FeaturedCtl:
             self._featured_swap_timer = None
             self._featured_swap_required_by_layout = False
             self.random_scripts_flowbox.set_opacity(1.0)
+            if debug:
+                log_featured_debug(
+                    "CARD_ENTER_CANCELLED_SWAP",
+                    snapshot=featured_debug_snapshot(self),
+                )
 
         return False
 
     def _on_featured_card_leave(self, _widget, _event):
         """Resume Featured rotation with a fresh interval after hover ends."""
+        debug = featured_debug_enabled()
         self._featured_hovered = False
+        if debug:
+            log_featured_debug(
+                "CARD_LEAVE",
+                snapshot=featured_debug_snapshot(self),
+            )
 
         if (
             self.should_start_random_timer
@@ -2247,6 +2820,18 @@ class FeaturedCtl:
             and getattr(self, "_window_focused", True)
         ):
             self._restart_random_scripts_refresh_timer()
+        elif debug:
+            log_featured_debug(
+                "CARD_LEAVE_NO_RESTART",
+                should_start_timer=self.should_start_random_timer,
+                has_scripts=bool(self.all_scripts),
+                visible_page=self.main_stack.get_visible_child_name(),
+                waiting_for_allocation=bool(
+                    getattr(self, "_featured_waiting_for_allocation", False)
+                ),
+                focused=getattr(self, "_window_focused", True),
+                snapshot=featured_debug_snapshot(self),
+            )
 
         return False
 
@@ -2279,9 +2864,21 @@ class FeaturedCtl:
 
     def _periodic_random_scripts_refresh(self):
         """Rotate Featured once, then schedule the next dynamic interval."""
+        debug = featured_debug_enabled()
         self.random_scripts_refresh_timer = None
+        if debug:
+            log_featured_debug(
+                "PERIODIC_TIMER_FIRED",
+                snapshot=featured_debug_snapshot(self),
+            )
         # Focus loss drops the one-shot; focus-in arms a fresh interval.
         if not getattr(self, "_window_focused", True):
+            if debug:
+                log_featured_debug(
+                    "PERIODIC_TIMER_SKIP",
+                    reason="unfocused",
+                    snapshot=featured_debug_snapshot(self),
+                )
             return False
         if (
             getattr(self, "_language_transition_active", False)
@@ -2292,8 +2889,25 @@ class FeaturedCtl:
             # of the session whenever a rotation landed mid-transition or while
             # the utility sidebar held content generation paused. Restarting is
             # a no-op while the sidebar is paused and resumes on close.
+            if debug:
+                log_featured_debug(
+                    "PERIODIC_TIMER_RESCHEDULE",
+                    reason="language-or-sidebar-paused",
+                    language_transition=bool(
+                        getattr(self, "_language_transition_active", False)
+                    ),
+                    sidebar_paused=bool(
+                        getattr(self, "_utility_sidebar_content_paused", False)
+                    ),
+                    snapshot=featured_debug_snapshot(self),
+                )
             self._restart_random_scripts_refresh_timer()
             return False
+        if debug:
+            log_featured_debug(
+                "PERIODIC_TIMER_ROTATE",
+                snapshot=featured_debug_snapshot(self),
+            )
         self._refresh_random_scripts_display(force=True)
 
         if (
@@ -2305,6 +2919,18 @@ class FeaturedCtl:
             and not getattr(self, "_featured_waiting_for_allocation", False)
         ):
             self._restart_random_scripts_refresh_timer()
+        elif debug:
+            log_featured_debug(
+                "PERIODIC_TIMER_NO_RESTART",
+                should_start_timer=self.should_start_random_timer,
+                has_scripts=bool(self.all_scripts),
+                visible_page=self.main_stack.get_visible_child_name(),
+                hovered=bool(getattr(self, "_featured_hovered", False)),
+                waiting_for_allocation=bool(
+                    getattr(self, "_featured_waiting_for_allocation", False)
+                ),
+                snapshot=featured_debug_snapshot(self),
+            )
 
         # This timeout is intentionally one-shot. Recreating it after every
         # rotation lets the interval follow the current Featured item count.
@@ -2315,23 +2941,46 @@ class FeaturedCtl:
         if self.random_scripts_refresh_timer:
             GLib.source_remove(self.random_scripts_refresh_timer)
             self.random_scripts_refresh_timer = None
+            if featured_debug_enabled():
+                log_featured_debug(
+                    "TIMER_PAUSED",
+                    snapshot=featured_debug_snapshot(self),
+                )
 
     def _restart_random_scripts_refresh_timer(self):
         """Restart Featured rotation using the interval for the current card count."""
+        debug = featured_debug_enabled()
         if self.random_scripts_refresh_timer:
             GLib.source_remove(self.random_scripts_refresh_timer)
             self.random_scripts_refresh_timer = None
 
         if getattr(self, "_utility_sidebar_content_paused", False):
+            if debug:
+                log_featured_debug(
+                    "TIMER_RESTART_SKIP",
+                    reason="utility-sidebar-paused",
+                )
             return
 
         # An unfocused window owns the pause; focus-in restarts the rotation.
         if not getattr(self, "_window_focused", True):
+            if debug:
+                log_featured_debug(
+                    "TIMER_RESTART_SKIP",
+                    reason="unfocused",
+                    snapshot=featured_debug_snapshot(self),
+                )
             return
 
         # Hover owns the pause. The leave handler will start a completely fresh
         # interval, giving the user the full reading time after moving away.
         if getattr(self, "_featured_hovered", False):
+            if debug:
+                log_featured_debug(
+                    "TIMER_RESTART_SKIP",
+                    reason="hovered",
+                    snapshot=featured_debug_snapshot(self),
+                )
             return
 
         refresh_seconds = self._get_featured_refresh_seconds()
@@ -2340,27 +2989,80 @@ class FeaturedCtl:
             refresh_seconds,
             self._periodic_random_scripts_refresh,
         )
+        if debug:
+            log_featured_debug(
+                "TIMER_RESTARTED",
+                refresh_seconds=refresh_seconds,
+                snapshot=featured_debug_snapshot(self),
+            )
 
     def _deferred_start_random_scripts_refresh_timer(self):
         """Populate Featured on initial startup once usable geometry exists."""
+        debug = featured_debug_enabled()
+        if debug:
+            log_featured_debug(
+                "DEFERRED_START_ENTER",
+                snapshot=featured_debug_snapshot(self),
+            )
         if getattr(self, "_language_transition_active", False):
+            if debug:
+                log_featured_debug(
+                    "DEFERRED_START_SKIP",
+                    reason="language-transition",
+                    snapshot=featured_debug_snapshot(self),
+                )
             return False
         if not self.featured_scripts_container or not self.all_scripts:
+            if debug:
+                log_featured_debug(
+                    "DEFERRED_START_SKIP",
+                    reason="no-container-or-scripts",
+                    has_container=bool(self.featured_scripts_container),
+                    has_scripts=bool(self.all_scripts),
+                    snapshot=featured_debug_snapshot(self),
+                )
             return False
 
         if self.main_stack.get_visible_child_name() != "categories":
+            if debug:
+                log_featured_debug(
+                    "DEFERRED_START_SKIP",
+                    reason="not-categories",
+                    visible_page=self.main_stack.get_visible_child_name(),
+                    snapshot=featured_debug_snapshot(self),
+                )
             return False
 
         # This path is for initial startup/data publication only. Navigation back to
         # the main menu is handled by _prepare_random_scripts_display(), which waits
         # for a fresh size-allocate signal before measuring anything.
         if getattr(self, "_featured_waiting_for_allocation", False):
+            if debug:
+                log_featured_debug(
+                    "DEFERRED_START_SKIP",
+                    reason="waiting-for-allocation",
+                    snapshot=featured_debug_snapshot(self),
+                )
             return False
 
-        if (
-            self.categories_view.get_allocated_height() <= 1
-            or self.categories_flowbox.get_allocated_height() <= 1
-        ):
+        view_alloc = (
+            self.categories_view.get_allocated_width(),
+            self.categories_view.get_allocated_height(),
+        )
+        menu_alloc = (
+            self.categories_flowbox.get_allocated_width(),
+            self.categories_flowbox.get_allocated_height(),
+        )
+        if view_alloc[1] <= 1 or menu_alloc[1] <= 1:
+            if debug:
+                log_featured_debug(
+                    "DEFERRED_START_RESCHEDULE",
+                    reason="unallocated",
+                    view_alloc=view_alloc,
+                    menu_alloc=menu_alloc,
+                    delay_ms=self.FEATURED_RESIZE_DEBOUNCE_MS,
+                    snapshot=featured_debug_snapshot(self),
+                )
             GLib.timeout_add(
                 self.FEATURED_RESIZE_DEBOUNCE_MS,
                 self._deferred_start_random_scripts_refresh_timer,
@@ -2368,13 +3070,28 @@ class FeaturedCtl:
             return False
 
         has_existing_cards = bool(self.random_scripts_flowbox.get_children())
+        if debug:
+            log_featured_debug(
+                "DEFERRED_START_REFRESH",
+                view_alloc=view_alloc,
+                menu_alloc=menu_alloc,
+                has_existing_cards=has_existing_cards,
+                snapshot=featured_debug_snapshot(self),
+            )
         self._refresh_random_scripts_display(force=not has_existing_cards)
         self._restart_random_scripts_refresh_timer()
         return False
 
     def _prepare_random_scripts_display(self):
         """Resume Featured after navigation using the next real GTK allocation."""
+        debug = featured_debug_enabled()
         self.should_start_random_timer = True
+        if debug:
+            log_featured_debug(
+                "PREPARE_DISPLAY",
+                has_scripts=bool(self.all_scripts),
+                snapshot=featured_debug_snapshot(self),
+            )
 
         if not self.all_scripts:
             self.featured_scripts_revealer.set_reveal_child(False)

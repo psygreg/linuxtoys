@@ -66,6 +66,11 @@ from .window_nav import NavCtl
 from .window_sidebar import SidebarCtl
 from .utility_sidebar import UtilitySidebarCtl
 from .featured_scripts import FeaturedCtl
+from .debug_bridge import (
+    featured_debug_enabled,
+    featured_debug_snapshot,
+    log_featured_debug,
+)
 from .local_scripts import LocalScriptsCtl
 from .updater.update_dialog import UpdateDialog, scripts_blocked_by_version
 from .updater.update_helper import (
@@ -1888,7 +1893,19 @@ class AppWindow(
             # GTK-side publication. Cache identity is our generation guard for
             # script synchronization and language changes that replace the caches.
             if self.category_cache is not category_cache:
+                if featured_debug_enabled():
+                    log_featured_debug(
+                        "PUBLISH_BOOTSTRAP_SKIP",
+                        reason="stale-category-cache",
+                    )
                 return False
+            if featured_debug_enabled():
+                log_featured_debug(
+                    "PUBLISH_BOOTSTRAP",
+                    catalog_refresh=bool(catalog_refresh),
+                    featured_count=len(featured or ()),
+                    snapshot=featured_debug_snapshot(self),
+                )
 
             if not catalog_refresh:
                 self._render_categories(categories)
@@ -1936,7 +1953,22 @@ class AppWindow(
 
         def publish_full_featured(featured):
             if self.category_cache is not category_cache:
+                if featured_debug_enabled():
+                    log_featured_debug(
+                        "PUBLISH_FULL_FEATURED_SKIP",
+                        reason="stale-category-cache",
+                    )
                 return False
+            if featured_debug_enabled():
+                log_featured_debug(
+                    "PUBLISH_FULL_FEATURED",
+                    featured_count=len(featured or ()),
+                    defer_ui_refresh=bool(defer_ui_refresh),
+                    language_transition=bool(
+                        getattr(self, "_language_transition_active", False)
+                    ),
+                    snapshot=featured_debug_snapshot(self),
+                )
             self.all_scripts = featured
             self._featured_pool_complete = True
             # The parser worker pre-warms the eligibility cache for exactly
@@ -3656,6 +3688,12 @@ class AppWindow(
                 widget.set_tooltip_text(None)
 
     def _on_focus_in(self, *args):
+        debug = featured_debug_enabled()
+        if debug:
+            log_featured_debug(
+                "WINDOW_FOCUS_IN_ENTER",
+                snapshot=featured_debug_snapshot(self),
+            )
         self._window_focused = True
         self._set_tooltips_enabled(True)
         if getattr(self, "_featured_resize_deferred", False):
@@ -3670,6 +3708,16 @@ class AppWindow(
                 ):
                     self._featured_viewport_allocation = allocation_size
                     self._featured_geometry_changed_pending = True
+                    if debug:
+                        log_featured_debug(
+                            "WINDOW_FOCUS_IN_DEFERRED_GEOMETRY_CHANGED",
+                            allocation_size=allocation_size,
+                        )
+            if debug:
+                log_featured_debug(
+                    "WINDOW_FOCUS_IN_REPLAY_DEFERRED",
+                    snapshot=featured_debug_snapshot(self),
+                )
             self._request_window_resize_settle()
         # Resume Featured rerolls when focus returns to the main menu.
         if (
@@ -3683,9 +3731,25 @@ class AppWindow(
             and not getattr(self, "_featured_waiting_for_allocation", False)
             and not getattr(self, "_language_transition_active", False)
         ):
+            if debug:
+                log_featured_debug(
+                    "WINDOW_FOCUS_IN_RESTART_TIMER",
+                    snapshot=featured_debug_snapshot(self),
+                )
             self._restart_random_scripts_refresh_timer()
+        if debug:
+            log_featured_debug(
+                "WINDOW_FOCUS_IN_EXIT",
+                snapshot=featured_debug_snapshot(self),
+            )
 
     def _on_focus_out(self, *args):
+        debug = featured_debug_enabled()
+        if debug:
+            log_featured_debug(
+                "WINDOW_FOCUS_OUT_ENTER",
+                snapshot=featured_debug_snapshot(self),
+            )
         self._window_focused = False
         self._set_tooltips_enabled(False)
         # Freeze Featured rerolls while the window is unfocused.
@@ -3694,6 +3758,11 @@ class AppWindow(
             and hasattr(self, "random_scripts_refresh_timer")
         ):
             self._pause_random_scripts_refresh_timer()
+        if debug:
+            log_featured_debug(
+                "WINDOW_FOCUS_OUT_EXIT",
+                snapshot=featured_debug_snapshot(self),
+            )
 
     def _on_toggled_check(self, button):
         if button.get_active():
@@ -3815,6 +3884,13 @@ class AppWindow(
         # after the final crossfade frame has been committed.
         self._categories_startup_transition_complete = True
         self.categories_view.set_sensitive(True)
+        if featured_debug_enabled():
+            log_featured_debug(
+                "STARTUP_FADE_COMPLETE",
+                should_start_timer=self.should_start_random_timer,
+                has_scripts=bool(self.all_scripts),
+                snapshot=featured_debug_snapshot(self),
+            )
         if self.should_start_random_timer and self.all_scripts:
             GLib.idle_add(self._deferred_start_random_scripts_refresh_timer)
         # Nix discovery is a daemon-thread refresh after the main menu is
@@ -6047,6 +6123,11 @@ class AppWindow(
         """Reflow the root menu after a maximized allocation becomes stale."""
         if getattr(self, "random_scripts_flowbox", None) is None:
             return
+        if featured_debug_enabled():
+            log_featured_debug(
+                "UNMAXIMIZE_REFLOW_START",
+                snapshot=featured_debug_snapshot(self),
+            )
 
         # Do not destroy/reselect cards here. Hiding the fixed-column grid is
         # enough to stop its maximized natural width influencing the restored
@@ -6067,6 +6148,17 @@ class AppWindow(
         """Keep stale maximized root-menu geometry out of restored sizing."""
         changed = bool(event.changed_mask & Gdk.WindowState.MAXIMIZED)
         maximized = bool(event.new_window_state & Gdk.WindowState.MAXIMIZED)
+        if featured_debug_enabled():
+            log_featured_debug(
+                "WINDOW_STATE_CHANGED",
+                changed_mask=bool(event.changed_mask & Gdk.WindowState.MAXIMIZED),
+                maximized=maximized,
+                fullscreen=bool(
+                    event.new_window_state & Gdk.WindowState.FULLSCREEN
+                ),
+                focus=bool(event.new_window_state & Gdk.WindowState.FOCUSED),
+                snapshot=featured_debug_snapshot(self),
+            )
         if not changed or maximized:
             return False
 
@@ -6085,10 +6177,22 @@ class AppWindow(
 
     def _finish_featured_unmaximize(self):
         """Re-enable Featured after the restored window geometry has settled."""
+        debug = featured_debug_enabled()
         self._featured_unmaximize_timer = None
+        if debug:
+            log_featured_debug(
+                "UNMAXIMIZE_REFLOW_FINISH_ENTER",
+                snapshot=featured_debug_snapshot(self),
+            )
 
         if self.main_stack.get_visible_child_name() != "categories":
             self.random_scripts_flowbox.show()
+            if debug:
+                log_featured_debug(
+                    "UNMAXIMIZE_REFLOW_FINISH_SKIP",
+                    reason="not-categories",
+                    snapshot=featured_debug_snapshot(self),
+                )
             return False
 
         # At this point the category FlowBox has the restored viewport width, so the
@@ -6096,6 +6200,11 @@ class AppWindow(
         self._categories_geometry_stale = False
         self._featured_last_layout = None
         self._featured_layout_metrics = None
+        if debug:
+            log_featured_debug(
+                "UNMAXIMIZE_REFLOW_FINISH_CLEARED",
+                snapshot=featured_debug_snapshot(self),
+            )
         self._refresh_random_scripts_display(force=False)
         self.random_scripts_flowbox.show()
         self.categories_view.queue_resize()
@@ -6103,7 +6212,14 @@ class AppWindow(
 
     def _request_window_resize_settle(self, *_args):
         """Restart the single debounce used by responsive LinuxToys UI work."""
+        debug = featured_debug_enabled()
         if getattr(self, "_window_resize_settling", False):
+            if debug:
+                log_featured_debug(
+                    "WINDOW_RESIZE_SETTLE_SKIP",
+                    reason="already-settling",
+                    snapshot=featured_debug_snapshot(self),
+                )
             return False
 
         width, height = self.get_size()
@@ -6118,6 +6234,13 @@ class AppWindow(
             self.FEATURED_RESIZE_DEBOUNCE_MS,
             self._apply_window_resize_settled,
         )
+        if debug:
+            log_featured_debug(
+                "WINDOW_RESIZE_SETTLE_SCHEDULED",
+                window_size=(width, height),
+                pending_size=getattr(self, "_pending_window_size", None),
+                snapshot=featured_debug_snapshot(self),
+            )
 
         # Restart the speculative navigation prewarm on every configure event. It
         # intentionally fires after the normal resize settle work, so interactive
@@ -6190,9 +6313,15 @@ class AppWindow(
 
     def _apply_window_resize_settled(self):
         """Run expensive responsive calculations once after resizing goes quiet."""
+        debug = featured_debug_enabled()
         self._window_resize_settle_timer = None
         self._window_resize_pending = False
         self._window_resize_settling = True
+        if debug:
+            log_featured_debug(
+                "WINDOW_RESIZE_SETTLED_ENTER",
+                snapshot=featured_debug_snapshot(self),
+            )
 
         try:
             size = tuple(getattr(self, "_pending_window_size", self.get_size()))
@@ -6218,14 +6347,34 @@ class AppWindow(
                     getattr(self, "_featured_geometry_changed_pending", False),
                 )
             )
-            if (
+            featured_condition = bool(
                 self.should_start_random_timer
                 and self.all_scripts
                 and self._categories_startup_transition_complete
                 and self.main_stack.get_visible_child_name() == "categories"
                 and (size_changed or featured_pending)
-            ):
+            )
+            if debug:
+                log_featured_debug(
+                    "WINDOW_RESIZE_SETTLED_FEATURED_CHECK",
+                    size=size,
+                    size_changed=size_changed,
+                    featured_pending=featured_pending,
+                    should_start_timer=self.should_start_random_timer,
+                    has_scripts=bool(self.all_scripts),
+                    startup_complete=self._categories_startup_transition_complete,
+                    visible_page=self.main_stack.get_visible_child_name(),
+                    featured_condition=featured_condition,
+                    snapshot=featured_debug_snapshot(self),
+                )
+            if featured_condition:
                 self._apply_featured_resize()
+            elif debug:
+                log_featured_debug(
+                    "WINDOW_RESIZE_SETTLED_FEATURED_SKIP",
+                    reason="featured-condition-false",
+                    snapshot=featured_debug_snapshot(self),
+                )
 
             # App pages own several width-dependent operations (description height,
             # screenshot source choice and Featured geometry). Let the page consume
@@ -6236,11 +6385,23 @@ class AppWindow(
                     page.on_window_resize_settled(size_changed=size_changed)
         finally:
             self._window_resize_settling = False
+            if debug:
+                log_featured_debug(
+                    "WINDOW_RESIZE_SETTLED_EXIT",
+                    snapshot=featured_debug_snapshot(self),
+                )
 
         return False
 
     def _on_window_configure(self, _widget, _event):
         """Remember normal size and debounce expensive responsive recalculation."""
+        debug = featured_debug_enabled()
+        if debug:
+            log_featured_debug(
+                "WINDOW_CONFIGURE",
+                event_send_event=getattr(_event, "send_event", None),
+                snapshot=featured_debug_snapshot(self),
+            )
         self._request_window_resize_settle()
 
         gdk_window = self.get_window()
