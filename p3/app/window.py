@@ -587,9 +587,10 @@ class AppWindow(
             self.categories_loading_label.hide()
 
         # show_all() recursively reveals header children, including the queue
-        # button that was intentionally hidden when it was created. Re-apply
-        # queue visibility from the actual session queue after the initial show.
+        # button and the status indicator. Re-apply their intended visibility
+        # after the initial show.
         self._on_appstream_queue_changed()
+        self._refresh_status_indicator()
         self.show_categories_view()  # Call this after show_all to ensure proper visibility state
 
         # Connect focus events to enable/disable tooltips
