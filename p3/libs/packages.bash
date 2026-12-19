@@ -331,26 +331,40 @@ _dkms_recover_failed_kernels () {
     local -a _failures=()
 
     # common.postinst prints the module/version it is configuring, while a
-    # kernel postinst autoinstall names it before each build. Track that name
-    # so every failure maps to the module actually being built, even when
-    # another module autoinstalled successfully in the same run. dkms reports
-    # each failed kernel as it happens and repeats the set in a summary line;
-    # both forms are collected, then de-duplicated.
+    # kernel postinst autoinstall names it before each build; DKMS build
+    # paths carry it too. Track that name so every failure maps to the
+    # module actually being built, even when another module autoinstalled
+    # successfully in the same run. dkms reports each failed kernel as it
+    # happens and repeats the set in a summary line; both forms are
+    # collected, then de-duplicated.
     mapfile -t _failures < <(
         awk '
+            function remember(mod, ver) {
+                if (mod != "" && ver != "") {
+                    pair=mod " " ver
+                    versions[mod]=ver
+                }
+            }
             /^[[:space:]]*Loading new / {
                 line=$0
                 sub(/^[[:space:]]*Loading new /, "", line)
                 sub(/ DKMS files\.\.\..*$/, "", line)
                 sub(/\//, " ", line)
-                pair=line
+                split(line, mv, /[[:space:]]+/)
+                remember(mv[1], mv[2])
             }
             /^[[:space:]]*Autoinstall of module / {
                 line=$0
                 sub(/^[[:space:]]*Autoinstall of module /, "", line)
                 sub(/ for kernel .*/, "", line)
                 sub(/\//, " ", line)
-                pair=line
+                split(line, mv, /[[:space:]]+/)
+                remember(mv[1], mv[2])
+            }
+            index($0, "/var/lib/dkms/") {
+                line=substr($0, index($0, "/var/lib/dkms/") + length("/var/lib/dkms/"))
+                n=split(line, mv, /[[:space:]\/]/)
+                if (n >= 3 && mv[3] ~ /^build/) remember(mv[1], mv[2])
             }
             /module build on kernel: / {
                 kernel=$0
@@ -365,6 +379,26 @@ _dkms_recover_failed_kernels () {
                     count=split(line, kernels, /[[:space:]]+/)
                     for (i=1; i<=count; i++)
                         if (kernels[i] != "") print pair, kernels[i]
+                }
+            }
+            /dkms autoinstall on .* failed for / {
+                kernel=$0
+                sub(/^.*dkms autoinstall on /, "", kernel)
+                sub(/\/.+$/, "", kernel)
+                line=$0
+                sub(/^.*failed for /, "", line)
+                count=split(line, mods, /[[:space:]]+/)
+                for (i=1; i<=count; i++) {
+                    mod=mods[i]
+                    sub(/\([0-9]+\)$/, "", mod)
+                    if (mod == "") continue
+                    if (index(mod, "/") > 0) {
+                        nv=split(mod, mv, "/")
+                        mod=mv[1]
+                        ver=mv[nv]
+                    } else
+                        ver=versions[mod]
+                    if (mod != "" && ver != "" && kernel != "") print mod, ver, kernel
                 }
             }
         ' "$_log" | sort -u
