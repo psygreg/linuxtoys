@@ -15,6 +15,7 @@ from . import (
     get_icon_path,
     appstream_cache,
     appstream_extensions,
+    flatpak_privacy,
     flatpak_residue,
     gui_rs,
     gtk_dialogs,
@@ -153,6 +154,12 @@ class AppPageView(Gtk.Box):
         self._description_view = None
         self._description_showing_translation = False
         self._deferred_content_built = False
+        self._privacy_holder = None
+        self._privacy_request_generation = 0
+        self._privacy_source_key = None
+        self._privacy_fallback_widget = None
+        self._deferred_has_description = False
+        self._description_widget = None
         self._body_holder = None
         self._body_stack = None
         self._body_switcher = None
@@ -292,22 +299,139 @@ class AppPageView(Gtk.Box):
             self._deferred_body_box.pack_start(screenshot_viewer, False, False, 0)
             self._last_content_widget = screenshot_viewer
 
+        # Restore Featured measurement to this tail until a notice is populated.
+        self._privacy_fallback_widget = self._last_content_widget
+        self._privacy_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self._privacy_holder.set_no_show_all(True)
+        self._deferred_body_box.pack_start(self._privacy_holder, False, False, 0)
+
         long_description = str(self.script_info.get("long_description", "") or "").strip()
         long_description_blocks = self.script_info.get("long_description_blocks") or []
         if long_description_blocks and self.script_info.get("long_description_format") == "appstream":
             description = self._build_translatable_appstream_description(long_description_blocks)
             self._deferred_body_box.pack_start(description, False, False, 0)
+            self._description_widget = description
             self._last_content_widget = description
+            self._deferred_has_description = True
         elif long_description:
             description = self._build_long_description(
                 long_description,
                 self.script_info.get("long_description_format") == "markdown",
             )
             self._deferred_body_box.pack_start(description, False, False, 0)
+            self._description_widget = description
             self._last_content_widget = description
+            self._deferred_has_description = True
         if self._deferred_body_box.get_children():
             self._deferred_body_box.set_no_show_all(False)
             self._deferred_body_box.show_all()
+            self._refresh_privacy_notice()
+
+    def _position_privacy_notice(self, *, above_description: bool) -> None:
+        holder = self._privacy_holder
+        box = self._deferred_body_box
+        if holder is None or box is None:
+            return
+        siblings = [child for child in box.get_children() if child is not holder]
+        desc = self._description_widget
+        if desc in siblings:
+            position = siblings.index(desc) + (0 if above_description else 1)
+        else:
+            position = len(siblings)
+        box.reorder_child(holder, position)
+
+    def _clear_privacy_notice(self):
+        holder = self._privacy_holder
+        if holder is None:
+            return
+        for child in holder.get_children():
+            holder.remove(child)
+            child.destroy()
+        holder.set_no_show_all(True)
+        holder.hide()
+        if self._last_content_widget is holder:
+            if self._deferred_has_description:
+                self._last_content_widget = self._description_widget
+            else:
+                self._last_content_widget = self._privacy_fallback_widget
+
+    def _refresh_privacy_notice(self):
+        holder = self._privacy_holder
+        if holder is None:
+            return
+        self._privacy_request_generation += 1
+        generation = self._privacy_request_generation
+        entry = dict(self._selected_install_info or {})
+        source_key = self._source_key(entry)
+        self._clear_privacy_notice()
+        self._privacy_source_key = source_key
+        if flatpak_privacy.supported_remote(entry) is None:
+            self._schedule_featured_fill()
+            return
+
+        def worker():
+            try:
+                payload = flatpak_privacy.fetch_notice(entry)
+            except Exception as exc:
+                print(f"Flatpak privacy metadata lookup failed: {exc}", flush=True)
+                payload = None
+            GLib.idle_add(
+                self._finish_privacy_notice,
+                generation,
+                source_key,
+                payload,
+            )
+
+        threading.Thread(
+            target=worker,
+            daemon=True,
+            name="linuxtoys-flatpak-privacy-probe",
+        ).start()
+
+    def _finish_privacy_notice(self, generation, source_key, payload):
+        if self._destroyed or generation != self._privacy_request_generation:
+            return False
+        if source_key != self._privacy_source_key:
+            return False
+        if source_key != self._source_key(self._selected_install_info or {}):
+            return False
+        holder = self._privacy_holder
+        if holder is None:
+            return False
+        if not payload:
+            self._clear_privacy_notice()
+            self._schedule_featured_fill()
+            return False
+        try:
+            notice = flatpak_privacy.localize_notice(payload, self.translations)
+            populated = gui_rs.populate_app_page_privacy_notice(
+                holder,
+                title=notice["title"],
+                source=notice["source"],
+                rows=notice["rows"],
+                expand_label=self.translations.get("sidebar_expand", "Expand"),
+                collapse_label=self.translations.get("sidebar_collapse", "Collapse"),
+                on_toggle=self._schedule_featured_fill,
+            )
+        except Exception as exc:
+            print(f"Flatpak privacy notice failed: {exc}", flush=True)
+            populated = False
+        if not populated:
+            self._clear_privacy_notice()
+            self._schedule_featured_fill()
+            return False
+        has_red_rows = any(
+            int(row.get("level", 0) or 0) >= 2
+            for row in notice.get("rows") or ()
+            if isinstance(row, dict)
+        )
+        self._position_privacy_notice(above_description=has_red_rows)
+        holder.set_no_show_all(False)
+        holder.show_all()
+        if not has_red_rows or not self._deferred_has_description:
+            self._last_content_widget = holder
+        self._schedule_featured_fill()
+        return False
 
     def _build_featured_fill(self):
         """Create a dormant Featured section used only when the page has spare height."""
@@ -2180,6 +2304,8 @@ class AppPageView(Gtk.Box):
 
         self._sync_extensions_tabs()
         self.refresh_install_state()
+        if self._deferred_content_built:
+            self._refresh_privacy_notice()
 
         # Re-measure only after the new body hierarchy has been attached and GTK has
         # had an idle turn to allocate the persistent content scroller in its new

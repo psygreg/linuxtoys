@@ -2,10 +2,11 @@ use gdk::prelude::*;
 use gdk_pixbuf::Pixbuf;
 use glib::translate::{from_glib_none, ToGlibPtr};
 use gtk::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{hash_map::DefaultHasher, HashMap, HashSet, VecDeque};
 use std::ffi::{c_char, CStr};
 use std::fs;
+use std::rc::Rc;
 use std::hash::{Hash, Hasher};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
@@ -161,10 +162,7 @@ fn remote_fetch_pool() -> &'static RemoteFetchPool {
     })
 }
 
-fn run_remote_fetch_worker(
-    queue: Arc<RemoteJobQueue>,
-    sender: mpsc::Sender<RemoteFetchResult>,
-) {
+fn run_remote_fetch_worker(queue: Arc<RemoteJobQueue>, sender: mpsc::Sender<RemoteFetchResult>) {
     loop {
         let job = {
             let mut pending = queue
@@ -470,14 +468,7 @@ fn bind_remote_image_impl(
 }
 
 fn bind_remote_image(image: &gtk::Image, source: &str, size: i32) {
-    let _ = bind_remote_image_impl(
-        image,
-        source,
-        size,
-        size,
-        RemoteSourceKind::Icon,
-        None,
-    );
+    let _ = bind_remote_image_impl(image, source, size, size, RemoteSourceKind::Icon, None);
 }
 
 fn process_remote_result(result: RemoteFetchResult) {
@@ -569,9 +560,7 @@ fn resolve_symbolic_icon(name: &str) -> String {
     if !name.ends_with("-symbolic") {
         return name.to_string();
     }
-    if let Some(cached) =
-        SYMBOLIC_ICON_CACHE.with(|cache| cache.borrow().get(name).cloned())
-    {
+    if let Some(cached) = SYMBOLIC_ICON_CACHE.with(|cache| cache.borrow().get(name).cloned()) {
         return cached;
     }
     let base = &name[..name.len() - "-symbolic".len()];
@@ -731,12 +720,20 @@ fn category_watermark_pixbuf(path: &str, width: i32, height: i32) -> Option<Pixb
     let start_x = icon_x.clamp(0, tw_i) as usize;
     let end_x = {
         let raw = sw_i.saturating_add(icon_x_ss);
-        if raw <= 0 { 0 } else { (raw / 2).min(tw_i) as usize }
+        if raw <= 0 {
+            0
+        } else {
+            (raw / 2).min(tw_i) as usize
+        }
     };
     let start_y = icon_y.clamp(0, th_i) as usize;
     let end_y = {
         let raw = sh_i.saturating_add(icon_y_ss);
-        if raw <= 0 { 0 } else { (raw / 2).min(th_i) as usize }
+        if raw <= 0 {
+            0
+        } else {
+            (raw / 2).min(th_i) as usize
+        }
     };
     for y in start_y..end_y {
         let source_y0 = (y as isize * ss - icon_y_ss) as usize;
@@ -1278,7 +1275,7 @@ pub unsafe extern "C" fn lt_gui_stack_remove_child_after_transition(
 
 #[no_mangle]
 pub extern "C" fn lt_gui_abi_version() -> u32 {
-    21
+    24
 }
 
 fn command_stdout(program: &str, args: &[&str]) -> Option<String> {
@@ -1885,7 +1882,11 @@ pub unsafe extern "C" fn lt_gui_inspect_local_package(
 
 /// Stage *data* in a sibling ``*.tmp`` file and rename it over *target*, so
 /// readers never observe a partial icon cache entry.
-fn atomic_write_file(target: &std::path::Path, data: &[u8], tmp_extension: &str) -> Result<(), String> {
+fn atomic_write_file(
+    target: &std::path::Path,
+    data: &[u8],
+    tmp_extension: &str,
+) -> Result<(), String> {
     let tmp = target.with_extension(tmp_extension);
     fs::write(&tmp, data).map_err(|error| error.to_string())?;
     fs::rename(&tmp, target).map_err(|error| error.to_string())
@@ -2577,9 +2578,12 @@ unsafe fn update_item_card_from_spec(event_box: &gtk::EventBox, spec: &LtGuiItem
 
     let root: gtk::Widget = event_box.clone().upcast();
     let targets = find_item_card_targets(&root);
-    let (Some(label), Some(icon), Some(surface), Some(overlay)) =
-        (targets.label, targets.icon, targets.surface, targets.overlay)
-    else {
+    let (Some(label), Some(icon), Some(surface), Some(overlay)) = (
+        targets.label,
+        targets.icon,
+        targets.surface,
+        targets.overlay,
+    ) else {
         return false;
     };
 
@@ -4191,6 +4195,512 @@ pub unsafe extern "C" fn lt_gui_add_app_page_developer_line(
     infos.pack_start(&row, false, false, 0);
     infos.reorder_child(&row, 1);
     row.show_all();
+    true
+}
+
+#[repr(C)]
+pub struct LtGuiPrivacyRowSpec {
+    icon_name: *const c_char,
+    title: *const c_char,
+    detail: *const c_char,
+    level: u8,
+    full_width: u8,
+}
+
+#[repr(C)]
+pub struct LtGuiPrivacyNoticeSpec {
+    title: *const c_char,
+    source: *const c_char,
+    rows: *const LtGuiPrivacyRowSpec,
+    row_count: usize,
+    expand_label: *const c_char,
+    collapse_label: *const c_char,
+}
+
+const PRIVACY_TILE_MIN_WIDTH: i32 = 200;
+
+fn privacy_grid_columns(
+    available_width: i32,
+    row_count: usize,
+    column_spacing: i32,
+    natural_tile_width: i32,
+) -> u32 {
+    let max_columns = row_count.min(6);
+    if available_width <= 1 {
+        return max_columns.max(1) as u32;
+    }
+    let tile_width = natural_tile_width.max(PRIVACY_TILE_MIN_WIDTH);
+    let fitted = (available_width + column_spacing) / (tile_width + column_spacing);
+    let fit = fitted.clamp(1, 6).min(max_columns as i32);
+    let mut best_columns = 1usize;
+    let mut best_last_row = 0usize;
+    for columns in 1..=fit as usize {
+        let last_row = if row_count % columns == 0 {
+            columns
+        } else {
+            row_count % columns
+        };
+        if last_row > best_last_row || (last_row == best_last_row && columns > best_columns) {
+            best_last_row = last_row;
+            best_columns = columns;
+        }
+    }
+    best_columns as u32
+}
+
+unsafe fn create_privacy_row(row_spec: &LtGuiPrivacyRowSpec) -> gtk::Box {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    row.set_widget_name("linuxtoys-app-privacy-row");
+    row.set_size_request(PRIVACY_TILE_MIN_WIDTH, -1);
+    let row_style = row.style_context();
+    row_style.add_class("linuxtoys-app-privacy-row");
+    if row_spec.level == 1 {
+        row_style.add_class("linuxtoys-app-privacy-row-caution");
+    } else if row_spec.level >= 2 {
+        row_style.add_class("linuxtoys-app-privacy-row-warning");
+    }
+    row.set_hexpand(true);
+    row.set_valign(gtk::Align::Fill);
+
+    let mut icon_name = cstr(row_spec.icon_name);
+    if icon_name.is_empty() {
+        icon_name.push_str("dialog-information-symbolic");
+    }
+    let row_icon = gtk::Image::from_icon_name(
+        Some(&resolve_symbolic_icon(&icon_name)),
+        gtk::IconSize::Button,
+    );
+    row_icon.set_valign(gtk::Align::Start);
+    row_icon.set_margin_top(3);
+    row.pack_start(&row_icon, false, false, 0);
+
+    let text = gtk::Box::new(gtk::Orientation::Vertical, 1);
+    text.set_hexpand(true);
+
+    let row_title = gtk::Label::new(None);
+    row_title.set_markup(&format!(
+        "<span weight=\"bold\">{}</span>",
+        glib::markup_escape_text(&cstr(row_spec.title))
+    ));
+    row_title.set_xalign(0.0);
+    row_title.set_halign(gtk::Align::Fill);
+    row_title.set_hexpand(true);
+    row_title.set_line_wrap(true);
+    row_title.set_line_wrap_mode(gtk::pango::WrapMode::WordChar);
+    row_title.set_max_width_chars(16);
+    row_title.set_widget_name("linuxtoys-app-privacy-row-title");
+    row_title
+        .style_context()
+        .add_class("linuxtoys-app-privacy-row-title");
+    text.pack_start(&row_title, false, false, 0);
+
+    let directory_entries = if row_spec.full_width != 0 {
+        Some(
+            cstr(row_spec.detail)
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(str::to_string)
+                .collect::<Vec<_>>(),
+        )
+        .filter(|entries| !entries.is_empty())
+    } else {
+        None
+    };
+
+    if let Some(entries) = directory_entries {
+        let entries_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        entries_box.set_widget_name("linuxtoys-app-privacy-directory-entries");
+        entries_box
+            .style_context()
+            .add_class("linuxtoys-app-privacy-directory-entries");
+        entries_box.set_valign(gtk::Align::Start);
+        entries_box.set_hexpand(true);
+        entries_box.set_margin_top(4);
+
+        for entry in &entries {
+            let entry_label = gtk::Label::new(None);
+            entry_label.set_markup(&format!(
+                "<span size=\"small\">• {}</span>",
+                glib::markup_escape_text(entry)
+            ));
+            entry_label.set_xalign(0.0);
+            entry_label.set_halign(gtk::Align::Fill);
+            entry_label.set_hexpand(true);
+            entry_label.set_line_wrap(true);
+            entry_label.set_line_wrap_mode(gtk::pango::WrapMode::WordChar);
+            entry_label.set_max_width_chars(28);
+            entry_label
+                .style_context()
+                .add_class("linuxtoys-app-privacy-row-detail");
+            entries_box.pack_start(&entry_label, false, false, 0);
+        }
+        text.pack_start(&entries_box, false, false, 0);
+    } else {
+        let detail = gtk::Label::new(None);
+        detail.set_markup(&format!(
+            "<span size=\"small\">{}</span>",
+            glib::markup_escape_text(&cstr(row_spec.detail))
+        ));
+        detail.set_xalign(0.0);
+        detail.set_halign(gtk::Align::Fill);
+        detail.set_hexpand(true);
+        detail.set_line_wrap(true);
+        detail.set_line_wrap_mode(gtk::pango::WrapMode::WordChar);
+        detail.set_max_width_chars(16);
+        detail.set_widget_name("linuxtoys-app-privacy-row-detail");
+        detail
+            .style_context()
+            .add_class("linuxtoys-app-privacy-row-detail");
+        text.pack_start(&detail, false, false, 0);
+    }
+
+    row.pack_start(&text, true, true, 0);
+    row
+}
+
+struct PrivacyGridState {
+    container: gtk::Layout,
+    rows: Vec<gtk::Box>,
+    natural_width: i32,
+    last_width: Option<i32>,
+    layout_scheduled: bool,
+}
+
+fn privacy_grid_natural_width(rows: &[gtk::Box], directory_group: bool) -> i32 {
+    if directory_group {
+        PRIVACY_TILE_MIN_WIDTH
+    } else {
+        rows.iter()
+            .map(|row| row.preferred_width().1)
+            .max()
+            .unwrap_or(260)
+    }
+}
+
+fn layout_privacy_grid(state: &Rc<RefCell<PrivacyGridState>>, width: i32) {
+    let mut state = state.borrow_mut();
+    let columns =
+        privacy_grid_columns(width, state.rows.len(), 12, state.natural_width).max(1) as usize;
+    let mut y = 0;
+    for chunk in state.rows.chunks(columns) {
+        let count = chunk.len() as i32;
+        let usable_width = (width - 12 * (count - 1)).max(count);
+        let base_width = usable_width / count;
+        let extra_pixels = usable_width % count;
+        let row_widths: Vec<i32> = (0..count)
+            .map(|index| base_width + i32::from(index < extra_pixels))
+            .collect();
+        let row_height = chunk
+            .iter()
+            .zip(&row_widths)
+            .map(|(row, row_width)| row.preferred_height_for_width(*row_width).1)
+            .max()
+            .unwrap_or(1)
+            .max(1);
+
+        let mut x = 0;
+        for (row, row_width) in chunk.iter().zip(row_widths) {
+            row.set_size_request(row_width, row_height);
+            state.container.move_(row, x, y);
+            x += row_width + 12;
+        }
+        y += row_height + 12;
+    }
+    state.container.set_size_request(-1, (y - 12).max(0));
+    state.last_width = Some(width);
+}
+
+unsafe fn create_privacy_grid(
+    rows: &[&LtGuiPrivacyRowSpec],
+    directory_group: bool,
+) -> gtk::Layout {
+    let container = gtk::Layout::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>);
+    container.set_widget_name("linuxtoys-app-privacy-grid");
+    container
+        .style_context()
+        .add_class("linuxtoys-app-privacy-grid");
+    if directory_group {
+        container
+            .style_context()
+            .add_class("linuxtoys-app-privacy-directory-grid");
+    }
+    container.set_valign(gtk::Align::Start);
+    container.set_hexpand(true);
+    container.set_margin_top(4);
+
+    let mut row_widgets = Vec::with_capacity(rows.len());
+    for row_spec in rows {
+        let row = create_privacy_row(row_spec);
+        if directory_group {
+            row.set_widget_name("linuxtoys-app-privacy-directory");
+            row.style_context()
+                .add_class("linuxtoys-app-privacy-directory");
+        }
+        container.put(&row, 0, 0);
+        row_widgets.push(row);
+    }
+
+    let natural_width = privacy_grid_natural_width(&row_widgets, directory_group);
+    let state = Rc::new(RefCell::new(PrivacyGridState {
+        container: container.clone(),
+        rows: row_widgets,
+        natural_width,
+        last_width: None,
+        layout_scheduled: false,
+    }));
+    let initial_columns = std::cmp::min(rows.len().max(1), 6) as i32;
+    let initial_width = initial_columns * (natural_width + 12) - 12;
+    layout_privacy_grid(&state, initial_width);
+
+    let allocation_state = state.clone();
+    container.connect_size_allocate(move |_grid, allocation| {
+        let should_schedule = {
+            let mut state = allocation_state.borrow_mut();
+            let width_changed = state.last_width != Some(allocation.width());
+            if width_changed && !state.layout_scheduled {
+                state.layout_scheduled = true;
+                true
+            } else {
+                false
+            }
+        };
+        if !should_schedule {
+            return;
+        }
+        let state = allocation_state.clone();
+        glib::idle_add_local_once(move || {
+            state.borrow_mut().layout_scheduled = false;
+            let width = state.borrow().container.allocated_width();
+            layout_privacy_grid(&state, width);
+            state.borrow().container.queue_resize();
+        });
+    });
+
+    container
+}
+
+unsafe fn append_privacy_row_grids(
+    container: &gtk::Box,
+    rows: &[&LtGuiPrivacyRowSpec],
+) {
+    let grid_rows: Vec<&LtGuiPrivacyRowSpec> = rows
+        .iter()
+        .copied()
+        .filter(|row_spec| row_spec.full_width == 0)
+        .collect();
+    if !grid_rows.is_empty() {
+        let grid = create_privacy_grid(&grid_rows, false);
+        container.pack_start(&grid, false, false, 0);
+    }
+    let directory_rows: Vec<&LtGuiPrivacyRowSpec> = rows
+        .iter()
+        .copied()
+        .filter(|row_spec| row_spec.full_width != 0)
+        .collect();
+    if !directory_rows.is_empty() {
+        let grid = create_privacy_grid(&directory_rows, true);
+        container.pack_start(&grid, false, false, 0);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_populate_app_page_privacy_notice(
+    holder: *mut gtk::ffi::GtkWidget,
+    spec: *const LtGuiPrivacyNoticeSpec,
+) -> bool {
+    ensure_gtk_initialized();
+    if holder.is_null() || spec.is_null() {
+        return false;
+    }
+
+    let holder_widget: gtk::Widget = from_glib_none(holder);
+    let holder = match holder_widget.downcast::<gtk::Box>() {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
+    let spec = &*spec;
+    if spec.row_count > 64 || (spec.row_count > 0 && spec.rows.is_null()) {
+        return false;
+    }
+
+    let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    card.set_widget_name("linuxtoys-app-privacy-notice");
+    card.style_context()
+        .add_class("linuxtoys-app-privacy-notice");
+
+    let header = gtk::Box::new(gtk::Orientation::Vertical, 3);
+    header.set_widget_name("linuxtoys-app-privacy-header");
+    header
+        .style_context()
+        .add_class("linuxtoys-app-privacy-header");
+    header.set_halign(gtk::Align::Center);
+    header.set_hexpand(true);
+
+    let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    title_row.set_halign(gtk::Align::Center);
+
+    let header_icon = gtk::Image::from_icon_name(
+        Some(&resolve_symbolic_icon("security-high-symbolic")),
+        gtk::IconSize::Button,
+    );
+    header_icon.set_widget_name("linuxtoys-app-privacy-icon");
+    header_icon.set_valign(gtk::Align::Center);
+    title_row.pack_start(&header_icon, false, false, 0);
+
+    let title = gtk::Label::new(None);
+    title.set_markup(&format!(
+        "<span weight=\"bold\" size=\"large\">{}</span>",
+        glib::markup_escape_text(&cstr(spec.title))
+    ));
+    title.set_xalign(0.5);
+    title.set_halign(gtk::Align::Center);
+    title.set_justify(gtk::Justification::Center);
+    title.set_line_wrap(true);
+    title.set_line_wrap_mode(gtk::pango::WrapMode::WordChar);
+    title.set_max_width_chars(64);
+    title.set_widget_name("linuxtoys-app-privacy-title");
+    title
+        .style_context()
+        .add_class("linuxtoys-app-privacy-title");
+    title_row.pack_start(&title, false, false, 0);
+    header.pack_start(&title_row, false, false, 0);
+
+    let source = gtk::Label::new(None);
+    source.set_markup(&format!(
+        "<span size=\"small\">{}</span>",
+        glib::markup_escape_text(&cstr(spec.source))
+    ));
+    source.set_xalign(0.5);
+    source.set_halign(gtk::Align::Center);
+    source.set_justify(gtk::Justification::Center);
+    source.set_line_wrap(true);
+    source.set_line_wrap_mode(gtk::pango::WrapMode::WordChar);
+    source.set_max_width_chars(64);
+    source.set_widget_name("linuxtoys-app-privacy-source");
+    source
+        .style_context()
+        .add_class("linuxtoys-app-privacy-source");
+    source.style_context().add_class("dim-label");
+    header.pack_start(&source, false, false, 0);
+    card.pack_start(&header, false, false, 0);
+
+    let rows = if spec.row_count > 0 {
+        std::slice::from_raw_parts(spec.rows, spec.row_count)
+    } else {
+        &[]
+    };
+    let highest_level = rows
+        .iter()
+        .map(|row| row.level.min(2))
+        .max()
+        .unwrap_or(0);
+    let summary_rows: Vec<&LtGuiPrivacyRowSpec> = if highest_level >= 1 {
+        rows.iter()
+            .filter(|row| row.level.min(2) == highest_level)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let all_rows: Vec<&LtGuiPrivacyRowSpec> = rows.iter().collect();
+
+    if !rows.is_empty() {
+        if summary_rows.len() == rows.len() {
+            append_privacy_row_grids(&card, &all_rows);
+        } else {
+            let expand_text = {
+                let value = cstr(spec.expand_label);
+                if value.is_empty() {
+                    "Expand".to_string()
+                } else {
+                    value
+                }
+            };
+            let collapse_text = {
+                let value = cstr(spec.collapse_label);
+                if value.is_empty() {
+                    "Collapse".to_string()
+                } else {
+                    value
+                }
+            };
+
+            let toggle = gtk::Button::new();
+            toggle.set_widget_name("linuxtoys-app-privacy-toggle");
+            toggle.set_relief(gtk::ReliefStyle::None);
+            toggle.set_halign(gtk::Align::Center);
+            toggle
+                .style_context()
+                .add_class("linuxtoys-app-privacy-toggle");
+
+            let toggle_content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            toggle_content.set_halign(gtk::Align::Center);
+            toggle_content.set_valign(gtk::Align::Center);
+            let toggle_icon = gtk::Image::from_icon_name(
+                Some(&resolve_symbolic_icon("pan-down-symbolic")),
+                gtk::IconSize::Button,
+            );
+            let toggle_label = gtk::Label::new(Some(&expand_text));
+            toggle_content.pack_start(&toggle_icon, false, false, 0);
+            toggle_content.pack_start(&toggle_label, false, false, 0);
+            toggle.add(&toggle_content);
+            toggle.set_tooltip_text(Some(&expand_text));
+            card.pack_start(&toggle, false, false, 0);
+
+            let has_summary = !summary_rows.is_empty();
+            let collapsed_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            if has_summary {
+                append_privacy_row_grids(&collapsed_box, &summary_rows);
+                card.pack_start(&collapsed_box, false, false, 0);
+            }
+            let expanded_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            append_privacy_row_grids(&expanded_box, &all_rows);
+            expanded_box.set_no_show_all(true);
+            card.pack_start(&expanded_box, false, false, 0);
+
+            let expanded = Rc::new(Cell::new(false));
+            let pan_up = resolve_symbolic_icon("pan-up-symbolic");
+            let pan_down = resolve_symbolic_icon("pan-down-symbolic");
+            let toggle_icon_signal = toggle_icon.clone();
+            let toggle_label_signal = toggle_label.clone();
+            let collapsed_signal = collapsed_box.clone();
+            let expanded_signal = expanded_box.clone();
+            let expand_signal = expand_text.clone();
+            let collapse_signal = collapse_text.clone();
+            toggle.connect_clicked(move |button| {
+                let now_expanded = !expanded.get();
+                expanded.set(now_expanded);
+                let (icon_name, label_text) = if now_expanded {
+                    (pan_up.as_str(), collapse_signal.as_str())
+                } else {
+                    (pan_down.as_str(), expand_signal.as_str())
+                };
+                toggle_icon_signal.set_from_icon_name(Some(icon_name), gtk::IconSize::Button);
+                toggle_label_signal.set_label(label_text);
+                button.set_tooltip_text(Some(label_text));
+                if now_expanded {
+                    collapsed_signal.hide();
+                    expanded_signal.set_no_show_all(false);
+                    expanded_signal.show_all();
+                } else {
+                    expanded_signal.hide();
+                    expanded_signal.set_no_show_all(true);
+                    if has_summary {
+                        collapsed_signal.show_all();
+                    } else {
+                        collapsed_signal.hide();
+                    }
+                }
+            });
+        }
+    }
+
+    for child in holder.children() {
+        holder.remove(&child);
+        child.destroy();
+    }
+    holder.pack_start(&card, false, false, 0);
+    card.show_all();
     true
 }
 

@@ -282,3 +282,41 @@ button.linuxtoys-category-slider-nav {
 .utility-sidebar scrolledwindow {
     background-color: transparent;
 }
+
+/* App-page privacy notice populated by the native widget factory. */
+.linuxtoys-app-privacy-notice {
+    background-color: rgba(128, 128, 128, 0.10);
+    border: 1px solid rgba(128, 128, 128, 0.24);
+    border-radius: 10px;
+    padding: 14px 18px 16px;
+}
+.linuxtoys-app-privacy-header { margin-bottom: 2px; }
+.linuxtoys-app-privacy-source {
+    opacity: 0.72;
+}
+.linuxtoys-app-privacy-grid { margin-top: 4px; }
+.linuxtoys-app-privacy-row {
+    padding: 12px;
+    border-radius: 6px;
+    background-color: rgba(128, 128, 128, 0.08);
+    border-left: 3px solid rgba(128, 128, 128, 0.38);
+}
+.linuxtoys-app-privacy-row-caution {
+    border-left-color: #f6c343;
+    background-color: rgba(246, 195, 67, 0.08);
+}
+.linuxtoys-app-privacy-row-caution image { color: #e5a50a; }
+.linuxtoys-app-privacy-row-warning {
+    border-left-color: #e46b6b;
+    background-color: rgba(228, 107, 107, 0.09);
+}
+.linuxtoys-app-privacy-row-warning image { color: #e46b6b; }
+.linuxtoys-app-privacy-row-title { font-weight: bold; }
+.linuxtoys-app-privacy-row-detail { opacity: 0.82; }
+button.linuxtoys-app-privacy-toggle {
+    padding: 2px 10px;
+    min-height: 24px;
+    margin-top: 0;
+}
+.linuxtoys-app-privacy-directory-grid { margin-top: 0; }
+.linuxtoys-app-privacy-directory { padding: 12px; }

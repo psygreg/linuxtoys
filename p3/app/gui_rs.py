@@ -63,6 +63,27 @@ class _DeveloperLineSpec(ctypes.Structure):
     _fields_ = [("developer", ctypes.c_char_p), ("badge_path", ctypes.c_char_p)]
 
 
+class _PrivacyRowSpec(ctypes.Structure):
+    _fields_ = [
+        ("icon_name", ctypes.c_char_p),
+        ("title", ctypes.c_char_p),
+        ("detail", ctypes.c_char_p),
+        ("level", ctypes.c_uint8),
+        ("full_width", ctypes.c_uint8),
+    ]
+
+
+class _PrivacyNoticeSpec(ctypes.Structure):
+    _fields_ = [
+        ("title", ctypes.c_char_p),
+        ("source", ctypes.c_char_p),
+        ("rows", ctypes.POINTER(_PrivacyRowSpec)),
+        ("row_count", ctypes.c_size_t),
+        ("expand_label", ctypes.c_char_p),
+        ("collapse_label", ctypes.c_char_p),
+    ]
+
+
 class _ActionButtonSpec(ctypes.Structure):
     _fields_ = [("label", ctypes.c_char_p), ("icon_name", ctypes.c_char_p),
                 ("dropdown", ctypes.c_uint8), ("suggested", ctypes.c_uint8)]
@@ -137,8 +158,8 @@ def _load():
         if path.is_file():
             lib = ctypes.CDLL(str(path))
             lib.lt_gui_abi_version.restype = ctypes.c_uint32
-            if lib.lt_gui_abi_version() != 21:
-                raise RuntimeError("Unsupported LinuxToys GUI Rust ABI (expected ABI 21)")
+            if lib.lt_gui_abi_version() != 24:
+                raise RuntimeError("Unsupported LinuxToys GUI Rust ABI (expected ABI 24)")
             lib.lt_gui_inspect_local_package.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t]
             lib.lt_gui_inspect_local_package.restype = ctypes.c_bool
             lib.lt_gui_stack_add_scrolled_flowbox.argtypes = [
@@ -238,6 +259,10 @@ def _load():
             lib.lt_gui_add_app_page_developer_line.restype = ctypes.c_bool
             lib.lt_gui_add_app_page_action_button.argtypes = [ctypes.c_void_p, ctypes.POINTER(_ActionButtonSpec)]
             lib.lt_gui_add_app_page_action_button.restype = ctypes.c_bool
+            lib.lt_gui_populate_app_page_privacy_notice.argtypes = [
+                ctypes.c_void_p, ctypes.POINTER(_PrivacyNoticeSpec),
+            ]
+            lib.lt_gui_populate_app_page_privacy_notice.restype = ctypes.c_bool
             lib.lt_gui_populate_screenshot_chrome.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(_ScreenshotChromeSpec)]
             lib.lt_gui_populate_screenshot_chrome.restype = ctypes.c_bool
             lib.lt_gui_build_sidebar.argtypes = [
@@ -869,6 +894,43 @@ def add_app_page_action_button(controls, label, icon_name, *, dropdown=False, su
         return None
     created = [w for w in controls.get_children() if w not in before]
     return created[0] if len(created) == 1 else None
+
+
+def populate_app_page_privacy_notice(holder, *, title, source, rows,
+                                     expand_label="Expand", collapse_label="Collapse",
+                                     on_toggle=None):
+    lib = _load()
+    if lib is None or holder is None:
+        return False
+    native_rows = []
+    for row in rows or ():
+        if not isinstance(row, dict):
+            raise TypeError("privacy notice rows must be mappings")
+        native_rows.append(_PrivacyRowSpec(
+            str(row.get("icon_name", "") or "").encode("utf-8"),
+            str(row.get("title", "") or "").encode("utf-8"),
+            str(row.get("detail", "") or "").encode("utf-8"),
+            max(0, min(2, int(row.get("level", 0) or 0))),
+            int(bool(row.get("full_width"))),
+        ))
+    row_array = (_PrivacyRowSpec * len(native_rows))(*native_rows) if native_rows else None
+    spec = _PrivacyNoticeSpec(
+        str(title or "").encode("utf-8"),
+        str(source or "").encode("utf-8"),
+        row_array,
+        len(native_rows),
+        str(expand_label or "").encode("utf-8"),
+        str(collapse_label or "").encode("utf-8"),
+    )
+    if not lib.lt_gui_populate_app_page_privacy_notice(
+        _pointer(holder), ctypes.byref(spec)
+    ):
+        return False
+    if callable(on_toggle):
+        toggle = card_child(holder, "linuxtoys-app-privacy-toggle")
+        if toggle is not None:
+            toggle.connect("clicked", on_toggle)
+    return True
 
 
 def populate_screenshot_chrome(outer, stack, *, previous_tooltip, next_tooltip):
