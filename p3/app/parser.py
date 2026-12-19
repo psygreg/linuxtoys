@@ -361,75 +361,76 @@ def _get_resolved_script_catalog(translations=None):
         if cached is not None:
             return cached
 
-    # Negation semantics only require the negating script itself to be host
-    # compatible, matching _get_negated_scripts(). Compute that compatibility
-    # and the library-API visibility once, then retain both for the final pass:
-    # a hidden script must neither appear nor negate another visible script.
-    host_compatible = {}
-    hidden_paths = set()
-    negated_by_dir = {}
-    for directory_path, directory in index["directories"].items():
-        negated = set()
-        for file_name in directory["scripts"]:
-            file_path = os.path.join(directory_path, file_name)
-            compatible = host_compatible.get(file_path)
-            if compatible is None:
-                compatible = script_is_compatible(file_path, compat_keys)
-                host_compatible[file_path] = compatible
-            if not compatible:
-                continue
-            if api_compat.script_is_hidden(file_path, root):
-                hidden_paths.add(file_path)
-                continue
-            negates_value = get_script_file_data(file_path)["headers"].get("negates")
-            if negates_value:
-                negated.update(
-                    name.strip() for name in negates_value.split(",") if name.strip()
-                )
-        negated_by_dir[directory_path] = frozenset(negated)
+        # Keep the reentrant lock for the whole miss so competing consumers
+        # reuse this resolution instead of repeating the compatibility scan.
+        # Negation semantics only require the negating script itself to be host
+        # compatible, matching _get_negated_scripts(). Compute that compatibility
+        # and the library-API visibility once, then retain both for the final pass:
+        # a hidden script must neither appear nor negate another visible script.
+        host_compatible = {}
+        hidden_paths = set()
+        negated_by_dir = {}
+        for directory_path, directory in index["directories"].items():
+            negated = set()
+            for file_name in directory["scripts"]:
+                file_path = os.path.join(directory_path, file_name)
+                compatible = host_compatible.get(file_path)
+                if compatible is None:
+                    compatible = script_is_compatible(file_path, compat_keys)
+                    host_compatible[file_path] = compatible
+                if not compatible:
+                    continue
+                if api_compat.script_is_hidden(file_path, root):
+                    hidden_paths.add(file_path)
+                    continue
+                negates_value = get_script_file_data(file_path)["headers"].get("negates")
+                if negates_value:
+                    negated.update(
+                        name.strip() for name in negates_value.split(",") if name.strip()
+                    )
+            negated_by_dir[directory_path] = frozenset(negated)
 
-    by_path = {}
-    visible_by_dir = {}
-    for directory_path, directory in index["directories"].items():
-        visible = []
-        negated = negated_by_dir.get(directory_path, ())
-        for file_name in directory["scripts"]:
-            file_path = os.path.join(directory_path, file_name)
-            script_id = os.path.splitext(file_name)[0]
-            if script_id in negated or not host_compatible.get(file_path, False):
-                continue
-            if not script_is_localized(file_path, current_locale):
-                continue
-            if containerized and not script_is_container_compatible(file_path):
-                continue
-            if file_path in hidden_paths:
-                continue
-            defaults = {
-                "name": "No Name",
-                "version": "N/A",
-                "description": "",
-                "icon": "application-x-executable",
-                "reboot": "no",
-                "repo": "",
-                "revert": "yes",
-            }
-            item = _parse_metadata_file(file_path, defaults, translations)
-            if item.pop("_name_is_translated", False):
-                item["registry_name"] = script_id
-            item["is_script"] = True
-            item["is_subcategory"] = False
-            by_path[file_path] = item
-            visible.append(file_path)
-        visible_by_dir[directory_path] = tuple(visible)
+        by_path = {}
+        visible_by_dir = {}
+        for directory_path, directory in index["directories"].items():
+            visible = []
+            negated = negated_by_dir.get(directory_path, ())
+            for file_name in directory["scripts"]:
+                file_path = os.path.join(directory_path, file_name)
+                script_id = os.path.splitext(file_name)[0]
+                if script_id in negated or not host_compatible.get(file_path, False):
+                    continue
+                if not script_is_localized(file_path, current_locale):
+                    continue
+                if containerized and not script_is_container_compatible(file_path):
+                    continue
+                if file_path in hidden_paths:
+                    continue
+                defaults = {
+                    "name": "No Name",
+                    "version": "N/A",
+                    "description": "",
+                    "icon": "application-x-executable",
+                    "reboot": "no",
+                    "repo": "",
+                    "revert": "yes",
+                }
+                item = _parse_metadata_file(file_path, defaults, translations)
+                if item.pop("_name_is_translated", False):
+                    item["registry_name"] = script_id
+                item["is_script"] = True
+                item["is_subcategory"] = False
+                by_path[file_path] = item
+                visible.append(file_path)
+            visible_by_dir[directory_path] = tuple(visible)
 
-    catalog = {
-        "by_path": by_path,
-        "visible_by_dir": visible_by_dir,
-    }
-    with _SCRIPT_TREE_LOCK:
+        catalog = {
+            "by_path": by_path,
+            "visible_by_dir": visible_by_dir,
+        }
         _RESOLVED_SCRIPT_CATALOG_CACHE.clear()
         _RESOLVED_SCRIPT_CATALOG_CACHE[runtime_key] = catalog
-    return catalog
+        return catalog
 
 
 def _managed_visible_scripts(directory_path, translations=None):
@@ -596,7 +597,7 @@ def get_appstream_entries(translations=None):
 _installed_appstream_entries_cache = None
 
 
-def get_installed_appstream_entries(native_packages, flatpak_ids, executed_names=(), translations=None):
+def get_installed_appstream_entries(native_packages, flatpak_ids, executed_names=(), translations=None, snap_names=None, homebrew_names=None):
     """Materialize only AppStream entries matching the current installed snapshot.
 
     Memoized on the exact installed-state inputs plus the translations object
@@ -606,11 +607,21 @@ def get_installed_appstream_entries(native_packages, flatpak_ids, executed_names
     The returned list must be treated as read-only by callers.
     """
     global _installed_appstream_entries_cache
+    if snap_names is None or homebrew_names is None:
+        from . import installed_packages
+
+        snapshot = installed_packages.snapshot()
+        if snap_names is None:
+            snap_names = snapshot.get("snap", ())
+        if homebrew_names is None:
+            homebrew_names = snapshot.get("homebrew", ())
     key = (
         SCRIPTS_DIR,
         tuple(sorted(str(value) for value in (native_packages or ()))),
         tuple(sorted(str(value) for value in (flatpak_ids or ()))),
         tuple(sorted(str(value) for value in (executed_names or ()))),
+        tuple(sorted(str(value) for value in (snap_names or ()))),
+        tuple(sorted(str(value) for value in (homebrew_names or ()))),
         id(translations),
     )
     cached = _installed_appstream_entries_cache
@@ -622,6 +633,8 @@ def get_installed_appstream_entries(native_packages, flatpak_ids, executed_names
         native_packages,
         flatpak_ids,
         executed_names=executed_names,
+        snap_names=snap_names,
+        homebrew_names=homebrew_names,
         curated_entries=_get_appstream_curated_entries(translations),
         category_paths=_indexed_category_paths(),
     )

@@ -167,10 +167,10 @@ class SearchCtl:
         self.header_bar.pack_start(self.search_filter_button)
 
         # Building the filter inventory needs the runtime AppStream catalog.
-        # Warm it once, off GTK, so the first dropdown opened in a session is
-        # already populated.
+        # Warm it once, after startup, so the first dropdown opened in a session
+        # is already populated without competing with window construction.
         self._search_filter_warmed = False
-        self._warm_search_filter_options()
+        self._warm_search_filter_options(defer=True)
 
     def _search_filter_icon_name(self):
         """Prefer GNOME's filter symbol, falling back to the disclosed arrow."""
@@ -212,11 +212,18 @@ class SearchCtl:
         if header_bar is not None:
             header_bar.queue_resize()
 
-    def _warm_search_filter_options(self):
+    def _warm_search_filter_options(self, defer=False):
         """Prepare category/source filter data before the first menu opens."""
         if self._search_filter_warmed:
             return False
         self._search_filter_warmed = True
+        if defer:
+            GLib.timeout_add(700, self._start_search_filter_options_warmup)
+            return False
+        return self._start_search_filter_options_warmup()
+
+    def _start_search_filter_options_warmup(self):
+        """Launch the off-GTK filter-option warmup thread."""
         category_cache = getattr(self, "category_cache", None)
         translations = self.translations
 

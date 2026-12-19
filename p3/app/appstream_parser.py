@@ -15,6 +15,8 @@ from .lang_utils import detect_system_language
 
 _CACHE_LOCK = threading.RLock()
 _RUNTIME_CACHE = {}  # cache-key -> Rust AppStreamCatalog
+_RUNTIME_INFLIGHT = {}  # cache-key -> threading.Event for the resolving owner
+_RUNTIME_CACHE_GENERATION = 0
 _DERIVED_REFRESHING = set()
 _NIX_RUNTIME_CACHE = {}  # (path, scopes, stat) -> Rust NixCatalog
 
@@ -843,9 +845,11 @@ def source_option_label(entry: dict, flatpak_scopes=None) -> str:
 
 
 def clear_runtime_cache():
+    global _RUNTIME_CACHE_GENERATION
     with _CACHE_LOCK:
         _RUNTIME_CACHE.clear()
         _NIX_RUNTIME_CACHE.clear()
+        _RUNTIME_CACHE_GENERATION += 1
 
 
 def _flatten_package_names(value):
@@ -1103,71 +1107,65 @@ def _runtime_catalog(
         lang_code,
         category_paths,
     )
+    inflight_event = None
+    owner_generation = None
     if not force_rebuild and not require_current:
-        with _CACHE_LOCK:
-            cached = _RUNTIME_CACHE.get(cache_key)
-            if cached is not None:
-                return cached
+        while True:
+            with _CACHE_LOCK:
+                cached = _RUNTIME_CACHE.get(cache_key)
+                if cached is not None:
+                    return cached
+                event = _RUNTIME_INFLIGHT.get(cache_key)
+                if event is None:
+                    event = threading.Event()
+                    _RUNTIME_INFLIGHT[cache_key] = event
+                    inflight_event = event
+                    owner_generation = _RUNTIME_CACHE_GENERATION
+                    break
+            event.wait()
 
-    curated_ids, curated_packages, curated_names = _curated_identity_sets(curated_entries)
-    omit_keys = _appstream_omit_keys()
-    category_config = {
-        "homebrew_enabled": homebrew_catalog.enabled(),
-        "main": MAIN_CATEGORY_CANDIDATES,
-        "additional": ADDITIONAL_CATEGORY_CANDIDATES,
-        "expressions": CATEGORY_EXPRESSION_RULES,
-        "standalone_priority": STANDALONE_PURPOSE_PRIORITY,
-        "main_priority": MAIN_CATEGORY_PRIORITY,
-        "generic_main_categories": GENERIC_MAIN_CATEGORIES,
-        "overrides": APPSTREAM_CATEGORY_OVERRIDE,
-    }
-    rust_cache_key = json.dumps({
-        "schema": RUNTIME_CACHE_SCHEMA,
-        "catalog_mtime": catalog_mtime,
-        "omit": sorted(omit_keys),
-        "category_paths": list(category_paths),
-        "category_config": category_config,
-        "source_preferences": APPSTREAM_SOURCE_PREFERENCE,
-        "system_flatpak_locks": sorted(_system_flatpak_lock_ids()),
-        "host_os_keys": sorted(_host_os_keys()),
-        "compat_keys": sorted(get_system_compat_keys()),
-        "language": lang_code,
-        "curated_ids": sorted(curated_ids),
-        "curated_packages": sorted(curated_packages),
-        "curated_names": sorted(curated_names),
-        "overlays": appstream_overlays,
-        "native_badge": _native_distro_badge(),
-        "nix": {
-            "path": nix_path_value,
-            "scopes": list(nix_scopes),
-            "fingerprint": nix_signature,
-            "identities": nix_identity_signature,
-            "categories": nix_category_signature,
-            "nixos": nixos,
-        },
-    }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    try:
+        if owner_generation is None:
+            with _CACHE_LOCK:
+                owner_generation = _RUNTIME_CACHE_GENERATION
+        curated_ids, curated_packages, curated_names = _curated_identity_sets(curated_entries)
+        omit_keys = _appstream_omit_keys()
+        category_config = {
+            "homebrew_enabled": homebrew_catalog.enabled(),
+            "main": MAIN_CATEGORY_CANDIDATES,
+            "additional": ADDITIONAL_CATEGORY_CANDIDATES,
+            "expressions": CATEGORY_EXPRESSION_RULES,
+            "standalone_priority": STANDALONE_PURPOSE_PRIORITY,
+            "main_priority": MAIN_CATEGORY_PRIORITY,
+            "generic_main_categories": GENERIC_MAIN_CATEGORIES,
+            "overrides": APPSTREAM_CATEGORY_OVERRIDE,
+        }
+        rust_cache_key = json.dumps({
+            "schema": RUNTIME_CACHE_SCHEMA,
+            "catalog_mtime": catalog_mtime,
+            "omit": sorted(omit_keys),
+            "category_paths": list(category_paths),
+            "category_config": category_config,
+            "source_preferences": APPSTREAM_SOURCE_PREFERENCE,
+            "system_flatpak_locks": sorted(_system_flatpak_lock_ids()),
+            "host_os_keys": sorted(_host_os_keys()),
+            "compat_keys": sorted(get_system_compat_keys()),
+            "language": lang_code,
+            "curated_ids": sorted(curated_ids),
+            "curated_packages": sorted(curated_packages),
+            "curated_names": sorted(curated_names),
+            "overlays": appstream_overlays,
+            "native_badge": _native_distro_badge(),
+            "nix": {
+                "path": nix_path_value,
+                "scopes": list(nix_scopes),
+                "fingerprint": nix_signature,
+                "identities": nix_identity_signature,
+                "categories": nix_category_signature,
+                "nixos": nixos,
+            },
+        }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
-    catalog = _catalog_rs.build_appstream_catalog_index(
-        os.fspath(appstream_cache.CATALOG_PATH), sorted(omit_keys), list(category_paths),
-        json.dumps(category_config, ensure_ascii=False, separators=(",", ":")),
-        json.dumps(APPSTREAM_SOURCE_PREFERENCE, ensure_ascii=False, separators=(",", ":")),
-        sorted(_system_flatpak_lock_ids()), sorted(_host_os_keys()),
-        sorted(get_system_compat_keys()), lang_code, sorted(curated_ids),
-        sorted(curated_packages), sorted(curated_names),
-        json.dumps(appstream_overlays, ensure_ascii=False, separators=(",", ":")),
-        _native_distro_badge(), nix_path_value, list(nix_scopes),
-        json.dumps(nix_identities, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
-        json.dumps(nix_categories, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
-        nixos,
-        os.fspath(RUNTIME_CACHE_PATH), rust_cache_key,
-        force_rebuild,
-    )
-
-    # Interactive search cannot consume the stale-while-revalidate generation:
-    # after a language change that would expose old localized names/descriptions
-    # until some unrelated later refresh. Rebuild synchronously on this worker
-    # only when the persisted generation does not match the requested key.
-    if require_current and not catalog.cache_is_current(rust_cache_key):
         catalog = _catalog_rs.build_appstream_catalog_index(
             os.fspath(appstream_cache.CATALOG_PATH), sorted(omit_keys), list(category_paths),
             json.dumps(category_config, ensure_ascii=False, separators=(",", ":")),
@@ -1181,42 +1179,70 @@ def _runtime_catalog(
             json.dumps(nix_categories, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
             nixos,
             os.fspath(RUNTIME_CACHE_PATH), rust_cache_key,
-            True,
+            force_rebuild,
         )
 
-    with _CACHE_LOCK:
-        _RUNTIME_CACHE.clear()
-        _RUNTIME_CACHE[cache_key] = catalog
+        # Interactive search cannot consume the stale-while-revalidate generation:
+        # after a language change that would expose old localized names/descriptions
+        # until some unrelated later refresh. Rebuild synchronously on this worker
+        # only when the persisted generation does not match the requested key.
+        if require_current and not catalog.cache_is_current(rust_cache_key):
+            catalog = _catalog_rs.build_appstream_catalog_index(
+                os.fspath(appstream_cache.CATALOG_PATH), sorted(omit_keys), list(category_paths),
+                json.dumps(category_config, ensure_ascii=False, separators=(",", ":")),
+                json.dumps(APPSTREAM_SOURCE_PREFERENCE, ensure_ascii=False, separators=(",", ":")),
+                sorted(_system_flatpak_lock_ids()), sorted(_host_os_keys()),
+                sorted(get_system_compat_keys()), lang_code, sorted(curated_ids),
+                sorted(curated_packages), sorted(curated_names),
+                json.dumps(appstream_overlays, ensure_ascii=False, separators=(",", ":")),
+                _native_distro_badge(), nix_path_value, list(nix_scopes),
+                json.dumps(nix_identities, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                json.dumps(nix_categories, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                nixos,
+                os.fspath(RUNTIME_CACHE_PATH), rust_cache_key,
+                True,
+            )
 
-    # A stale but complete binary generation is intentionally returned immediately.
-    # Refresh it off-thread so startup/category/search callers never block on the
-    # authoritative JSON rebuild merely because policy, locale, or catalog mtime
-    # changed. The forced worker atomically publishes the replacement generation.
-    if not force_rebuild and not require_current and not catalog.cache_is_current(rust_cache_key):
-        refresh_token = rust_cache_key
         with _CACHE_LOCK:
-            should_start = refresh_token not in _DERIVED_REFRESHING
-            if should_start:
-                _DERIVED_REFRESHING.add(refresh_token)
-        if should_start:
-            def _refresh_stale_generation():
-                try:
-                    _runtime_catalog(
-                        scripts_dir,
-                        curated_entries=curated_entries,
-                        category_paths=category_paths,
-                        force_rebuild=True,
-                    )
-                finally:
-                    with _CACHE_LOCK:
-                        _DERIVED_REFRESHING.discard(refresh_token)
+            if _RUNTIME_CACHE_GENERATION == owner_generation:
+                _RUNTIME_CACHE.clear()
+                _RUNTIME_CACHE[cache_key] = catalog
 
-            threading.Thread(
-                target=_refresh_stale_generation,
-                name="linuxtoys-appstream-derived-cache",
-                daemon=True,
-            ).start()
-    return catalog
+        # A stale but complete binary generation is intentionally returned immediately.
+        # Refresh it off-thread so startup/category/search callers never block on the
+        # authoritative JSON rebuild merely because policy, locale, or catalog mtime
+        # changed. The forced worker atomically publishes the replacement generation.
+        if not force_rebuild and not require_current and not catalog.cache_is_current(rust_cache_key):
+            refresh_token = rust_cache_key
+            with _CACHE_LOCK:
+                should_start = refresh_token not in _DERIVED_REFRESHING
+                if should_start:
+                    _DERIVED_REFRESHING.add(refresh_token)
+            if should_start:
+                def _refresh_stale_generation():
+                    try:
+                        _runtime_catalog(
+                            scripts_dir,
+                            curated_entries=curated_entries,
+                            category_paths=category_paths,
+                            force_rebuild=True,
+                        )
+                    finally:
+                        with _CACHE_LOCK:
+                            _DERIVED_REFRESHING.discard(refresh_token)
+
+                threading.Thread(
+                    target=_refresh_stale_generation,
+                    name="linuxtoys-appstream-derived-cache",
+                    daemon=True,
+                ).start()
+        return catalog
+    finally:
+        if inflight_event is not None:
+            with _CACHE_LOCK:
+                if _RUNTIME_INFLIGHT.get(cache_key) is inflight_event:
+                    del _RUNTIME_INFLIGHT[cache_key]
+            inflight_event.set()
 
 
 def load_entries(scripts_dir, curated_entries=None, category_paths=None):
@@ -1573,23 +1599,14 @@ def get_installed_entries(
     homebrew_names=None,
 ):
     """Materialize only AppStream entries matching observed/Registry installs."""
-    if snap_names is None:
-        snap_names = []
-        try:
-            import subprocess
-            result = subprocess.run(
-                ["snap", "list"], capture_output=True, text=True, timeout=8, check=False
-            )
-            if result.returncode == 0:
-                for line in result.stdout.splitlines()[1:]:
-                    fields = line.split()
-                    if fields:
-                        snap_names.append(fields[0])
-        except (OSError, subprocess.SubprocessError):
-            pass
-    if homebrew_names is None:
+    if snap_names is None or homebrew_names is None:
         from . import installed_packages
-        homebrew_names = installed_packages.snapshot().get("homebrew", ())
+
+        snapshot = installed_packages.snapshot()
+        if snap_names is None:
+            snap_names = snapshot.get("snap", ())
+        if homebrew_names is None:
+            homebrew_names = snapshot.get("homebrew", ())
     return _enrich_nix_entries(
         list(
             _runtime_catalog(scripts_dir, curated_entries, category_paths).installed_entries(

@@ -565,8 +565,8 @@ class AppWindow(
         # a synchronous parser.get_categories() pass on the GTK startup thread.
         self.back_button.connect("clicked", self.on_back_button_clicked)
 
-        # --- Check for pending ostree deployments ---
-        self._check_ostree_deployments_on_startup()
+        # --- Check for pending ostree deployments outside the init burst ---
+        GLib.timeout_add(700, self._deferred_check_ostree_deployments_on_startup)
 
         # --- Restore and show the Window ---
         self._restore_window_state()
@@ -1888,6 +1888,7 @@ class AppWindow(
 
             if not catalog_refresh:
                 self._render_categories(categories)
+                GLib.idle_add(self._ensure_sidebar_rows)
                 self._hide_categories_loading_indicator()
                 self.all_scripts = featured
                 # Structural-only bootstrap pool: never spawn Featured from it.
@@ -3452,6 +3453,10 @@ class AppWindow(
             if reboot_helper.check_ostree_pending_deployments():
                 # Use GLib.idle_add to ensure the dialog shows after the window is fully initialized
                 GLib.idle_add(self._show_ostree_deployment_warning)
+
+    def _deferred_check_ostree_deployments_on_startup(self):
+        self._check_ostree_deployments_on_startup()
+        return False
 
     def _show_ostree_deployment_warning(self):
         """

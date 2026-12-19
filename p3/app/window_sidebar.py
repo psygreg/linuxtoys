@@ -233,10 +233,12 @@ class SidebarCtl:
         self._sidebar_box.set_margin_bottom(8)
         scroller.add(self._sidebar_box)
         self._sidebar_revealer.add(scroller)
-        self._refresh_sidebar_rows()
+        self._sidebar_ready = False
+        self._sidebar_root_by_key = {}
 
     def _refresh_sidebar_rows(self):
         """Rebuild the native rows from the current catalog snapshot."""
+        self._sidebar_ready = True
         self._sync_sidebar_expanded_path()
         for child in self._sidebar_box.get_children():
             self._sidebar_box.remove(child)
@@ -298,6 +300,12 @@ class SidebarCtl:
                 )
                 toggle.connect("clicked", self._on_sidebar_expand_toggled, key)
         self._sync_sidebar_selection()
+
+    def _ensure_sidebar_rows(self):
+        """Build the initial rows once, after the bootstrap publication."""
+        if not getattr(self, "_sidebar_ready", True):
+            self._refresh_sidebar_rows()
+        return None
 
     @staticmethod
     def _sidebar_row_named_child(row, wanted):
@@ -642,6 +650,7 @@ class SidebarCtl:
     def _on_sidebar_toggle_clicked(self, button):
         if getattr(self, "_sidebar_updating", False):
             return  # programmatic sync from _apply_sidebar_state, not a user action
+        self._ensure_sidebar_rows()
         self._sidebar_preferred = bool(button.get_active())
         self._save_window_state()
         self._apply_sidebar_state()

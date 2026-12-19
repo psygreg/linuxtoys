@@ -2991,7 +2991,7 @@ fn load_binary_catalog_cache(cache_path: &str) -> Option<CachedAppStreamCatalog>
 fn write_binary_catalog_cache(cache_path: &str, cache_key: &str, entries: &[RuntimeAppStreamEntry]) {
     if cache_path.is_empty() { return; }
     let payload = CachedAppStreamCatalog { schema: RUNTIME_CACHE_SCHEMA, key: cache_key.to_string(), entries: entries.to_vec() };
-    let Ok(bytes) = rmp_serde::to_vec_named(&payload) else { return; };
+    let Ok(bytes) = rmp_serde::to_vec(&payload) else { return; };
     let path = std::path::Path::new(cache_path);
     if let Some(parent) = path.parent() { if fs::create_dir_all(parent).is_err() { return; } }
     let tmp = path.with_extension(format!("{}.tmp", path.extension().and_then(|value| value.to_str()).unwrap_or("bin")));

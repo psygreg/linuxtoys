@@ -1425,7 +1425,8 @@ class NavCtl:
         # purpose and makes the root menu look stateful after Back.
         self._sidebar_expanded_keys.clear()
         self._sidebar_deferred_collapses.clear()
-        self._refresh_sidebar_rows()
+        if getattr(self, "_sidebar_ready", True):
+            self._refresh_sidebar_rows()
 
         self.main_stack.set_visible_child_name("categories")
 
