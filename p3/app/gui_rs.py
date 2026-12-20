@@ -158,8 +158,8 @@ def _load():
         if path.is_file():
             lib = ctypes.CDLL(str(path))
             lib.lt_gui_abi_version.restype = ctypes.c_uint32
-            if lib.lt_gui_abi_version() != 24:
-                raise RuntimeError("Unsupported LinuxToys GUI Rust ABI (expected ABI 24)")
+            if lib.lt_gui_abi_version() != 25:
+                raise RuntimeError("Unsupported LinuxToys GUI Rust ABI (expected ABI 25)")
             lib.lt_gui_inspect_local_package.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t]
             lib.lt_gui_inspect_local_package.restype = ctypes.c_bool
             lib.lt_gui_stack_add_scrolled_flowbox.argtypes = [
@@ -265,6 +265,43 @@ def _load():
             lib.lt_gui_populate_app_page_privacy_notice.restype = ctypes.c_bool
             lib.lt_gui_populate_screenshot_chrome.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(_ScreenshotChromeSpec)]
             lib.lt_gui_populate_screenshot_chrome.restype = ctypes.c_bool
+            lib.lt_gui_build_screenshot_viewer.argtypes = [
+                ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p,
+                ctypes.c_char_p, ctypes.c_char_p,
+            ]
+            lib.lt_gui_build_screenshot_viewer.restype = ctypes.c_int32
+            lib.lt_gui_screenshot_cycle.argtypes = [ctypes.c_void_p, ctypes.c_int32]
+            lib.lt_gui_screenshot_cycle.restype = ctypes.c_bool
+            lib.lt_gui_screenshot_frame_allocate.argtypes = [
+                ctypes.c_void_p, ctypes.c_int32, ctypes.c_bool,
+            ]
+            lib.lt_gui_screenshot_frame_allocate.restype = ctypes.c_bool
+            lib.lt_gui_screenshot_fit.argtypes = [ctypes.c_void_p, ctypes.c_int32]
+            lib.lt_gui_screenshot_fit.restype = ctypes.c_bool
+            lib.lt_gui_screenshot_ensure_loaded.argtypes = [ctypes.c_void_p, ctypes.c_bool]
+            lib.lt_gui_screenshot_ensure_loaded.restype = ctypes.c_bool
+            lib.lt_gui_screenshot_initial_pending.argtypes = [ctypes.c_void_p]
+            lib.lt_gui_screenshot_initial_pending.restype = ctypes.c_bool
+            lib.lt_gui_screenshot_register_clicked.argtypes = [
+                ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+            ]
+            lib.lt_gui_screenshot_register_clicked.restype = ctypes.c_bool
+            lib.lt_gui_screenshot_update_counter.argtypes = [ctypes.c_void_p]
+            lib.lt_gui_screenshot_update_counter.restype = ctypes.c_bool
+            lib.lt_gui_screenshot_bind_lightbox.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+            lib.lt_gui_screenshot_bind_lightbox.restype = ctypes.c_bool
+            lib.lt_gui_screenshot_lightbox_open.argtypes = []
+            lib.lt_gui_screenshot_lightbox_open.restype = ctypes.c_bool
+            lib.lt_gui_screenshot_lightbox_open_frame.argtypes = [ctypes.c_void_p]
+            lib.lt_gui_screenshot_lightbox_open_frame.restype = ctypes.c_bool
+            lib.lt_gui_screenshot_lightbox_close.argtypes = []
+            lib.lt_gui_screenshot_lightbox_close.restype = ctypes.c_bool
+            lib.lt_gui_screenshot_lightbox_allocate.argtypes = [ctypes.c_int32, ctypes.c_int32]
+            lib.lt_gui_screenshot_lightbox_allocate.restype = ctypes.c_bool
+            lib.lt_gui_screenshot_lightbox_finish.argtypes = [ctypes.c_char_p, ctypes.c_uint64]
+            lib.lt_gui_screenshot_lightbox_finish.restype = ctypes.c_bool
+            lib.lt_gui_screenshot_lightbox_frame.argtypes = []
+            lib.lt_gui_screenshot_lightbox_frame.restype = ctypes.c_void_p
             lib.lt_gui_build_sidebar.argtypes = [
                 ctypes.c_void_p,
                 ctypes.POINTER(_SidebarEntrySpec),
@@ -947,6 +984,148 @@ def populate_screenshot_chrome(outer, stack, *, previous_tooltip, next_tooltip):
     if previous is None or next_button is None or counter is None:
         return None
     return {"previous": previous, "next": next_button, "counter": counter}
+
+
+def build_screenshot_viewer(
+    outer, screenshots, *, zoom_tooltip="", previous_tooltip="", next_tooltip=""
+):
+    """Create the complete native screenshot carousel subtree."""
+    lib = _load()
+    if lib is None or outer is None:
+        return None
+    encoded = json.dumps(
+        screenshots or [], ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+    count = int(lib.lt_gui_build_screenshot_viewer(
+        _pointer(outer),
+        encoded,
+        str(zoom_tooltip or "").encode(),
+        str(previous_tooltip or "").encode(),
+        str(next_tooltip or "").encode(),
+    ))
+    if count <= 0:
+        return None
+    stack = card_child(outer, "linuxtoys-screenshot-stack")
+    previous = card_child(outer, "linuxtoys-screenshot-previous")
+    next_button = card_child(outer, "linuxtoys-screenshot-next")
+    counter = card_child(outer, "linuxtoys-screenshot-counter")
+    if stack is None or previous is None or next_button is None or counter is None:
+        return None
+    frames = []
+    for child in stack.get_children():
+        frame = child.get_child() if hasattr(child, "get_child") else None
+        if frame is not None:
+            frames.append(frame)
+    if len(frames) != count:
+        return None
+    return {
+        "stack": stack,
+        "previous": previous,
+        "next": next_button,
+        "counter": counter,
+        "frames": frames,
+        "count": count,
+    }
+
+
+def cycle_screenshot(stack, direction):
+    lib = _load()
+    if lib is None or stack is None:
+        return False
+    return bool(lib.lt_gui_screenshot_cycle(_pointer(stack), int(direction)))
+
+
+def screenshot_frame_allocate(frame, allocation_width, allow_variant_change=False):
+    lib = _load()
+    if lib is None or frame is None:
+        return False
+    return bool(lib.lt_gui_screenshot_frame_allocate(
+        _pointer(frame), int(allocation_width), bool(allow_variant_change)
+    ))
+
+
+def screenshot_fit(frame, allocation_width=0):
+    lib = _load()
+    if lib is None or frame is None:
+        return False
+    return bool(lib.lt_gui_screenshot_fit(_pointer(frame), int(allocation_width)))
+
+
+def screenshot_ensure_loaded(frame, initial=False):
+    lib = _load()
+    if lib is None or frame is None:
+        return False
+    return bool(lib.lt_gui_screenshot_ensure_loaded(_pointer(frame), bool(initial)))
+
+
+def screenshot_initial_pending(frame):
+    lib = _load()
+    if lib is None or frame is None:
+        return False
+    return bool(lib.lt_gui_screenshot_initial_pending(_pointer(frame)))
+
+
+def screenshot_register_clicked(frame, callback=None, data=None):
+    lib = _load()
+    if lib is None or frame is None:
+        return False
+    return bool(lib.lt_gui_screenshot_register_clicked(
+        _pointer(frame), _pointer(callback) if callback is not None else None,
+        _pointer(data) if data is not None else None,
+    ))
+
+
+def screenshot_update_counter(stack):
+    lib = _load()
+    if lib is None or stack is None:
+        return False
+    return bool(lib.lt_gui_screenshot_update_counter(_pointer(stack)))
+
+
+def screenshot_bind_lightbox(overlay, image):
+    lib = _load()
+    if lib is None or overlay is None or image is None:
+        return False
+    return bool(lib.lt_gui_screenshot_bind_lightbox(
+        _pointer(overlay), _pointer(image)
+    ))
+
+
+def screenshot_lightbox_open():
+    lib = _load()
+    if lib is None:
+        return False
+    return bool(lib.lt_gui_screenshot_lightbox_open())
+
+
+def screenshot_lightbox_open_frame(frame):
+    lib = _load()
+    if lib is None or frame is None:
+        return False
+    return bool(lib.lt_gui_screenshot_lightbox_open_frame(_pointer(frame)))
+
+
+def screenshot_lightbox_close():
+    lib = _load()
+    if lib is None:
+        return False
+    return bool(lib.lt_gui_screenshot_lightbox_close())
+
+
+def screenshot_lightbox_allocate(width, height):
+    lib = _load()
+    if lib is None:
+        return False
+    return bool(lib.lt_gui_screenshot_lightbox_allocate(int(width), int(height)))
+
+
+def screenshot_lightbox_finish(target, request_id):
+    lib = _load()
+    if lib is None or target is None:
+        return False
+    return bool(lib.lt_gui_screenshot_lightbox_finish(
+        os.fsencode(os.fspath(target)), int(request_id)
+    ))
 
 
 def inspect_local_package(path):

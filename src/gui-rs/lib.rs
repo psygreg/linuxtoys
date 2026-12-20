@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Hash, Eq, PartialEq)]
 struct PixbufKey {
@@ -89,6 +89,9 @@ const REMOTE_SCREENSHOT_LIMIT: u64 = 12 * 1024 * 1024;
 const FETCH_WORKER_COUNT: usize = 4;
 const FETCH_QUEUE_CAPACITY: usize = 32;
 const REMOTE_POLL_INTERVAL_MS: u64 = 75;
+const SCREENSHOT_CACHE_MAX_FILES: usize = 256;
+const SCREENSHOT_CACHE_MAX_BYTES: u64 = 256 * 1024 * 1024;
+const SCREENSHOT_CACHE_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum RemoteSourceKind {
@@ -162,6 +165,45 @@ fn remote_fetch_pool() -> &'static RemoteFetchPool {
     })
 }
 
+fn prune_screenshot_cache(keep: &Path) {
+    let directory = remote_screenshot_cache_dir();
+    let Ok(entries) = fs::read_dir(&directory) else {
+        return;
+    };
+    let now = SystemTime::now();
+    let mut files: Vec<(PathBuf, u64, SystemTime)> = Vec::new();
+    let mut total_bytes = 0u64;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if !metadata.is_file() {
+            continue;
+        }
+        let len = metadata.len();
+        let modified = metadata.modified().unwrap_or(UNIX_EPOCH);
+        total_bytes = total_bytes.saturating_add(len);
+        files.push((path, len, modified));
+    }
+    let mut count = files.len();
+    files.sort_by_key(|(_, _, modified)| *modified);
+    for (path, len, modified) in files {
+        let expired = now
+            .duration_since(modified)
+            .is_ok_and(|age| age > SCREENSHOT_CACHE_TTL);
+        let over_limit = count > SCREENSHOT_CACHE_MAX_FILES
+            || total_bytes > SCREENSHOT_CACHE_MAX_BYTES;
+        if path == keep || (!expired && !over_limit) {
+            continue;
+        }
+        if fs::remove_file(&path).is_ok() {
+            count = count.saturating_sub(1);
+            total_bytes = total_bytes.saturating_sub(len);
+        }
+    }
+}
+
 fn run_remote_fetch_worker(queue: Arc<RemoteJobQueue>, sender: mpsc::Sender<RemoteFetchResult>) {
     loop {
         let job = {
@@ -186,6 +228,9 @@ fn run_remote_fetch_worker(queue: Arc<RemoteJobQueue>, sender: mpsc::Sender<Remo
                 fs::create_dir_all(parent).map_err(|error| error.to_string())?;
             }
             atomic_write_file(&job.target, &data, "tmp")?;
+            if job.kind == RemoteSourceKind::Screenshot {
+                prune_screenshot_cache(&job.target);
+            }
             Ok(())
         })()
         .is_ok();
@@ -472,6 +517,7 @@ fn bind_remote_image(image: &gtk::Image, source: &str, size: i32) {
 }
 
 fn process_remote_result(result: RemoteFetchResult) {
+    process_lightbox_fetch_result(&result);
     let waiters = PENDING_REMOTE_FETCHES.with(|fetches| {
         let mut fetches = fetches.borrow_mut();
         let expected_id = fetches.get(&result.target).map(|fetch| fetch.id);
@@ -533,6 +579,7 @@ fn poll_remote_images() -> bool {
         }
     }
     REMOTE_IMAGE_BINDINGS.with(|bindings| !bindings.borrow().is_empty())
+        || LIGHTBOX_PENDING.with(|pending| !pending.borrow().is_empty())
 }
 
 fn schedule_remote_poll() {
@@ -1275,7 +1322,7 @@ pub unsafe extern "C" fn lt_gui_stack_remove_child_after_transition(
 
 #[no_mangle]
 pub extern "C" fn lt_gui_abi_version() -> u32 {
-    24
+    25
 }
 
 fn command_stdout(program: &str, args: &[&str]) -> Option<String> {
@@ -4804,4 +4851,1323 @@ pub unsafe extern "C" fn lt_gui_populate_screenshot_chrome(
     counter.set_halign(gtk::Align::Center);
     outer.pack_start(&counter, false, false, 0);
     true
+}
+
+// ---------------------------------------------------------------------------
+// Native screenshot carousel, lightbox and lazy variant selection
+// ---------------------------------------------------------------------------
+
+mod width_neutral_widgets {
+    use super::*;
+    use glib::subclass::prelude::*;
+    use gtk::subclass::prelude::*;
+
+    #[derive(Default)]
+    pub struct WidthNeutralStack;
+    #[glib::object_subclass]
+    impl ObjectSubclass for WidthNeutralStack {
+        const NAME: &'static str = "LtWidthNeutralStack";
+        type Type = super::WidthNeutralStack;
+        type ParentType = gtk::Stack;
+    }
+    impl ObjectImpl for WidthNeutralStack {}
+    impl WidgetImpl for WidthNeutralStack {
+        fn preferred_width(&self) -> (i32, i32) {
+            (0, 0)
+        }
+        fn preferred_width_for_height(&self, _height: i32) -> (i32, i32) {
+            (0, 0)
+        }
+    }
+    impl ContainerImpl for WidthNeutralStack {}
+    impl StackImpl for WidthNeutralStack {}
+
+    #[derive(Default)]
+    pub struct WidthNeutralFrame;
+    #[glib::object_subclass]
+    impl ObjectSubclass for WidthNeutralFrame {
+        const NAME: &'static str = "LtWidthNeutralScreenshotFrame";
+        type Type = super::WidthNeutralFrame;
+        type ParentType = gtk::Box;
+    }
+    impl ObjectImpl for WidthNeutralFrame {}
+    impl WidgetImpl for WidthNeutralFrame {
+        fn preferred_width(&self) -> (i32, i32) {
+            (0, 0)
+        }
+        fn preferred_width_for_height(&self, _height: i32) -> (i32, i32) {
+            (0, 0)
+        }
+    }
+    impl ContainerImpl for WidthNeutralFrame {}
+    impl BoxImpl for WidthNeutralFrame {}
+}
+
+glib::wrapper! {
+    pub struct WidthNeutralStack(ObjectSubclass<width_neutral_widgets::WidthNeutralStack>)
+        @extends gtk::Stack, gtk::Container, gtk::Widget,
+        @implements gtk::Buildable;
+}
+glib::wrapper! {
+    pub struct WidthNeutralFrame(ObjectSubclass<width_neutral_widgets::WidthNeutralFrame>)
+        @extends gtk::Box, gtk::Container, gtk::Widget,
+        @implements gtk::Buildable;
+}
+
+#[derive(Clone)]
+struct ScreenshotVariant {
+    url: String,
+    width: i32,
+}
+
+struct ScreenshotSlide {
+    frame: glib::WeakRef<WidthNeutralFrame>,
+    image: glib::WeakRef<gtk::Image>,
+    overlay: glib::WeakRef<gtk::Overlay>,
+    spinner: Option<gtk::Spinner>,
+    variants: Vec<ScreenshotVariant>,
+    requested_url: String,
+    master: Option<Pixbuf>,
+    display_size: Option<(i32, i32)>,
+    fitting: bool,
+    initial_gate_pending: bool,
+    initial_gate_settled: bool,
+}
+
+struct ScreenshotStackState {
+    counter: Option<glib::WeakRef<gtk::Label>>,
+    frames: Vec<usize>,
+    index: usize,
+}
+
+struct LightboxState {
+    overlay: gtk::EventBox,
+    image: gtk::Image,
+    frame_key: Option<usize>,
+    pixbuf: Option<Pixbuf>,
+    scaled: Option<Pixbuf>,
+    scaled_key: Option<(usize, i32, i32)>,
+    request_id: u64,
+}
+
+struct LightboxPending {
+    request_id: u64,
+}
+
+thread_local! {
+    static SCREENSHOT_SLIDES: RefCell<HashMap<usize, ScreenshotSlide>> =
+        RefCell::new(HashMap::new());
+    static SCREENSHOT_STACKS: RefCell<HashMap<usize, ScreenshotStackState>> =
+        RefCell::new(HashMap::new());
+    static SCREENSHOT_FORMATS: RefCell<Option<HashSet<String>>> = RefCell::new(None);
+    static LIGHTBOX_STATE: RefCell<Option<LightboxState>> = RefCell::new(None);
+    static LIGHTBOX_PENDING: RefCell<HashMap<PathBuf, LightboxPending>> =
+        RefCell::new(HashMap::new());
+}
+
+fn screenshot_format_supported(url: &str) -> bool {
+    if !is_remote_url(url) {
+        return true;
+    }
+    let path = url.split('?').next().unwrap_or(url);
+    let suffix = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    let format_name = match suffix.as_str() {
+        "jpg" | "jpeg" => "jpeg",
+        "png" => "png",
+        "webp" => "webp",
+        "avif" => "avif",
+        "jxl" => "jxl",
+        "svg" => "svg",
+        _ => return true,
+    };
+    SCREENSHOT_FORMATS.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.is_none() {
+            let formats = Pixbuf::formats()
+                .iter()
+                .filter_map(|format| format.name().map(|name| name.to_ascii_lowercase()))
+                .collect();
+            *cache = Some(formats);
+        }
+        cache.as_ref().is_some_and(|names| names.contains(format_name))
+    })
+}
+
+fn screenshot_variants_from_json(screenshot: &serde_json::Value) -> Vec<ScreenshotVariant> {
+    let mut raw: Vec<(String, i32, i32)> = Vec::new();
+    let mut seen = HashSet::new();
+    let mut push = |url: &str, width: i64, height: i64| {
+        let value = url.trim();
+        if value.is_empty() || !seen.insert(value.to_string()) {
+            return;
+        }
+        raw.push((
+            value.to_string(),
+            width.clamp(0, i32::MAX as i64) as i32,
+            height.clamp(0, i32::MAX as i64) as i32,
+        ));
+    };
+    let extract_number = |value: Option<&serde_json::Value>| -> i64 {
+        match value {
+            Some(serde_json::Value::Number(n)) => n.as_i64().unwrap_or(0),
+            Some(serde_json::Value::String(s)) => s.trim().parse::<i64>().unwrap_or(0),
+            _ => 0,
+        }
+    };
+    if let Some(object) = screenshot.as_object() {
+        if let Some(images) = object.get("images").and_then(|v| v.as_array()) {
+            for item in images {
+                if let Some(obj) = item.as_object() {
+                    let url = obj.get("url").and_then(|v| v.as_str()).unwrap_or("");
+                    push(
+                        url,
+                        extract_number(obj.get("width")),
+                        extract_number(obj.get("height")),
+                    );
+                } else if let Some(url) = item.as_str() {
+                    push(url, 0, 0);
+                }
+            }
+        }
+    } else if let Some(url) = screenshot.as_str() {
+        push(url, 0, 0);
+    }
+    // Stable sort preserves the upstream order for equal dimensions.
+    raw.sort_by_key(|item| (item.1, item.2));
+    raw.into_iter()
+        .map(|(url, width, _height)| ScreenshotVariant { url, width })
+        .collect()
+}
+
+fn choose_screenshot_variant(variants: &[ScreenshotVariant], target_width: i32) -> Option<ScreenshotVariant> {
+    if variants.is_empty() {
+        return None;
+    }
+    let sized: Vec<&ScreenshotVariant> = variants.iter().filter(|v| v.width > 0).collect();
+    if sized.is_empty() {
+        return Some(variants[0].clone());
+    }
+    for variant in &sized {
+        if variant.width >= target_width {
+            return Some((*variant).clone());
+        }
+    }
+    sized.last().map(|variant| (*variant).clone())
+}
+
+fn screenshot_target_width(frame: &impl IsA<gtk::Widget>, allocation_width: i32) -> i32 {
+    let width = if allocation_width != 0 {
+        allocation_width
+    } else {
+        frame.as_ref().allocated_width()
+    };
+    let scale = frame.as_ref().scale_factor().max(1);
+    (width.max(0) * scale).max(1120)
+}
+
+fn update_screenshot_counter(stack_key: usize, index: usize) {
+    let counter = SCREENSHOT_STACKS.with(|stacks| {
+        stacks
+            .borrow()
+            .get(&stack_key)
+            .and_then(|state| state.counter.as_ref())
+            .and_then(|weak| weak.upgrade())
+    });
+    if let Some(counter) = counter {
+        let total = SCREENSHOT_STACKS.with(|stacks| {
+            stacks
+                .borrow()
+                .get(&stack_key)
+                .map(|state| state.frames.len())
+                .unwrap_or(0)
+        });
+        if total > 0 {
+            counter.set_text(&format!("{} / {}", index + 1, total));
+        }
+    }
+}
+
+fn frame_key_from_widget(widget: &impl IsA<gtk::Widget>) -> usize {
+    widget.as_ref().as_ptr() as usize
+}
+
+fn settle_initial_screenshot(frame_key: usize) {
+    SCREENSHOT_SLIDES.with(|slides| {
+        if let Some(slide) = slides.borrow_mut().get_mut(&frame_key) {
+            slide.initial_gate_pending = false;
+            slide.initial_gate_settled = true;
+        }
+    });
+}
+
+fn fit_screenshot_frame(frame_key: usize, allocation_width: i32) {
+    let (frame_widget, image, master, previous) = SCREENSHOT_SLIDES.with(|slides| {
+        let slides = slides.borrow();
+        let Some(slide) = slides.get(&frame_key) else {
+            return (None, None, None, None);
+        };
+        let Some(frame) = slide.frame.upgrade() else {
+            return (None, None, None, None);
+        };
+        let Some(image) = slide.image.upgrade() else {
+            return (None, None, None, None);
+        };
+        (
+            Some(frame),
+            Some(image),
+            slide.master.clone(),
+            slide.display_size,
+        )
+    });
+    let (Some(frame), Some(image), Some(master), previous) = (frame_widget, image, master, previous)
+    else {
+        return;
+    };
+    let mut width = if allocation_width != 0 {
+        allocation_width
+    } else {
+        frame.allocated_width()
+    };
+    if width <= 1 {
+        if let Some(owner) = frame.ancestor(gtk::ScrolledWindow::static_type()) {
+            width = owner.allocated_width();
+        }
+    }
+    if width <= 1 {
+        return;
+    }
+    let available_width = (width - 4).max(1);
+    let source_width = master.width().max(1);
+    let source_height = master.height().max(1);
+    let scale = (760.0 / source_width as f64)
+        .min(430.0 / source_height as f64)
+        .min(available_width as f64 / source_width as f64)
+        .min(1.0)
+        .max(0.0);
+    let target_width = ((source_width as f64 * scale) as i32).max(1);
+    let target_height = ((source_height as f64 * scale) as i32).max(1);
+    if previous == Some((target_width, target_height)) {
+        return;
+    }
+    let displayed = if target_width == source_width && target_height == source_height {
+        Some(master)
+    } else {
+        master.scale_simple(target_width, target_height, gdk_pixbuf::InterpType::Bilinear)
+    };
+    let Some(displayed) = displayed else {
+        return;
+    };
+    SCREENSHOT_SLIDES.with(|slides| {
+        if let Some(slide) = slides.borrow_mut().get_mut(&frame_key) {
+            slide.fitting = true;
+        }
+    });
+    image.set_from_pixbuf(Some(&displayed));
+    SCREENSHOT_SLIDES.with(|slides| {
+        if let Some(slide) = slides.borrow_mut().get_mut(&frame_key) {
+            slide.fitting = false;
+            slide.display_size = Some((target_width, target_height));
+        }
+    });
+}
+
+fn request_screenshot_frame(
+    frame_key: usize,
+    variant: &ScreenshotVariant,
+    initial: bool,
+) -> i32 {
+    let (image, overlay, was_initial_pending) = SCREENSHOT_SLIDES.with(|slides| {
+        let mut slides = slides.borrow_mut();
+        let Some(slide) = slides.get_mut(&frame_key) else {
+            return (None, None, false);
+        };
+        if slide.requested_url == variant.url && initial {
+            // Preserve the previous binding without a redundant request.
+        }
+        if initial && is_remote_url(&variant.url) && !slide.initial_gate_settled {
+            slide.initial_gate_pending = true;
+            slide.initial_gate_settled = false;
+        }
+        slide.requested_url = variant.url.clone();
+        (
+            slide.image.upgrade(),
+            slide.overlay.upgrade(),
+            slide.initial_gate_pending,
+        )
+    });
+    let (Some(image), Some(overlay)) = (image, overlay) else {
+        return 3;
+    };
+
+    let needs_spinner = is_remote_url(&variant.url);
+    if needs_spinner {
+        let spinner_exists = SCREENSHOT_SLIDES.with(|slides| {
+            slides
+                .borrow()
+                .get(&frame_key)
+                .and_then(|slide| slide.spinner.as_ref())
+                .is_some()
+        });
+        if !spinner_exists {
+            let spinner = gtk::Spinner::new();
+            spinner.set_halign(gtk::Align::Center);
+            spinner.set_valign(gtk::Align::Center);
+            spinner.set_widget_name(&format!("linuxtoys-screenshot-spinner-{frame_key}"));
+            spinner.set_no_show_all(false);
+            overlay.add_overlay(&spinner);
+            spinner.connect_show(|_| {});
+            spinner.connect_notify_local(Some("visible"), move |spinner, _| {
+                if !spinner.is_visible() {
+                    settle_initial_screenshot(frame_key);
+                }
+            });
+            if let Some(overlays) = overlay.children().first() {
+                let _ = overlays;
+            }
+            SCREENSHOT_SLIDES.with(|slides| {
+                if let Some(slide) = slides.borrow_mut().get_mut(&frame_key) {
+                    slide.spinner = Some(spinner);
+                }
+            });
+            overlay.show_all();
+        }
+    }
+    let spinner = SCREENSHOT_SLIDES.with(|slides| {
+        slides
+            .borrow()
+            .get(&frame_key)
+            .and_then(|slide| slide.spinner.clone())
+    });
+    if let Some(spinner) = spinner.as_ref() {
+        if needs_spinner {
+            spinner.show();
+            spinner.start();
+        }
+    }
+    let c_url = match std::ffi::CString::new(variant.url.as_str()) {
+        Ok(value) => value,
+        Err(_) => return 3,
+    };
+    let image_widget: gtk::Widget = image.clone().upcast();
+    let image_ptr = image_widget.as_ptr() as *mut gtk::ffi::GtkWidget;
+    let spinner_widget = spinner.as_ref().map(|spinner| spinner.clone().upcast::<gtk::Widget>());
+    let spinner_ptr = spinner_widget
+        .as_ref()
+        .map(|widget| widget.as_ptr() as *mut gtk::ffi::GtkWidget)
+        .unwrap_or(std::ptr::null_mut());
+    let ok = unsafe {
+        lt_gui_set_scaled_image_source(image_ptr, c_url.as_ptr(), 760, 430, spinner_ptr)
+    };
+    if !ok {
+        if let Some(spinner) = spinner.as_ref() {
+            spinner.stop();
+            spinner.hide();
+        }
+        if was_initial_pending {
+            settle_initial_screenshot(frame_key);
+        }
+        return 2;
+    }
+    // A cache hit updates the pixbuf synchronously and hides the spinner; a
+    // local source has no spinner and no initial gate.
+    if was_initial_pending && spinner.is_none() {
+        settle_initial_screenshot(frame_key);
+    }
+    0
+}
+
+fn ensure_screenshot_frame_loaded(frame_key: usize, initial: bool) -> bool {
+    let (variants, frame, already) = SCREENSHOT_SLIDES.with(|slides| {
+        let slides = slides.borrow();
+        let Some(slide) = slides.get(&frame_key) else {
+            return (Vec::new(), None, false);
+        };
+        (
+            slide.variants.clone(),
+            slide.frame.upgrade(),
+            !slide.requested_url.is_empty() && !initial,
+        )
+    });
+    if already {
+        return true;
+    }
+    let Some(frame) = frame else {
+        return false;
+    };
+    if variants.is_empty() {
+        return false;
+    }
+    let target = screenshot_target_width(&frame, 0);
+    let Some(variant) = choose_screenshot_variant(&variants, target) else {
+        return false;
+    };
+    if !screenshot_format_supported(&variant.url) {
+        return false;
+    }
+    request_screenshot_frame(frame_key, &variant, initial) == 0
+}
+
+fn on_screenshot_frame_allocated(frame_key: usize, width: i32) {
+    fit_screenshot_frame(frame_key, width);
+}
+
+fn on_screenshot_stack_visible_changed(stack_key: usize, name: &str) {
+    let Some(index) = name.strip_prefix("shot_").and_then(|value| value.parse::<usize>().ok()) else {
+        return;
+    };
+    let frame_key = SCREENSHOT_STACKS.with(|stacks| {
+        let mut stacks = stacks.borrow_mut();
+        let Some(state) = stacks.get_mut(&stack_key) else {
+            return None;
+        };
+        if index >= state.frames.len() {
+            return None;
+        }
+        state.index = index;
+        Some(state.frames[index])
+    });
+    if let Some(frame_key) = frame_key {
+        update_screenshot_counter(stack_key, index);
+        let _ = ensure_screenshot_frame_loaded(frame_key, false);
+        sync_lightbox_to_visible_frame();
+    }
+}
+
+fn apply_screenshot_pixbuf(frame_key: usize, pixbuf: Option<Pixbuf>) {
+    let fitting = SCREENSHOT_SLIDES.with(|slides| {
+        let mut slides = slides.borrow_mut();
+        let Some(slide) = slides.get_mut(&frame_key) else {
+            return true;
+        };
+        if slide.fitting {
+            return true;
+        }
+        slide.master = pixbuf;
+        slide.display_size = None;
+        false
+    });
+    if !fitting {
+        fit_screenshot_frame(frame_key, 0);
+    }
+}
+
+fn register_screenshot_frame(
+    stack: &WidthNeutralStack,
+    frame: &WidthNeutralFrame,
+    image: &gtk::Image,
+    overlay: &gtk::Overlay,
+    click_box: &gtk::EventBox,
+    variants: Vec<ScreenshotVariant>,
+    index: usize,
+) -> usize {
+    let frame_key = frame_key_from_widget(frame);
+    SCREENSHOT_SLIDES.with(|slides| {
+        slides.borrow_mut().insert(
+            frame_key,
+            ScreenshotSlide {
+                frame: frame.downgrade(),
+                image: image.downgrade(),
+                overlay: overlay.downgrade(),
+                spinner: None,
+                variants,
+                requested_url: String::new(),
+                master: None,
+                display_size: None,
+                fitting: false,
+                initial_gate_pending: false,
+                initial_gate_settled: false,
+            },
+        );
+    });
+    frame.connect_size_allocate(move |_, allocation| {
+        on_screenshot_frame_allocated(frame_key, allocation.width());
+    });
+    image.connect_notify_local(Some("pixbuf"), move |image, _| {
+        apply_screenshot_pixbuf(frame_key, image.pixbuf());
+    });
+    click_box.connect_realize(|widget| {
+        if let Some(window) = widget.window() {
+            let display = window.display();
+            if let Some(cursor) = gdk::Cursor::from_name(&display, "zoom-in")
+                .or_else(|| gdk::Cursor::from_name(&display, "pointer"))
+            {
+                window.set_cursor(Some(&cursor));
+            }
+        }
+    });
+    {
+        let widget: gtk::Widget = click_box.clone().upcast();
+        click_box.connect_focus_in_event(move |_, _| {
+            widget.style_context().add_class("linuxtoys-screenshot-canvas-focus");
+            glib::Propagation::Proceed
+        });
+    }
+    {
+        let widget: gtk::Widget = click_box.clone().upcast();
+        click_box.connect_focus_out_event(move |_, _| {
+            widget.style_context().remove_class("linuxtoys-screenshot-canvas-focus");
+            glib::Propagation::Proceed
+        });
+    }
+    click_box.connect_button_press_event(move |_, event| {
+        if event.event_type() == gdk::EventType::ButtonPress && event.button() == 1 {
+            open_screenshot_lightbox(frame_key);
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+    let stack_weak = stack.downgrade();
+    click_box.connect_destroy(move |_| {
+        SCREENSHOT_SLIDES.with(|slides| {
+            slides.borrow_mut().remove(&frame_key);
+        });
+        if let Some(stack) = stack_weak.upgrade() {
+            let stack_key = stack.as_ptr() as usize;
+            SCREENSHOT_STACKS.with(|stacks| {
+                if let Some(state) = stacks.borrow_mut().get_mut(&stack_key) {
+                    state.frames.retain(|key| *key != frame_key);
+                }
+            });
+        }
+    });
+    let _ = index;
+    frame_key
+}
+
+fn find_named_descendant(widget: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
+    if widget.widget_name() == name {
+        return Some(widget.clone());
+    }
+    if let Some(container) = widget.downcast_ref::<gtk::Container>() {
+        for child in container.children() {
+            if let Some(found) = find_named_descendant(&child, name) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_build_screenshot_viewer(
+    outer: *mut gtk::ffi::GtkWidget,
+    specs_json: *const c_char,
+    zoom_tooltip: *const c_char,
+    previous_tooltip: *const c_char,
+    next_tooltip: *const c_char,
+) -> i32 {
+    ensure_gtk_initialized();
+    if outer.is_null() || specs_json.is_null() {
+        return 0;
+    }
+    let outer_widget: gtk::Widget = from_glib_none(outer);
+    let outer = match outer_widget.downcast::<gtk::Box>() {
+        Ok(value) => value,
+        Err(_) => return 0,
+    };
+    let parsed: serde_json::Value = match serde_json::from_str(&cstr(specs_json)) {
+        Ok(value) => value,
+        Err(_) => return 0,
+    };
+    let screenshots = match parsed.as_array() {
+        Some(items) => items,
+        None => return 0,
+    };
+
+    let stack: WidthNeutralStack = glib::Object::builder().build();
+    stack.set_hexpand(true);
+    stack.set_transition_duration(220);
+    stack.set_widget_name("linuxtoys-screenshot-stack");
+    let stack_widget: gtk::Widget = stack.clone().upcast();
+    stack_widget.set_widget_name("linuxtoys-screenshot-stack");
+
+    let mut frame_keys = Vec::new();
+    let mut valid_count = 0usize;
+    for screenshot in screenshots {
+        let mut variants = screenshot_variants_from_json(screenshot);
+        variants.retain(|variant| screenshot_format_supported(&variant.url));
+        if variants.is_empty() {
+            continue;
+        }
+        if choose_screenshot_variant(&variants, 1120).is_none() {
+            continue;
+        }
+        let frame: WidthNeutralFrame = glib::Object::builder().build();
+        frame.set_hexpand(true);
+        frame.style_context().add_class("linuxtoys-screenshot-frame");
+        let overlay = gtk::Overlay::new();
+        let image = gtk::Image::new();
+        image.set_halign(gtk::Align::Center);
+        image.set_valign(gtk::Align::Center);
+        overlay.add(&image);
+        frame.add(&overlay);
+        let click_box = gtk::EventBox::new();
+        click_box.add(&frame);
+        click_box.set_tooltip_text(Some(&cstr(zoom_tooltip)));
+        click_box.set_can_focus(true);
+        click_box
+            .style_context()
+            .add_class("linuxtoys-screenshot-canvas");
+        let frame_key = register_screenshot_frame(
+            &stack,
+            &frame,
+            &image,
+            &overlay,
+            &click_box,
+            variants,
+            valid_count,
+        );
+        let name = format!("shot_{valid_count}");
+        stack.add_named(&click_box, &name);
+        frame_keys.push(frame_key);
+        valid_count += 1;
+    }
+    if valid_count == 0 {
+        return 0;
+    }
+    stack.show_all();
+    el8_set_visible_name(&stack, "shot_0");
+
+    let stack_key = stack.as_ptr() as usize;
+    SCREENSHOT_STACKS.with(|stacks| {
+        stacks.borrow_mut().insert(
+            stack_key,
+            ScreenshotStackState {
+                counter: None,
+                frames: frame_keys.clone(),
+                index: 0,
+            },
+        );
+    });
+    let _ = ensure_screenshot_frame_loaded(frame_keys[0], true);
+
+    let cleanup_keys = frame_keys.clone();
+    stack_widget.connect_destroy(move |_| {
+        SCREENSHOT_SLIDES.with(|slides| {
+            let mut slides = slides.borrow_mut();
+            for key in &cleanup_keys {
+                slides.remove(key);
+            }
+        });
+        SCREENSHOT_STACKS.with(|stacks| {
+            stacks.borrow_mut().remove(&stack_key);
+        });
+    });
+    stack.connect_notify_local(Some("visible-child"), move |stack, _| {
+        if let Some(name) = stack.visible_child_name() {
+            on_screenshot_stack_visible_changed(stack_key, &name);
+        }
+    });
+
+    let spec = LtGuiScreenshotChromeSpec {
+        previous_tooltip: previous_tooltip,
+        next_tooltip: next_tooltip,
+    };
+    let stack_raw: gtk::Widget = stack.clone().upcast();
+    let stack_ptr = stack_raw.as_ptr() as *mut gtk::ffi::GtkWidget;
+    let outer_raw: gtk::Widget = outer.clone().upcast();
+    let outer_ptr = outer_raw.as_ptr() as *mut gtk::ffi::GtkWidget;
+    if !lt_gui_populate_screenshot_chrome(outer_ptr, stack_ptr, &spec) {
+        return 0;
+    }
+    let outer_desc: gtk::Widget = outer.clone().upcast();
+    if let Some(counter) = find_named_descendant(&outer_desc, "linuxtoys-screenshot-counter")
+        .and_then(|widget| widget.downcast::<gtk::Label>().ok())
+    {
+        SCREENSHOT_STACKS.with(|stacks| {
+            if let Some(state) = stacks.borrow_mut().get_mut(&stack_key) {
+                state.counter = Some(counter.downgrade());
+            }
+        });
+    }
+    update_screenshot_counter(stack_key, 0);
+    valid_count as i32
+}
+
+fn el8_set_visible_name(stack: &WidthNeutralStack, name: &str) {
+    stack.set_visible_child_name(name);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_screenshot_cycle(
+    stack_ptr: *mut gtk::ffi::GtkWidget,
+    direction: i32,
+) -> bool {
+    ensure_gtk_initialized();
+    if stack_ptr.is_null() {
+        return false;
+    }
+    let widget: gtk::Widget = from_glib_none(stack_ptr);
+    let stack = match widget.downcast::<WidthNeutralStack>() {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    let stack_key = stack.as_ptr() as usize;
+    let (current, total) = SCREENSHOT_STACKS.with(|stacks| {
+        stacks
+            .borrow()
+            .get(&stack_key)
+            .map(|state| (state.index, state.frames.len()))
+            .unwrap_or((0, 0))
+    });
+    if total <= 1 {
+        return false;
+    }
+    let next = if direction < 0 {
+        (current + total - 1) % total
+    } else {
+        (current + 1) % total
+    };
+    stack.set_visible_child_name(&format!("shot_{next}"));
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_screenshot_frame_allocate(
+    frame_ptr: *mut gtk::ffi::GtkWidget,
+    allocation_width: i32,
+    allow_variant_change: bool,
+) -> bool {
+    ensure_gtk_initialized();
+    if frame_ptr.is_null() {
+        return false;
+    }
+    let widget: gtk::Widget = from_glib_none(frame_ptr);
+    let frame = match widget.downcast::<WidthNeutralFrame>() {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    let frame_key = frame.as_ptr() as usize;
+    fit_screenshot_frame(frame_key, allocation_width);
+    if !allow_variant_change {
+        return true;
+    }
+    let (variants, requested) = SCREENSHOT_SLIDES.with(|slides| {
+        slides
+            .borrow()
+            .get(&frame_key)
+            .map(|slide| (slide.variants.clone(), slide.requested_url.clone()))
+            .unwrap_or_default()
+    });
+    if requested.is_empty() || variants.is_empty() {
+        return false;
+    }
+    let target = screenshot_target_width(&frame, allocation_width);
+    let Some(variant) = choose_screenshot_variant(&variants, target) else {
+        return false;
+    };
+    if variant.url == requested || !screenshot_format_supported(&variant.url) {
+        return false;
+    }
+    request_screenshot_frame(frame_key, &variant, false) == 0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_screenshot_fit(
+    frame_ptr: *mut gtk::ffi::GtkWidget,
+    allocation_width: i32,
+) -> bool {
+    ensure_gtk_initialized();
+    if frame_ptr.is_null() {
+        return false;
+    }
+    let widget: gtk::Widget = from_glib_none(frame_ptr);
+    let frame = match widget.downcast::<WidthNeutralFrame>() {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    fit_screenshot_frame(frame.as_ptr() as usize, allocation_width);
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_screenshot_ensure_loaded(
+    frame_ptr: *mut gtk::ffi::GtkWidget,
+    initial: bool,
+) -> bool {
+    ensure_gtk_initialized();
+    if frame_ptr.is_null() {
+        return false;
+    }
+    let widget: gtk::Widget = from_glib_none(frame_ptr);
+    let frame = match widget.downcast::<WidthNeutralFrame>() {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    ensure_screenshot_frame_loaded(frame.as_ptr() as usize, initial)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_screenshot_initial_pending(
+    frame_ptr: *mut gtk::ffi::GtkWidget,
+) -> bool {
+    if frame_ptr.is_null() {
+        return false;
+    }
+    let widget: gtk::Widget = from_glib_none(frame_ptr);
+    SCREENSHOT_SLIDES.with(|slides| {
+        slides
+            .borrow()
+            .get(&(widget.as_ptr() as usize))
+            .is_some_and(|slide| slide.initial_gate_pending)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_screenshot_register_clicked(
+    frame_ptr: *mut gtk::ffi::GtkWidget,
+    _callback: *const std::ffi::c_void,
+    _data: *mut std::ffi::c_void,
+) -> bool {
+    // Kept as a compatibility hook: clicks are handled natively by the frame.
+    ensure_gtk_initialized();
+    if frame_ptr.is_null() {
+        return false;
+    }
+    let widget: gtk::Widget = from_glib_none(frame_ptr);
+    let frame = match widget.downcast::<WidthNeutralFrame>() {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    let key = frame.as_ptr() as usize;
+    SCREENSHOT_SLIDES.with(|slides| slides.borrow().contains_key(&key))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_screenshot_update_counter(
+    stack_ptr: *mut gtk::ffi::GtkWidget,
+) -> bool {
+    ensure_gtk_initialized();
+    if stack_ptr.is_null() {
+        return false;
+    }
+    let widget: gtk::Widget = from_glib_none(stack_ptr);
+    let stack = match widget.downcast::<WidthNeutralStack>() {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    let stack_key = stack.as_ptr() as usize;
+    let index = SCREENSHOT_STACKS.with(|stacks| {
+        stacks
+            .borrow()
+            .get(&stack_key)
+            .map(|state| state.index)
+            .unwrap_or(0)
+    });
+    update_screenshot_counter(stack_key, index);
+    true
+}
+
+// --- Lightbox --------------------------------------------------------------
+
+fn refresh_lightbox_display(width: i32, height: i32) {
+    let (state_image, pixbuf, previous, key) = LIGHTBOX_STATE.with(|state| {
+        let state = state.borrow();
+        let Some(state) = state.as_ref() else {
+            return (None, None, None, None);
+        };
+        (
+            Some(state.image.clone()),
+            state.pixbuf.clone(),
+            state.scaled.clone(),
+            state.scaled_key,
+        )
+    });
+    let (Some(image), Some(pixbuf)) = (state_image, pixbuf) else {
+        return;
+    };
+    let area_width = if width > 64 {
+        width
+    } else {
+        image.allocated_width()
+    };
+    let area_height = if height > 64 {
+        height
+    } else {
+        image.allocated_height()
+    };
+    if area_width <= 64 || area_height <= 64 {
+        let _ = previous;
+        return;
+    }
+    let source_width = pixbuf.width().max(1);
+    let source_height = pixbuf.height().max(1);
+    let scale = (area_width as f64 / source_width as f64)
+        .min(area_height as f64 / source_height as f64)
+        .min(2.0)
+        .max(0.01);
+    let target_width = ((source_width as f64 * scale) as i32).max(1);
+    let target_height = ((source_height as f64 * scale) as i32).max(1);
+    let target_key = (pixbuf.as_ptr() as usize, target_width, target_height);
+    if key == Some(target_key) {
+        return;
+    }
+    let displayed = if target_width == source_width && target_height == source_height {
+        pixbuf
+    } else {
+        match pixbuf.scale_simple(target_width, target_height, gdk_pixbuf::InterpType::Bilinear) {
+            Some(value) => value,
+            None => return,
+        }
+    };
+    image.set_from_pixbuf(Some(&displayed));
+    LIGHTBOX_STATE.with(|state| {
+        if let Some(state) = state.borrow_mut().as_mut() {
+            state.scaled = Some(displayed);
+            state.scaled_key = Some(target_key);
+        }
+    });
+}
+
+fn apply_lightbox_pixbuf(pixbuf: Pixbuf, request_id: u64) {
+    let applied = LIGHTBOX_STATE.with(|state| {
+        let mut state = state.borrow_mut();
+        let Some(state) = state.as_mut() else {
+            return false;
+        };
+        if state.request_id != request_id || !state.overlay.is_visible() {
+            return false;
+        }
+        state.pixbuf = Some(pixbuf);
+        state.scaled = None;
+        state.scaled_key = None;
+        true
+    });
+    if applied {
+        refresh_lightbox_display(0, 0);
+    }
+}
+
+fn finish_lightbox_request(target: &Path, request_id: u64, success: bool) {
+    if !success {
+        return;
+    }
+    if let Ok(pixbuf) = Pixbuf::from_file(target) {
+        apply_lightbox_pixbuf(pixbuf, request_id);
+    }
+}
+
+fn process_lightbox_fetch_result(result: &RemoteFetchResult) {
+    let pending = LIGHTBOX_PENDING.with(|pending| pending.borrow_mut().remove(&result.target));
+    let Some(pending) = pending else {
+        return;
+    };
+    if pending.request_id == 0 {
+        return;
+    }
+    finish_lightbox_request(&result.target, pending.request_id, result.success);
+}
+
+fn queue_lightbox_fullres(url: String, request_id: u64) {
+    if url.is_empty() || request_id == 0 {
+        return;
+    }
+    if !is_remote_image(&url) {
+        if let Some(target) = screenshot_cache_path(&url).or_else(|| Some(PathBuf::from(&url))) {
+            let _ = target;
+        }
+        if let Ok(pixbuf) = Pixbuf::from_file(&url) {
+            apply_lightbox_pixbuf(pixbuf, request_id);
+        }
+        return;
+    }
+    let Some(target) = screenshot_cache_path(&url) else {
+        return;
+    };
+    if target.exists() {
+        finish_lightbox_request(&target, request_id, true);
+        return;
+    }
+    let already_pending = LIGHTBOX_PENDING.with(|pending| pending.borrow().contains_key(&target));
+    LIGHTBOX_PENDING.with(|pending| {
+        pending.borrow_mut().insert(
+            target.clone(),
+            LightboxPending { request_id },
+        );
+    });
+    if already_pending {
+        return;
+    }
+    let normal_pending = PENDING_REMOTE_FETCHES.with(|fetches| {
+        fetches
+            .borrow()
+            .get(&target)
+            .map(|fetch| fetch.id)
+            .unwrap_or(0)
+    });
+    if normal_pending != 0 {
+        // The image pipeline is already fetching this exact cached target; its
+        // completion will also notify the lightbox.
+        return;
+    }
+    let kind = if is_remote_url(&url) {
+        RemoteSourceKind::Screenshot
+    } else {
+        RemoteSourceKind::Icon
+    };
+    let id = NEXT_REMOTE_FETCH_ID.fetch_add(1, Ordering::Relaxed);
+    let pool = remote_fetch_pool();
+    let mut pending = pool
+        .jobs
+        .pending
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if pending.len() >= FETCH_QUEUE_CAPACITY {
+        drop(pending);
+        LIGHTBOX_PENDING.with(|requests| {
+            requests.borrow_mut().remove(&target);
+        });
+        return;
+    }
+    pending.push_back(RemoteFetchJob {
+        id,
+        source: url,
+        target,
+        kind,
+    });
+    drop(pending);
+    pool.jobs.ready.notify_one();
+    schedule_remote_poll();
+}
+
+fn sync_lightbox_to_visible_frame() {
+    let visible = LIGHTBOX_STATE.with(|state| {
+        let state = state.borrow();
+        state.as_ref().and_then(|state| {
+            if state.overlay.is_visible() {
+                Some(state.frame_key)
+            } else {
+                None
+            }
+        })
+    });
+    if let Some(Some(frame_key)) = visible {
+        open_screenshot_lightbox(frame_key);
+    }
+}
+
+fn open_screenshot_lightbox(frame_key: usize) {
+    let master = SCREENSHOT_SLIDES.with(|slides| {
+        slides
+            .borrow()
+            .get(&frame_key)
+            .and_then(|slide| slide.master.clone())
+    });
+    let Some(master) = master else {
+        return;
+    };
+    let (overlay, image, request_id) = LIGHTBOX_STATE.with(|state| {
+        let mut state = state.borrow_mut();
+        let Some(state) = state.as_mut() else {
+            return (None, None, 0);
+        };
+        state.frame_key = Some(frame_key);
+        state.pixbuf = Some(master);
+        state.scaled = None;
+        state.scaled_key = None;
+        state.request_id = state.request_id.wrapping_add(1).max(1);
+        (
+            Some(state.overlay.clone()),
+            Some(state.image.clone()),
+            state.request_id,
+        )
+    });
+    let (Some(overlay), Some(image), request_id) = (overlay, image, request_id) else {
+        return;
+    };
+    let _ = image;
+    overlay.set_no_show_all(false);
+    overlay.show();
+    if let Some(content) = overlay.child() {
+        content.set_no_show_all(false);
+        content.show_all();
+    }
+    overlay.grab_focus();
+    refresh_lightbox_display(0, 0);
+    let source = SCREENSHOT_SLIDES.with(|slides| {
+        slides
+            .borrow()
+            .get(&frame_key)
+            .and_then(|slide| slide.master.as_ref())
+            .map(|_| ())
+    });
+    let _ = source;
+    // Choose the best available variant using its largest source; the master
+    // came from that URL, so re-read the stable highest-resolution variant.
+    let fullres_url = SCREENSHOT_SLIDES.with(|slides| {
+        slides
+            .borrow()
+            .get(&frame_key)
+            .and_then(|slide| {
+                slide
+                    .variants
+                    .iter()
+                    .rev()
+                    .find(|variant| screenshot_format_supported(&variant.url))
+                    .map(|variant| variant.url.clone())
+            })
+    });
+    if let Some(url) = fullres_url {
+        queue_lightbox_fullres(url, request_id);
+    }
+}
+
+fn close_screenshot_lightbox() {
+    let overlay = LIGHTBOX_STATE.with(|state| {
+        let mut state = state.borrow_mut();
+        if let Some(state) = state.as_mut() {
+            state.frame_key = None;
+            state.pixbuf = None;
+            state.scaled = None;
+            state.scaled_key = None;
+            state.request_id = state.request_id.wrapping_add(1).max(1);
+            Some(state.overlay.clone())
+        } else {
+            None
+        }
+    });
+    if let Some(overlay) = overlay {
+        overlay.hide();
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_screenshot_bind_lightbox(
+    overlay_ptr: *mut gtk::ffi::GtkWidget,
+    image_ptr: *mut gtk::ffi::GtkWidget,
+) -> bool {
+    ensure_gtk_initialized();
+    if overlay_ptr.is_null() || image_ptr.is_null() {
+        return false;
+    }
+    let overlay_widget: gtk::Widget = from_glib_none(overlay_ptr);
+    let image_widget: gtk::Widget = from_glib_none(image_ptr);
+    let overlay = match overlay_widget.downcast::<gtk::EventBox>() {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    let image = match image_widget.downcast::<gtk::Image>() {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    image.connect_size_allocate(|_image, allocation| {
+        refresh_lightbox_display(allocation.width(), allocation.height());
+    });
+    LIGHTBOX_STATE.with(|state| {
+        *state.borrow_mut() = Some(LightboxState {
+            overlay,
+            image,
+            frame_key: None,
+            pixbuf: None,
+            scaled: None,
+            scaled_key: None,
+            request_id: 0,
+        });
+    });
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_screenshot_lightbox_open_frame(
+    frame_ptr: *mut gtk::ffi::GtkWidget,
+) -> bool {
+    ensure_gtk_initialized();
+    if frame_ptr.is_null() {
+        return false;
+    }
+    let widget: gtk::Widget = from_glib_none(frame_ptr);
+    let frame_key = widget.as_ptr() as usize;
+    let valid = SCREENSHOT_SLIDES.with(|slides| slides.borrow().contains_key(&frame_key))
+        && LIGHTBOX_STATE.with(|state| state.borrow().is_some());
+    if !valid {
+        return false;
+    }
+    open_screenshot_lightbox(frame_key);
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_screenshot_lightbox_open() -> bool {
+    let frame_key = LIGHTBOX_STATE.with(|state| {
+        state
+            .borrow()
+            .as_ref()
+            .and_then(|state| state.frame_key)
+    });
+    if let Some(frame_key) = frame_key {
+        open_screenshot_lightbox(frame_key);
+        true
+    } else {
+        false
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_screenshot_lightbox_close() -> bool {
+    close_screenshot_lightbox();
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_screenshot_lightbox_allocate(width: i32, height: i32) -> bool {
+    if !ensure_gtk_initialized_bool() {
+        return false;
+    }
+    refresh_lightbox_display(width, height);
+    true
+}
+
+fn ensure_gtk_initialized_bool() -> bool {
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_screenshot_lightbox_finish(
+    target_ptr: *const c_char,
+    request_id: u64,
+) -> bool {
+    let target = cstr(target_ptr);
+    if target.is_empty() {
+        return false;
+    }
+    let (visible, active_request) = LIGHTBOX_STATE.with(|state| {
+        state
+            .borrow()
+            .as_ref()
+            .map(|state| (state.overlay.is_visible(), state.request_id))
+            .unwrap_or((false, 0))
+    });
+    if !visible {
+        return false;
+    }
+    let effective_request = if request_id == 0 { active_request } else { request_id };
+    if active_request != effective_request {
+        return false;
+    }
+    finish_lightbox_request(Path::new(&target), effective_request, true);
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_screenshot_lightbox_frame() -> *mut gtk::ffi::GtkWidget {
+    LIGHTBOX_STATE.with(|state| {
+        let state = state.borrow();
+        state.as_ref().and_then(|state| {
+            state.frame_key.and_then(|key| {
+                SCREENSHOT_SLIDES.with(|slides| {
+                    slides
+                        .borrow()
+                        .get(&key)
+                        .and_then(|slide| slide.frame.upgrade())
+                        .map(|frame| {
+                            let widget: gtk::Widget = frame.upcast();
+                            let ptr: *mut gtk::ffi::GtkWidget = widget.to_glib_none().0;
+                            ptr
+                        })
+                })
+            })
+        })
+    })
+    .unwrap_or(std::ptr::null_mut())
 }
