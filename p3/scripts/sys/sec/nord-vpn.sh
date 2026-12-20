@@ -12,7 +12,7 @@ _lang_
 sudo_rq
 if is_debian || is_ubuntu || is_suse || is_fedora || is_rhel; then
 	sh <(wget -qO - https://downloads.nordcdn.com/apps/linux/install.sh) -p nordvpn-gui -n
-elif is_arch || is_cachyos; then
+elif is_arch || is_cachy; then
 	pkg_install nordvpn-bin
 else
     fatal "$msg077"
