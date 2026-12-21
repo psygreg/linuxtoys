@@ -1216,13 +1216,22 @@ def _load_appstream_components():
 
 
 def _flatpak_installations():
-    """Return Flatpak installations whose local AppStream caches we can consume."""
+    """Return Flatpak installations whose local AppStream caches we can consume.
+
+    Default roots follow Flatpak's own overrides (FLATPAK_USER_DIR,
+    FLATPAK_SYSTEM_DIR and XDG_DATA_HOME) before falling back to the usual paths.
+    """
     result = []
-    user_root = Path(os.path.expanduser("~/.local/share/flatpak"))
+    if os.environ.get("FLATPAK_USER_DIR"):
+        user_root = Path(os.environ["FLATPAK_USER_DIR"])
+    elif os.environ.get("XDG_DATA_HOME"):
+        user_root = Path(os.environ["XDG_DATA_HOME"]) / "flatpak"
+    else:
+        user_root = Path(os.path.expanduser("~/.local/share/flatpak"))
     if user_root.is_dir():
         result.append(("user", "user", user_root))
 
-    system_root = Path("/var/lib/flatpak")
+    system_root = Path(os.environ.get("FLATPAK_SYSTEM_DIR") or "/var/lib/flatpak")
     if system_root.is_dir():
         result.append(("system", "default", system_root))
 
@@ -1283,6 +1292,23 @@ def _flatpak_remote_table(cmd):
     return "", ""
 
 
+def _flatpak_web_url(homepage: str, url: str) -> str:
+    """Return the first browser-usable URL from a remote's homepage/URL fields.
+
+    Ordinary http(s) links win; OCI remotes publish ``oci+https://...``, so fall
+    back to the URL underneath a leading ``oci+``. Other transports stay unset.
+    """
+    for value in (homepage, url):
+        if value.lower().startswith(("https://", "http://")):
+            return value
+    for value in (homepage, url):
+        if value.lower().startswith("oci+"):
+            candidate = value[4:]
+            if candidate.lower().startswith(("https://", "http://")):
+                return candidate
+    return ""
+
+
 def _configured_flatpak_remotes():
     """Enumerate every configured remote without requiring libflatpak GI bindings.
 
@@ -1321,14 +1347,7 @@ def _configured_flatpak_remotes():
                 homepage = "" if homepage == "-" else homepage
             if not name or name.lower() == "name":
                 continue
-            web_url = next(
-                (
-                    value
-                    for value in (homepage, url)
-                    if value.startswith(("https://", "http://"))
-                ),
-                "",
-            )
+            web_url = _flatpak_web_url(homepage, url)
             remotes.append({
                 "scope": scope,
                 "installation": installation,
@@ -1389,25 +1408,35 @@ def _flatpak_eol_app_ids(source):
 
 
 def _flatpak_appstream_source_for_remote(remote):
-    """Return the local AppStream source for one remote, if it is cached."""
+    """Return the local AppStream source for one remote, if it is cached.
+
+    OSTree remotes publish the XML under ``<arch>/active``; OCI remotes publish
+    it directly under ``<arch>``, beside their ``icons/`` tree. Try the active
+    layout first, then the direct one, and remember the chosen file's directory.
+    """
     base = remote["root"] / "appstream" / remote["remote"]
     if not base.is_dir():
         return None
     from .architecture import label
 
     arch = label("flatpak")
-    active = base / arch / "active"
-    if not active.is_dir():
-        return None
-    xml_path = active / "appstream.xml.gz"
-    if not xml_path.is_file():
-        xml_path = active / "appstream.xml"
-    if not xml_path.is_file():
+    arch_dir = base / arch
+    appstream_dir = None
+    xml_path = None
+    for candidate_dir in (arch_dir / "active", arch_dir):
+        for filename in ("appstream.xml.gz", "appstream.xml"):
+            candidate = candidate_dir / filename
+            if candidate.is_file():
+                appstream_dir, xml_path = candidate_dir, candidate
+                break
+        if xml_path is not None:
+            break
+    if xml_path is None:
         return None
     item = dict(remote)
     item.update({
         "arch": arch,
-        "appstream_dir": active,
+        "appstream_dir": appstream_dir,
         "xml_path": xml_path,
     })
     return item

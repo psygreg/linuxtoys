@@ -32,18 +32,147 @@ def validate_ref(ref: str) -> str:
     return "/".join(parts)
 
 
+# Foreign ISA hints must not be mistaken for a two-part request's branch.
+# Mirrors the tokens architecture.normalize deliberately refuses to normalize.
+_FOREIGN_FLATPAK_ARCHES = frozenset(
+    {
+        "i386",
+        "i486",
+        "i586",
+        "i686",
+        "ia32",
+        "x86",
+        "armv7l",
+        "armv7",
+        "armhf",
+        "armv6l",
+        "armv6",
+        "armel",
+        "arm32",
+        "arm",
+        "riscv64",
+        "ppc64le",
+        "ppc64el",
+        "ppc64",
+        "s390x",
+        "loongarch64",
+    }
+)
+
+
+def _is_oci_remote(remote: str, scope: str) -> bool:
+    """Whether `remote` publishes an OCI (container) Flatpak repository."""
+    listing = _query("remotes", scope, "--columns=name,url")
+    for line in listing.splitlines():
+        fields = [field.strip() for field in line.split("\t")]
+        if (
+            len(fields) >= 2
+            and fields[0] == remote
+            and fields[1].lower().startswith("oci+")
+        ):
+            return True
+    return False
+
+
+def _resolve_oci_ref(request: str, remote: str, scope: str) -> str:
+    """Resolve one ref from an OCI remote's remote-ls listing.
+
+    OCI remotes make ``flatpak remote-info`` fail (HTTP 401), while
+    ``flatpak remote-ls`` still enumerates their applications and runtimes.
+    """
+    query = request.strip()
+    if query.startswith("app/"):
+        query = query[4:]
+    elif query.startswith("runtime/"):
+        query = query[8:]
+    parts = query.split("/")
+    if not 1 <= len(parts) <= 3:
+        raise ArchitectureError(f"Invalid Flatpak ref request: {request!r}")
+    name = parts[0].strip()
+    if not name:
+        raise ArchitectureError(f"Invalid Flatpak ref request: {request!r}")
+
+    native = host()
+    wanted_arch: str | None = None
+    wanted_branch: str | None = None
+    if len(parts) == 3:
+        arch, branch = parts[1].strip(), parts[2].strip()
+        if arch:
+            try:
+                wanted_arch = normalize(arch).value
+            except ArchitectureError as error:
+                raise ArchitectureError(f"Foreign Flatpak request: {request}") from error
+            if wanted_arch != native.value:
+                raise ArchitectureError(f"Foreign Flatpak request: {request}")
+        else:
+            wanted_arch = native.value
+        wanted_branch = branch or None
+    elif len(parts) == 2:
+        qualifier = parts[1].strip()
+        if qualifier:
+            if qualifier.lower() in _FOREIGN_FLATPAK_ARCHES:
+                raise ArchitectureError(f"Foreign Flatpak request: {request}")
+            try:
+                wanted_arch = normalize(qualifier).value
+            except ArchitectureError:
+                wanted_branch = qualifier
+            else:
+                if wanted_arch != native.value:
+                    raise ArchitectureError(f"Foreign Flatpak request: {request}")
+
+    listing = _query(
+        "remote-ls", scope, "--columns=application,arch,branch,ref", remote
+    )
+    matches: dict[str, str] = {}
+    for line in listing.splitlines():
+        fields = [field.strip() for field in line.split("\t")]
+        if len(fields) != 4 or not all(fields) or fields[0] != name:
+            continue
+        _, arch, branch, ref = fields
+        try:
+            listed_arch = normalize(arch)
+        except ArchitectureError:
+            # Remote listings expose other ISAs; they are never native candidates.
+            continue
+        if listed_arch != native:
+            continue
+        if wanted_arch is not None and listed_arch.value != wanted_arch:
+            continue
+        if wanted_branch is not None and branch != wanted_branch:
+            continue
+        matches.setdefault(validate_ref(ref), branch)
+
+    if not matches:
+        raise ArchitectureError(f"No Flatpak ref for {request!r} on {remote}")
+    if len(matches) == 1:
+        return next(iter(matches))
+    stable = [ref for ref, branch in matches.items() if branch == "stable"]
+    if len(stable) == 1:
+        return stable[0]
+    raise ArchitectureError(
+        f"Ambiguous Flatpak ref for {request!r} on {remote}: "
+        + ", ".join(sorted(matches))
+    )
+
+
 def resolve_refs(requests: list[str], remote: str, scope: str) -> list[str]:
     """Resolve the entire batch without bootstrapping remotes or installing apps."""
     native = host().value
     refs = []
+    oci_remote: bool | None = None
     for request in requests:
         # Ref architecture, if supplied, must already agree with the host.
         parts = request.split("/")
         if len(parts) == 3 and parts[1] and normalize(parts[1]) != host():
             raise ArchitectureError(f"Foreign Flatpak request: {request}")
-        ref = _query(
-            "remote-info", scope, f"--arch={native}", "--show-ref", remote, request
-        )
+        if oci_remote is None:
+            oci_remote = _is_oci_remote(remote, scope)
+        if oci_remote:
+            ref = _resolve_oci_ref(request, remote, scope)
+        else:
+            ref = _query(
+                "remote-info", scope, f"--arch={native}", "--show-ref", remote, request
+            )
         refs.append(validate_ref(ref))
     return refs
 

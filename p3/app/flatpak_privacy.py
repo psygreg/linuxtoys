@@ -337,6 +337,8 @@ def supported_remote(info: Mapping[str, object]) -> tuple[str, str] | None:
         raw_url = str(info.get(field_name) or "").strip()
         if not raw_url:
             continue
+        if raw_url[:4].casefold() == "oci+":
+            raw_url = raw_url[4:]
         parsed = urlparse(raw_url)
         host = (parsed.hostname or "").casefold().rstrip(".")
         if host.startswith("www."):

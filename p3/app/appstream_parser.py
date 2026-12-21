@@ -649,13 +649,24 @@ CATALOG_SOURCE_URLS = {
 }
 
 
+def _browser_url(value: str) -> str:
+    """Return a browser-safe http(s) URL, dropping an ``oci+`` transport prefix."""
+    value = str(value or "").strip()
+    if value.casefold().startswith("oci+"):
+        value = value[4:]
+    if value.casefold().startswith(("https://", "http://")):
+        return value
+    return ""
+
+
 def repository_link(entry: dict) -> str:
     """URL an app page should link for ``entry``'s repository, "" for none.
 
     Repository-list entries and AUR packages carry the upstream URL directly
     in "repo". Catalog entries carry an origin token instead ("flathub",
     "snapcraft", "homebrew/core", ...), resolved through
-    ``CATALOG_REPOSITORY_URLS``. Native distro packages ("appstream") have no
+    ``CATALOG_REPOSITORY_URLS``. A leading ``oci+`` transport prefix is stripped
+    from a URL before linking. Native distro packages ("appstream") have no
     website of their own and stay unlinked.
 
     Args:
@@ -666,16 +677,17 @@ def repository_link(entry: dict) -> str:
         label must stay plain text.
     """
     repo = str(entry.get("repo", "") or "").strip()
-    if repo.startswith(("https://", "http://")):
-        return repo
+    browser_url = _browser_url(repo)
+    if browser_url:
+        return browser_url
     if not entry.get("is_appstream_entry"):
         return ""
     # Every configured Flatpak remote carries the homepage/URL it reported to
     # ``flatpak remotes``. Prefer it over the known-hub map so custom remotes
     # link their own site instead of falling back to Flathub.
-    remote_url = str(entry.get("flatpak_remote_url", "") or "").strip()
-    if remote_url.startswith(("https://", "http://")):
-        return remote_url
+    browser_url = _browser_url(str(entry.get("flatpak_remote_url", "") or ""))
+    if browser_url:
+        return browser_url
     link = CATALOG_REPOSITORY_URLS.get(repo.casefold())
     if link:
         return link
