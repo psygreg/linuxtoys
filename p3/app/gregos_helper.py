@@ -1,8 +1,9 @@
 """GregOS post-install trigger.
 
-GregOS is a custom Bazzite-based image (``ghcr.io/psygreg/gregos``). Its
-post-install script (``libs/gregos.bash``) should run once per configured
-version, without the user having to invoke it manually.
+GregOS is a custom Bazzite-based image family under ``ghcr.io/psygreg/``: the
+base ``gregos`` plus the ``gregos-nvidia``, ``gregos-nvidia-open`` and
+``gregos-nova`` variants. Its post-install script (``libs/gregos.bash``) should
+run once per configured version, without the user having to invoke it manually.
 
 The version lives in the script's ``# gregos-version:`` header. After a
 successful run this module records that version in ``~/.config/linuxtoys/gregos``.

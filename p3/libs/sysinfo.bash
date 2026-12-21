@@ -49,12 +49,15 @@ is_ublue() {
 }
 # GregOS: a custom Bazzite-based image. The booted container image reference is
 # the source of truth (not /etc/os-release). Strips ostree transport prefixes
-# and any ':tag' / '@sha256:' suffix, then matches the bare image name exactly so
-# lookalikes (gregos-tweaks, other/gregos) do not match. Mirrors compat.is_gregos().
+# and any ':tag' / '@sha256:' suffix, then matches the bare image name exactly.
+# Mirrors compat.is_gregos(). Recognized variants: gregos, gregos-nvidia,
+# gregos-nvidia-open, gregos-nova. Lookalikes such as gregos-tweaks or
+# other/gregos must NOT match.
 GREGOS_IMAGE_REF="ghcr.io/psygreg/gregos"
+GREGOS_IMAGE_REFS=("$GREGOS_IMAGE_REF" "$GREGOS_IMAGE_REF-nvidia" "$GREGOS_IMAGE_REF-nvidia-open" "$GREGOS_IMAGE_REF-nova")
 is_gregos() {
     [ -f /run/ostree-booted ] && command -v rpm-ostree &>/dev/null || return 1
-    local ref core head name
+    local ref core head name candidate
     ref=$(rpm-ostree status --json 2>/dev/null |
         python3 -c 'import json,sys
 try:
@@ -72,7 +75,12 @@ except Exception:
     [[ "$core" == */* && "$head" == *:* ]] && core="${core#*:}"
     name="${core%%@*}"
     [[ "${name##*/}" == *:* ]] && name="${name%:*}"
-    [[ "$name" == "$GREGOS_IMAGE_REF" ]]
+    for candidate in "${GREGOS_IMAGE_REFS[@]}"; do
+        if [[ "$name" == "$candidate" ]]; then
+            return 0
+        fi
+    done
+    return 1
 }
 is_debian() { sysdetect_once && [[ ("$ID" == "debian" || "$ID" == "deepin" || "$ID_LIKE" =~ "debian") && ! ("$ID" == "ubuntu" || "$ID_LIKE" =~ "ubuntu") ]]; }
 is_ubuntu() { sysdetect_once && [[ "$ID" == "ubuntu" || "$ID_LIKE" =~ "ubuntu" ]]; }

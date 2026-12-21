@@ -319,9 +319,16 @@ def is_nixos():
     return bool(_cached_host_value("nixos", _detect_nixos))
 
 
-# OCI image reference for the custom GregOS image. A booted host matches when
-# its rpm-ostree container image reference resolves to this exact image name.
+# OCI image references for GregOS: the base image (`gregos`) and its three
+# variants (`gregos-nvidia`, `gregos-nvidia-open`, `gregos-nova`) match by
+# exact normalized image name.
 GREGOS_IMAGE_REF = "ghcr.io/psygreg/gregos"
+GREGOS_IMAGE_REFS = frozenset((
+    GREGOS_IMAGE_REF,
+    f"{GREGOS_IMAGE_REF}-nvidia",
+    f"{GREGOS_IMAGE_REF}-nvidia-open",
+    f"{GREGOS_IMAGE_REF}-nova",
+))
 
 
 def _normalize_image_name(image_ref):
@@ -380,11 +387,11 @@ def is_gregos_image(image_ref=None):
     """Return True when an image reference resolves to the GregOS image."""
     if image_ref is None:
         image_ref = get_booted_image_ref()
-    return _normalize_image_name(image_ref) == GREGOS_IMAGE_REF
+    return _normalize_image_name(image_ref) in GREGOS_IMAGE_REFS
 
 
 def is_gregos():
-    """Return True when the currently booted image is the GregOS image."""
+    """Return True when the currently booted image is GregOS or one of its variants."""
     return bool(_cached_host_value("gregos", is_gregos_image))
 
 
