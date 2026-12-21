@@ -286,3 +286,6 @@ _biometry_verify_help="Atingeți senzorul de amprente pentru a verifica degetul 
 _biometry_verify_failed="Verificarea amprentei a eșuat. Rulați din nou această funcție pentru a reîncerca sau a înregistra alt deget."
 _biometry_success="Amprenta a fost înregistrată și verificată cu succes."
 _cachykrn_cpu_v3_required="Kernelul CachyOS necesită un procesor compatibil cu x86-64-v3, dar acest computer nu acceptă acel set de instrucțiuni. Instalarea lui ar putea împiedica pornirea intrării de boot implicite, așa că instalarea a fost oprită fără modificări."
+
+# --- iNet Wireless Daemon (iwd.sh dialogs) ---
+_iwd_no_wifi_device="Nu a fost găsit niciun dispozitiv WiFi."

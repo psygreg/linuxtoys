@@ -288,3 +288,6 @@ _biometry_verify_help="Dotaknite se bralnika prstnih odtisov, da preverite regis
 _biometry_verify_failed="Preverjanje prstnega odtisa ni uspelo. Znova zaženite to funkcijo, da poskusite znova ali registrirate drug prst."
 _biometry_success="Prstni odtis je bil uspešno registriran in preverjen."
 _cachykrn_cpu_v3_required="Jedro CachyOS zahteva procesor, združljiv z x86-64-v3, vendar ta računalnik ne podpira tega nabora ukazov. Namestitev bi lahko preprečila zagon privzetega zagonskega vnosa, zato je bila namestitev ustavljena brez sprememb."
+
+# --- iNet Wireless Daemon (iwd.sh dialogs) ---
+_iwd_no_wifi_device="WiFi naprava ni bila najdena."

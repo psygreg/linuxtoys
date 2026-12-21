@@ -287,3 +287,6 @@ _biometry_verify_help="Snertu fingrafaraskynjarann til að staðfesta skráða f
 _biometry_verify_failed="Staðfesting fingrafarsins mistókst. Keyrðu þennan eiginleika aftur til að reyna aftur eða skrá annan fingur."
 _biometry_success="Fingrafarið var skráð og staðfest."
 _cachykrn_cpu_v3_required="CachyOS kjarninn krefst x86-64-v3 samhæfðrar örgjörva, en þessi tölva styður ekki þetta skipunarsafn. Uppsetning hans gæti komið í veg fyrir að sjálfgefna ræsingarfærslan ræsist, svo uppsetningunni var hætt án breytinga."
+
+# --- iNet Wireless Daemon (iwd.sh dialogs) ---
+_iwd_no_wifi_device="Ekkert WiFi-tæki fannst."

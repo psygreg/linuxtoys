@@ -11,18 +11,46 @@
 
 # --- Start of the script code ---
 source "$SCRIPT_DIR/libs/linuxtoys.lib"
+# Dialog strings live in libs/lang/<code>.lib. The inline English floor keeps
+# the script legible when a synced language file predates this key.
+: "${_iwd_no_wifi_device:=No WiFi device found.}"
+# detect wifi adapter (optional sysfs root argument exists for isolated tests)
+has_wifi_device () {
+    local root="${1:-/sys}"
+    local iface phy dev type class
+
+    # Wireless network interfaces (cfg80211 or WEXT)
+    for iface in "$root"/class/net/*; do
+        if [ -d "$iface/wireless" ] || [ -e "$iface/phy80211" ]; then
+            return 0
+        fi
+    done
+    # Registered wiphy devices
+    for phy in "$root"/class/ieee80211/*; do
+        if [ -e "$phy" ]; then
+            return 0
+        fi
+    done
+    # rfkill wlan entries (adapter present even if no netdev exists yet)
+    for dev in "$root"/class/rfkill/*; do
+        [ -r "$dev/type" ] || continue
+        if read -r type < "$dev/type" && [ "$type" = "wlan" ]; then
+            return 0
+        fi
+    done
+    # PCI network controllers (class 0x028000: WiFi controller whose driver/netdev is not loaded)
+    for dev in "$root"/bus/pci/devices/*; do
+        [ -r "$dev/class" ] || continue
+        if read -r class < "$dev/class" && [ "${class,,}" = "0x028000" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
 # enable iwd
 iwd_in () {
     # detect wifi adapter
-    has_wifi=0
-    for iface in /sys/class/net/*; do
-        if [ -d "$iface/wireless" ]; then
-            has_wifi=1
-            break
-        fi
-    done
-    # only install if an adapter is found
-    if [ $has_wifi -eq 1 ]; then
+    if has_wifi_device; then
         prep_tmp
         sudo_rq
         # install iwd
@@ -63,8 +91,8 @@ iwd_in () {
             return 0
         fi
     else
-        nonfatal "No WiFi device found."
-        return 2
+        nonfatal "$_iwd_no_wifi_device"
+        exit 100
     fi
 }
 if iwd_in; then

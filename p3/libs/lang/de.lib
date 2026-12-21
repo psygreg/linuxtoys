@@ -288,3 +288,6 @@ _biometry_verify_help="Berühre den Fingerabdrucksensor, um den registrierten Fi
 _biometry_verify_failed="Die Fingerabdruck-Überprüfung ist fehlgeschlagen. Führe diese Funktion erneut aus, um es noch einmal zu versuchen oder einen anderen Finger zu registrieren."
 _biometry_success="Fingerabdruck erfolgreich registriert und überprüft."
 _cachykrn_cpu_v3_required="Der CachyOS-Kernel setzt eine x86-64-v3-kompatible CPU voraus, aber dieser Computer unterstützt diesen Befehlssatz nicht. Eine Installation könnte verhindern, dass der Standard-Booteintrag startet, daher wurde die Installation ohne Änderungen abgebrochen."
+
+# --- iNet Wireless Daemon (iwd.sh dialogs) ---
+_iwd_no_wifi_device="Kein WLAN-Gerät gefunden."

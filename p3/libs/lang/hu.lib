@@ -288,3 +288,6 @@ _biometry_verify_help="Érintse meg az ujjlenyomat-érzékelőt a regisztrált u
 _biometry_verify_failed="Az ujjlenyomat ellenőrzése sikertelen volt. Futtassa újra ezt a funkciót az újrapróbálkozáshoz vagy egy másik ujj regisztrálásához."
 _biometry_success="Az ujjlenyomat sikeresen regisztrálva és ellenőrizve."
 _cachykrn_cpu_v3_required="A CachyOS kernel x86-64-v3-kompatibilis processzort igényel, de ez a számítógép nem támogatja ezt az utasításkészletet. Telepítése megakadályozhatja az alapértelmezett rendszerbetöltési bejegyzés elindulását, ezért a telepítés módosítások nélkül leállt."
+
+# --- iNet Wireless Daemon (iwd.sh dialogs) ---
+_iwd_no_wifi_device="Nem található WiFi-eszköz."

@@ -288,3 +288,6 @@ _biometry_verify_help="Rör fingeravtryckssensorn för att verifiera det registr
 _biometry_verify_failed="Verifieringen av fingeravtryck misslyckades. Kör den här funktionen igen för att försöka igen eller registrera ett annat finger."
 _biometry_success="Fingeravtrycket registrerades och verifierades."
 _cachykrn_cpu_v3_required="CachyOS-kärnan kräver en x86-64-v3-kompatibel CPU, men den här datorn stöder inte den instruktionsuppsättningen. Att installera den kan hindra den förvalda startposten från att starta, så installationen stoppades utan ändringar."
+
+# --- iNet Wireless Daemon (iwd.sh dialogs) ---
+_iwd_no_wifi_device="Ingen WiFi-enhet hittades."

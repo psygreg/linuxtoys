@@ -287,3 +287,6 @@ _biometry_verify_help="Kayıtlı parmağı doğrulamak için parmak izi sensör�
 _biometry_verify_failed="Parmak izi doğrulaması başarısız oldu. Tekrar denemek veya başka bir parmak kaydetmek için bu özelliği yeniden çalıştırın."
 _biometry_success="Parmak izi başarıyla kaydedildi ve doğrulandı."
 _cachykrn_cpu_v3_required="CachyOS çekirdeği x86-64-v3 uyumlu bir CPU gerektirir, ancak bu bilgisayar bu komut setini desteklemiyor. Kurulması varsayılan önyükleme girişinin başlamasını engelleyebilir, bu yüzden kurulum hiçbir değişiklik yapılmadan durduruldu."
+
+# --- iNet Wireless Daemon (iwd.sh dialogs) ---
+_iwd_no_wifi_device="WiFi cihazı bulunamadı."

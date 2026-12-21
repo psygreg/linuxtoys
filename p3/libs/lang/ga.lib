@@ -288,3 +288,6 @@ _biometry_verify_help="Teagmhaigh an braiteoir méarlorg chun an mhéar chlárai
 _biometry_verify_failed="Theip ar fhíorú an mhéarlorg. Rith an ghné seo arís chun triail eile a bhaint as nó chun méar eile a chlárú."
 _biometry_success="Cláraíodh agus fíoraíodh an méarlorg go rathúil."
 _cachykrn_cpu_v3_required="Teastaíonn LAP x86-64-v3 atá comhoiriúnach ó eithne CachyOS, ach ní thacaíonn an ríomhaire seo leis an tacar treoracha sin. D'fhéadfadh a shuiteáil cosc a chur ar an iontráil tosaithe réamhshocraithe tosú, mar sin cuireadh stop leis an suiteáil gan athruithe."
+
+# --- iNet Wireless Daemon (iwd.sh dialogs) ---
+_iwd_no_wifi_device="Níor aimsíodh aon ghléas WiFi."
