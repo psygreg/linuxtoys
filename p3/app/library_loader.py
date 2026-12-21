@@ -519,7 +519,7 @@ def _refresh_cold_appstream_catalog():
     published catalog.json. On a fresh install that generation can be cold
     (never built) or a starter generation without Flathub — every non-Flatpak-
     primary host, including NixOS, which seeds Nixpkgs instead — so Flathub
-    component ids such as it.mijorus.gearlever cannot resolve, and a newly
+    component ids such as org.mozilla.firefox cannot resolve, and a newly
     configured Flathub remote may not even have its local AppStream database
     populated yet. refresh_cache() handles all of this (including
     _refresh_missing_flatpak_appstream), so one synchronous refresh makes CLI

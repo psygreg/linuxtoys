@@ -807,9 +807,8 @@ def appstream_removable(script_info, executed_names=None):
 # --- Provider dependency protection -----------------------------------------
 #
 # Some features install OTHER software the user may keep around: Homebrew
-# (brew.sh), the Flathub remote (flathub.sh), Snapcraft (snap.sh), the Paru AUR
-# helper (sys/sysadm/paru.sh) and Gear Lever (AppStream, used for AppImage
-# integration on systemd systems). Such a feature is still tracked as installed
+# (brew.sh), the Flathub remote (flathub.sh), Snapcraft (snap.sh), and the Paru
+# AUR helper (sys/sysadm/paru.sh). Such a feature is still tracked as installed
 # as usual, but its removal is blocked while anything installed through it
 # remains.
 
@@ -821,8 +820,6 @@ _PROVIDER_DEPENDENCIES = {
     "snap": "snap",
     "snapcraft": "snap",
     "paru": "aur",
-    "it.mijorus.gearlever": "appimage",
-    "gear lever": "appimage",
 }
 
 

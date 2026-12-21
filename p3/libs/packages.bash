@@ -3119,47 +3119,6 @@ _gearlever_filter_output () {
     ' || true
 }
 
-# Install the Gear Lever Flatpak. Prefer the AppStream-driven call_script path
-# (it records the transaction), but verify the result and fall back to a direct
-# Flatpak install when the catalog cannot resolve the Flathub component (cold or
-# starter-only catalogs on a fresh install). Never report success unless the
-# Flatpak is actually installed afterwards.
-_pkg_appimage_install_gearlever () {
-    local scope
-
-    # Best-effort catalog path; its exit status alone is not proof of install.
-    call_script it.mijorus.gearlever || true
-
-    _pkg_appimage_gearlever_installed && return 0
-
-    # Direct install: same mechanism pkg_flat/install.sh use, independent of the
-    # AppStream catalog. Reuse the Flathub remote that is already configured.
-    if flatpak remote-list --user 2>/dev/null | grep -q flathub; then
-        scope="--user"
-    elif flatpak remote-list --system 2>/dev/null | grep -q flathub; then
-        scope="--system"
-    else
-        call_script flathub || true
-        if flatpak remote-list --user 2>/dev/null | grep -q flathub; then
-            scope="--user"
-        elif flatpak remote-list --system 2>/dev/null | grep -q flathub; then
-            scope="--system"
-        fi
-    fi
-
-    if [[ -n "${scope:-}" ]]; then
-        if [[ "$scope" == "--user" ]]; then
-            flatpak install --or-update --user -y flathub it.mijorus.gearlever || \
-                sudo_ flatpak install --or-update --system -y flathub it.mijorus.gearlever || true
-        else
-            sudo_ flatpak install --or-update --system -y flathub it.mijorus.gearlever || \
-                flatpak install --or-update --user -y flathub it.mijorus.gearlever || true
-        fi
-    fi
-
-    _pkg_appimage_gearlever_installed
-}
-
 # Gear Lever's CLI confirms each integration by printing the final destination
 # path ("<path> was integrated successfully"). Its integration folder is a user
 # setting ("AppImage location"), so it does not have to be LinuxToys' managed
@@ -3317,7 +3276,7 @@ _pkg_appimage_gearlever_new_paths () {
 
 # Staging root for AppImage inputs handed to Gear Lever. pkg_appimage receives
 # a path inside the AppStream runner's TemporaryDirectory, which must survive
-# the (potentially long) Gear Lever installation before it can be integrated.
+# the (potentially long) Gear Lever integration before it can complete.
 # A private copy under the user's cache keeps the integration source stable,
 # remains readable inside Gear Lever's Flatpak sandbox, and lets the LinuxToys
 # fallback still run when Gear Lever rejects the file.
@@ -3588,6 +3547,76 @@ fuse2_deb_update () {
     return 0
 }
 
+# Integrate an AppImage desktop entry using metadata extracted from the file
+# itself; when extraction is unavailable or unusable, use the catalog-backed
+# desktop_shortcut. Args: absolute AppImage path, app id (empty -> basename).
+_pkg_appimage_desktop_shortcut () {
+    local appimage="${1:-}"
+    local safe_id="${2:-}"
+    [[ -n "$appimage" && "$appimage" == /* ]] || return 1
+
+    safe_id="${safe_id,,}"
+    [[ -n "$safe_id" ]] || safe_id="${appimage##*/}"
+    safe_id=$(printf '%s' "$safe_id" | tr -cs 'a-z0-9._-' '-' | sed 's/^-*//; s/-*$//')
+    [[ -n "$safe_id" ]] || safe_id="application"
+
+    local icon_dir="$HOME/.local/share/linuxtoys/icons/$safe_id"
+    mkdir -p -- "$icon_dir" || return 1
+
+    local meta_file="" meta_desktop=""
+    local key value
+    if [[ -f "$SCRIPT_DIR/app/appimage_integration.py" ]]; then
+        meta_file=$(mktemp "${TMPDIR:-/tmp}/linuxtoys-appimage-meta.XXXXXX" 2>/dev/null) || meta_file=""
+        if [[ -n "$meta_file" ]] && python3 "$SCRIPT_DIR/app/appimage_integration.py" \
+                extract "$appimage" "$icon_dir" > "$meta_file" 2>/dev/null; then
+            while IFS= read -r -d '' key && IFS= read -r -d '' value; do
+                case "$key" in
+                    desktop_path) meta_desktop="$value" ;;
+                esac
+            done < "$meta_file"
+        else
+            meta_desktop=""
+        fi
+    fi
+    if [[ -n "$meta_file" ]]; then
+        rm -f -- "$meta_file" 2>/dev/null || true
+    fi
+
+    local desktop_file="$HOME/.local/share/applications/linuxtoys-${safe_id}.desktop"
+    local desktop_tmp="" installed=0
+    if [[ -n "$meta_desktop" && -r "$meta_desktop" ]] &&
+        mkdir -p -- "$HOME/.local/share/applications" 2>/dev/null; then
+        desktop_tmp="${desktop_file%.desktop}.tmp.$$.desktop"
+        if cp -f -- "$meta_desktop" "$desktop_tmp" 2>/dev/null &&
+            chmod 0644 -- "$desktop_tmp" 2>/dev/null &&
+            { ! command -v desktop-file-validate >/dev/null 2>&1 ||
+              desktop-file-validate "$desktop_tmp" >/dev/null 2>&1; }; then
+            mv -f -- "$desktop_tmp" "$desktop_file" && installed=1
+        else
+            printf "W: Extracted desktop entry for '%s' is invalid; using LinuxToys metadata.\n" \
+                "${appimage##*/}" >&2
+        fi
+    fi
+    if [[ -n "$desktop_tmp" ]]; then
+        rm -f -- "$desktop_tmp" 2>/dev/null || true
+    fi
+
+    if [[ $installed -eq 1 ]]; then
+        if command -v update-desktop-database >/dev/null 2>&1; then
+            update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
+        fi
+        return 0
+    fi
+
+    # Legacy path: catalog-supplied name/description/icon, including remote
+    # icon downloads. desktop_shortcut requires a non-empty app identity.
+    if [[ -n "${LINUXTOYS_APP_ID:-}" ]]; then
+        desktop_shortcut "\"$appimage\""
+    else
+        ( export LINUXTOYS_APP_ID="$safe_id"; desktop_shortcut "\"$appimage\"" )
+    fi
+}
+
 pkg_appimage () {
     [[ $# -gt 0 ]] || die "No AppImage files provided"
     _architecture_check files "$@"
@@ -3611,15 +3640,17 @@ pkg_appimage () {
     done
     set -- "${appimage_inputs[@]}"
     previous_appimage=$(_pkg_appimage_previous) || die "Failed to identify installed AppImage"
-    # No LinuxToys-owned copy: look for an existing Gear Lever installation.
-    if [[ -z "$previous_appimage" && -n "${LINUXTOYS_APP_NAME:-}" ]] && is_systemd; then
+    # No LinuxToys-owned copy: ask an already-installed Gear Lever about a
+    # previous installation (its CLI cannot be queried when it is absent).
+    if [[ -z "$previous_appimage" && -n "${LINUXTOYS_APP_NAME:-}" ]] &&
+        is_systemd && _pkg_appimage_gearlever_installed; then
         local gearlever_path
         gearlever_path=$(_pkg_appimage_gearlever_previous) || die "Failed to query Gear Lever AppImages"
         if [[ -n "$gearlever_path" ]]; then
             # Gear Lever's integration folder is a user setting; any absolute
             # path it lists is a real previous installation. The file is
-            # tracked by its name: pkg_appimage_rm resolves it through Gear
-            # Lever's listing when it is outside LinuxToys' ~/AppImages.
+            # tracked by its name: pkg_appimage_rm resolves it from desktop
+            # entries or, failing that, Gear Lever's listing.
             case "$gearlever_path" in
                 /*) previous_appimage="${gearlever_path##*/}" ;;
                 *) die "Gear Lever returned an unexpected AppImage path: $gearlever_path" ;;
@@ -3643,27 +3674,23 @@ pkg_appimage () {
             pkg_install fuse2;
         }
     }
-    # Resolve optional integration availability before removing a prior copy.
+    # Use Gear Lever only when already installed; never install it
+    # automatically. Otherwise LinuxToys integrates the AppImage itself.
     local _native_gearlever=0
-    if is_systemd; then
-        if _pkg_appimage_gearlever_installed; then
-            _native_gearlever=1
-        elif command -v flatpak >/dev/null 2>&1 &&
-             python3 "$SCRIPT_DIR/app/architecture_cli.py" flatpak flathub user it.mijorus.gearlever >/dev/null 2>&1; then
-            _native_gearlever=1
-        fi
+    if is_systemd && _pkg_appimage_gearlever_installed; then
+        _native_gearlever=1
     fi
     if [[ -n "$previous_appimage" ]]; then
         [[ $# -eq 1 ]] || die "Cannot map multiple new AppImages to one installed AppImage"
         [[ "$1" != "$(realpath -- "$HOME/AppImages/$previous_appimage")" ]] || die "Update input is the installed AppImage itself"
     fi
 
-    # Stage the inputs before any long-running step. The AppStream runner owns
-    # the downloaded file through a TemporaryDirectory and Gear Lever can take
-    # minutes to install on a fresh system; if that directory is removed in the
-    # meantime, Gear Lever would reject a path that no longer exists and the
-    # fallback would have no file to copy. The staged copies are removed at the
-    # end of this function (or by the prune above after an interruption).
+    # Stage the inputs before handing them to an already-installed Gear Lever.
+    # The AppStream runner owns the downloaded file through a
+    # TemporaryDirectory; if it disappears while Gear Lever is integrating a
+    # large file, the staged copy keeps the path valid and the LinuxToys
+    # fallback still has a file to copy. Staged copies are removed at the end
+    # of this function (or by the prune above after an interruption).
     local -a _staged_inputs=() _stage_dirs=()
     local _stage_dir
     if is_systemd && [[ $_native_gearlever -eq 1 ]]; then
@@ -3701,13 +3728,10 @@ pkg_appimage () {
     local _gearlever_before _gearlever_listing_ok _integration_failed=0
     local output=""
 
-    # Prefer Gear Lever on systemd systems. If it cannot inspect/integrate an
-    # otherwise valid AppImage, fall back to LinuxToys' own simple integration.
+    # Prefer Gear Lever on systemd systems only when it is already installed;
+    # never install it automatically. If it cannot integrate an otherwise valid
+    # AppImage, LinuxToys' own integration below handles the file instead.
     if is_systemd && [[ $_native_gearlever -eq 1 ]]; then
-        if ! _pkg_appimage_gearlever_installed; then
-            info "$gearlevermsg"
-            _pkg_appimage_install_gearlever
-        fi
         _fallback_files=()
         # Gear Lever's CLI dispatch (Cli.from_options) only recognizes an
         # option passed as the FIRST argument: `--yes --integrate FILE`
@@ -3850,9 +3874,9 @@ pkg_appimage () {
         fi
     fi
 
-    # Minimal fallback/non-systemd integration. Repository metadata already
-    # supplies the application name, description and icon, so desktop_shortcut
-    # can create a consistent launcher without extracting AppImage metadata.
+    # Minimal fallback/non-systemd integration. Prefer embedded AppImage
+    # metadata (desktop entry and icon); when extraction is unavailable, use
+    # the catalog-supplied name, description and icon through desktop_shortcut.
     set -- "${_fallback_files[@]}"
     for appimage_file in "$@"; do
         [[ -f "$appimage_file" ]] || fatal "AppImage file not found: $appimage_file"
@@ -3868,7 +3892,7 @@ pkg_appimage () {
         # Keep the desktop launcher bound to the AppImage's absolute path, while
         # exposing a stable LinuxToys app-ID command through ~/.local/bin.
         path_link --useappid "$target_appimage"
-        desktop_shortcut "\"$target_appimage\""
+        _pkg_appimage_desktop_shortcut "$target_appimage" "${LINUXTOYS_APP_ID:-}"
         _append_transmap "appimage $appimage_basename"
     done
 
@@ -3906,7 +3930,7 @@ _pkg_appimage_cleanup_artifacts () {
 
     local applications_dir="$HOME/.local/share/applications"
     if [[ -d "$applications_dir" ]]; then
-        local desktop_file exec_line icon_value
+        local desktop_file exec_line icon_value icon_parent
         for desktop_file in "$applications_dir"/*.desktop; do
             [[ -f "$desktop_file" ]] || continue
             exec_line=$(sed -n 's/^Exec=//p' "$desktop_file" | head -n1) || true
@@ -3918,12 +3942,18 @@ _pkg_appimage_cleanup_artifacts () {
             [[ "$exec_line" == *"$target_path"* ||
                "$exec_line" == *"/$appimage_file"* ]] || continue
 
-            # Fallback integration persists icons in a dedicated per-app
-            # directory; dropping the desktop file orphans them.
+            # Integrated icons live under a dedicated per-app directory (now
+            # nested one level below ~/.local/share/linuxtoys/icons); dropping
+            # the desktop file must not orphan them. Never touch icons itself.
             icon_value=$(sed -n 's/^Icon=//p' "$desktop_file" | head -n1) || true
-            if [[ "$icon_value" == "$HOME/.local/share/linuxtoys/icons"/* \
-                && "$icon_value" != "$HOME/.local/share/linuxtoys/icons" ]]; then
-                rm -rf -- "$icon_value" 2>/dev/null || true
+            if [[ "$icon_value" == "$HOME/.local/share/linuxtoys/icons/"* ]]; then
+                icon_parent="${icon_value%/*}"
+                if [[ "$icon_parent" == "$HOME/.local/share/linuxtoys/icons" ]]; then
+                    # Legacy flat icon file directly under icons/.
+                    rm -f -- "$icon_value" 2>/dev/null || true
+                elif [[ "$icon_parent" == "$HOME/.local/share/linuxtoys/icons/"* ]]; then
+                    rm -rf -- "$icon_parent" 2>/dev/null || true
+                fi
             fi
             rm -f -- "$desktop_file" 2>/dev/null || true
 
@@ -3933,6 +3963,52 @@ _pkg_appimage_cleanup_artifacts () {
         done
     fi
     return 0
+}
+
+# Resolve an installed AppImage from desktop entries written by either
+# LinuxToys or Gear Lever. Prints the first absolute Exec/TryExec path that
+# ends in the given bare AppImage filename.
+_pkg_appimage_path_from_desktop () {
+    local bare_name="${1:-}"
+    [[ -n "$bare_name" && "$bare_name" != */* ]] || return 1
+    local applications_dir="$HOME/.local/share/applications"
+    [[ -d "$applications_dir" ]] || return 1
+    python3 - "$applications_dir" "$bare_name" <<'PY'
+import glob
+import os
+import shlex
+import sys
+
+applications_dir, bare_name = sys.argv[1], sys.argv[2]
+for desktop_file in sorted(glob.glob(os.path.join(applications_dir, "*.desktop"))):
+    try:
+        with open(desktop_file, encoding="utf-8", errors="replace") as handle:
+            lines = handle.readlines()
+    except OSError:
+        continue
+    for line in lines:
+        if not (line.startswith("Exec=") or line.startswith("TryExec=")):
+            continue
+        value = line.split("=", 1)[1].strip()
+        try:
+            tokens = shlex.split(value, posix=True)
+        except ValueError:
+            tokens = value.split()
+        candidates = []
+        for token in tokens:
+            candidates.append(token)
+            if "=" in token and not token.startswith("/"):
+                candidates.append(token.split("=", 1)[1])
+        for candidate in candidates:
+            if (
+                candidate.startswith("/")
+                and os.path.basename(candidate) == bare_name
+                and os.path.exists(candidate)
+            ):
+                print(candidate)
+                sys.exit(0)
+sys.exit(1)
+PY
 }
 
 pkg_appimage_rm () {
@@ -3989,11 +4065,14 @@ pkg_appimage_rm () {
             _names+=("$appimage_file")
             continue
         fi
-        # Gear Lever's integration folder is a user setting (its default is
-        # ~/AppImages, but any configured folder — e.g. ~/Appimages — can
-        # hold the integrated file), so a record pointing outside LinuxToys'
-        # managed folder must be resolved through Gear Lever's own listing.
-        _resolved=$(_pkg_appimage_gearlever_lookup "$appimage_file")
+        # Desktop entries left by LinuxToys or Gear Lever carry the absolute
+        # AppImage path in Exec/TryExec, even with a custom integration folder.
+        _resolved=$(_pkg_appimage_path_from_desktop "$appimage_file" 2>/dev/null || true)
+        # Older Gear Lever records may only be resolvable through its own
+        # listing; querying its CLI is pointless when it is not installed.
+        if [[ -z "$_resolved" ]] && _pkg_appimage_gearlever_installed; then
+            _resolved=$(_pkg_appimage_gearlever_lookup "$appimage_file")
+        fi
         if [[ -n "$_resolved" ]]; then
             _targets+=("$_resolved")
             _names+=("$appimage_file")
