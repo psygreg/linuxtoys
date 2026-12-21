@@ -169,10 +169,12 @@ _NVIDIA_LIB_PATTERNS = (
     "libEGL_nvidia.so*",
     "libnvidia-glcore.so*",
 )
-# Keep in sync with bundle_format in p3/libs/nix-gpu32.bash. Format 5 excludes
-# the host VA-API/VDPAU loaders so the Nix application's own patched copies
-# search the bundle instead of the distribution's driver directories.
-_GPU32_BUNDLE_FORMAT = "5"
+# Keep in sync with bundle_format in p3/libs/nix-gpu32.bash. Format 6 excludes
+# the host VA-API/VDPAU loaders so the Nix application's patched copies search
+# the bundle instead of the distribution's driver directories. It also drops
+# nvidia-settings' GTK plugin (libnvidia-gtk3) and matches only exact core glibc
+# SONAMEs, so dependencies such as libmount/libcairo/libcrypto are bundled.
+_GPU32_BUNDLE_FORMAT = "6"
 _GPU32_BUNDLE_ROOT = Path("/var/lib/linuxtoys/nix-graphics-32")
 _GPU32_RUNTIME = Path("/run/opengl-driver-32")
 _GPU32_SERVICE = Path("/etc/systemd/system/linuxtoys-nix-graphics.service")

@@ -1551,7 +1551,7 @@ _nix_cleanup_gpu_env() {
 
 # Nix packages on a non-NixOS host load the host GPU stack through Home
 # Manager's genericLinux GPU target. NixOS already provides /run/opengl-driver,
-# and gregOS links its custom driver stack there itself.
+# and gregOS bind-mounts its own driver bundle there.
 nix_gpu_supported() {
     nix_is_nixos && return 1
     if declare -F is_gregos >/dev/null 2>&1 && is_gregos; then
@@ -1669,6 +1669,162 @@ _nix_migrate_gpu_modules() {
         fi
     fi
     return 0
+}
+
+_nix_gpu_module_obsolete() {
+    local module
+    module=$(_nix_hm_module)
+    [ -f "$module" ] || return 1
+    grep -qsE '(^|[[:space:]{;])(targets\.genericLinux\.)?gpu\.enable[[:space:]]*=[[:space:]]*(lib\.)?(mkDefault[[:space:]]+|mkForce[[:space:]]+)?true' "$module" \
+        && return 0
+    grep -qF './linuxtoys-nvidia.nix' "$module" \
+        && return 0
+    grep -qF './linuxtoys-gpu-offload.nix' "$module"
+}
+
+_nix_gpu_refresh_unit_files() {
+    local unit_dir="$1"
+    printf '%s\n' \
+        "$unit_dir/linuxtoys-nix-gpu-refresh.service" \
+        "$unit_dir/graphical-session.target.wants/linuxtoys-nix-gpu-refresh.service" \
+        "$unit_dir/default.target.wants/linuxtoys-nix-gpu-refresh.service"
+}
+
+_nix_gpu_setup_obsolete() {
+    nix_gpu_supported && return 1
+    _nix_gpu_module_obsolete && return 0
+    local p unit_dir target
+    for p in \
+        /etc/tmpfiles.d/non-nixos-gpu.conf \
+        /etc/systemd/system/non-nixos-gpu.service \
+        /etc/systemd/system/multi-user.target.wants/non-nixos-gpu.service \
+        /etc/systemd/system/default.target.wants/non-nixos-gpu.service \
+        /nix/var/nix/gcroots/non-nixos-gpu.conf \
+        /nix/var/nix/gcroots/non-nixos-gpu.service \
+        /etc/systemd/system/linuxtoys-nix-graphics.service \
+        /var/lib/linuxtoys/nix-graphics-32 \
+        /var/lib/linuxtoys/nix-gpu32 \
+        /usr/local/lib/linuxtoys/nix-gpu32 \
+        /etc/environment.d/90-linuxtoys-nix-graphics.conf \
+        /etc/profile.d/90-linuxtoys-nix-graphics.sh; do
+        [ -e "$p" ] || [ -L "$p" ] || continue
+        return 0
+    done
+    _nix_gpu_env_polluted && return 0
+    if [ -L /run/opengl-driver ]; then
+        target=$(readlink -f -- /run/opengl-driver 2>/dev/null) || target=""
+        case "$target" in
+            *-non-nixos-gpu|*-non-nixos-gpu/*) return 0 ;;
+        esac
+    fi
+    unit_dir="${LINUXTOYS_NIX_GPU_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}"
+    while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        [ -e "$p" ] || [ -L "$p" ] || continue
+        return 0
+    done < <(_nix_gpu_refresh_unit_files "$unit_dir")
+    return 1
+}
+
+_nix_cleanup_obsolete_gpu_setup() {
+    nix_gpu_supported && return 0
+    declare -F sudo_ >/dev/null 2>&1 || return 1
+    local rc=0 daemon_reload=0 runtime_changed=0 stale_unit=0 gpu32_artifact=0
+    local p unit_dir script target
+    if _nix_gpu_env_polluted; then
+        _nix_cleanup_gpu_env || rc=1
+    fi
+    unit_dir="${LINUXTOYS_NIX_GPU_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}"
+    while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        if [ -e "$p" ] || [ -L "$p" ]; then
+            stale_unit=1
+            break
+        fi
+    done < <(_nix_gpu_refresh_unit_files "$unit_dir")
+    if [ "$stale_unit" -eq 1 ]; then
+        if declare -F _nix_gpu_service_cli >/dev/null 2>&1; then
+            _nix_gpu_service_cli uninstall >/dev/null 2>&1 || true
+        fi
+        # Fallback for headless runs or a failed CLI invocation: these files
+        # belong to the invoking user, so remove any leftovers directly.
+        while IFS= read -r p; do
+            [ -n "$p" ] || continue
+            if [ -e "$p" ] || [ -L "$p" ]; then
+                rm -f -- "$p" || rc=1
+            fi
+        done < <(_nix_gpu_refresh_unit_files "$unit_dir")
+    fi
+    if [ -e /etc/systemd/system/non-nixos-gpu.service ] \
+        || [ -L /etc/systemd/system/non-nixos-gpu.service ]; then
+        if command -v systemctl >/dev/null 2>&1; then
+            sudo_ systemctl disable --now non-nixos-gpu.service >/dev/null 2>&1 || true
+        fi
+    fi
+    for p in \
+        /etc/tmpfiles.d/non-nixos-gpu.conf \
+        /etc/systemd/system/non-nixos-gpu.service \
+        /etc/systemd/system/multi-user.target.wants/non-nixos-gpu.service \
+        /etc/systemd/system/default.target.wants/non-nixos-gpu.service; do
+        if [ -e "$p" ] || [ -L "$p" ]; then
+            sudo_ rm -f -- "$p" || rc=1
+            case "$p" in
+                /etc/tmpfiles.d/*) ;;
+                *) daemon_reload=1 ;;
+            esac
+        fi
+    done
+    for p in \
+        /nix/var/nix/gcroots/non-nixos-gpu.conf \
+        /nix/var/nix/gcroots/non-nixos-gpu.service; do
+        if [ -e "$p" ] || [ -L "$p" ]; then
+            sudo_ rm -f -- "$p" || rc=1
+        fi
+    done
+    for p in \
+        /etc/systemd/system/linuxtoys-nix-graphics.service \
+        /var/lib/linuxtoys/nix-graphics-32 \
+        /var/lib/linuxtoys/nix-gpu32 \
+        /usr/local/lib/linuxtoys/nix-gpu32 \
+        /etc/environment.d/90-linuxtoys-nix-graphics.conf \
+        /etc/profile.d/90-linuxtoys-nix-graphics.sh; do
+        if [ -e "$p" ] || [ -L "$p" ]; then
+            gpu32_artifact=1
+            break
+        fi
+    done
+    script=$(_nix_gpu32_script)
+    if [ "$gpu32_artifact" -eq 1 ] && [ -r "$script" ]; then
+        sudo_ bash "$script" remove >/dev/null 2>&1 || rc=1
+        runtime_changed=1
+    fi
+    if [ -L /run/opengl-driver ]; then
+        target=$(readlink -f -- /run/opengl-driver 2>/dev/null) || target=""
+        case "$target" in
+            *-non-nixos-gpu|*-non-nixos-gpu/*)
+                sudo_ rm -f -- /run/opengl-driver || rc=1
+                runtime_changed=1
+                ;;
+        esac
+    fi
+    if [ "$runtime_changed" -eq 1 ] && command -v systemctl >/dev/null 2>&1 \
+        && systemctl cat gregos-nix-graphics.service >/dev/null 2>&1; then
+        sudo_ systemctl restart gregos-nix-graphics.service >/dev/null 2>&1 || true
+    fi
+    if [ "$daemon_reload" -eq 1 ] && command -v systemctl >/dev/null 2>&1; then
+        sudo_ systemctl daemon-reload >/dev/null 2>&1 || true
+    fi
+    return "$rc"
+}
+
+_nix_repair_obsolete_gpu_setup() {
+    nix_gpu_supported && return 0
+    local rc=0
+    if _nix_hm_paths_resolved 2>/dev/null && _nix_gpu_module_obsolete; then
+        _nix_rewrite_module home-manager || rc=1
+    fi
+    _nix_cleanup_obsolete_gpu_setup || rc=1
+    return "$rc"
 }
 
 nix_gpu64_setup_ready() {
@@ -2150,7 +2306,13 @@ _nix_ensure_gpu32_setup() {
 }
 
 _nix_ensure_gpu_setup() {
-    nix_gpu_supported || return 0
+    if ! nix_gpu_supported; then
+        if [ "${LINUXTOYS_NIX_DRY_RUN:-0}" != "1" ] && _nix_gpu_setup_obsolete; then
+            _nix_repair_obsolete_gpu_setup \
+                || printf 'Warning: could not remove the obsolete non-NixOS Nix GPU integration.\n' >&2
+        fi
+        return 0
+    fi
     if [ "${LINUXTOYS_NIX_DRY_RUN:-0}" = "1" ]; then
         printf 'Skipping GPU setup (dry run).\n'
         return 0
@@ -3199,7 +3361,7 @@ nix_setup() {
     # Remove the legacy host-wide driver exports even if the rest of setup
     # cannot complete; they are what breaks host applications such as KWin.
     if [ "${LINUXTOYS_NIX_DRY_RUN:-0}" != "1" ] \
-        && nix_gpu_supported && _nix_gpu_env_polluted; then
+        && _nix_gpu_env_polluted; then
         _nix_cleanup_gpu_env \
             || printf 'Warning: could not remove the legacy Nix graphics environment overrides.\n' >&2
     fi
@@ -3470,6 +3632,9 @@ _nix_rebuild() {
     if nix_gpu_supported; then
         _nix_migrate_gpu_modules || return 1
     fi
+    if ! nix_gpu_supported && _nix_gpu_module_obsolete; then
+        _nix_rewrite_module "$scope" || return 1
+    fi
     # Older generated modules predate the base genericLinux target that
     # publishes the Home Manager profile's menu entries and icons. Upgrade them
     # before the switch so already-installed Nix apps become discoverable.
@@ -3521,6 +3686,10 @@ _nix_rebuild() {
     if [ "$rc" -ne 0 ]; then
         _nix_restore_user_nix_conf
     fi
+    if [ "$rc" -eq 0 ] && ! nix_gpu_supported && _nix_gpu_setup_obsolete; then
+        _nix_cleanup_obsolete_gpu_setup \
+            || printf 'Warning: could not remove the obsolete non-NixOS Nix GPU integration.\n' >&2
+    fi
     return "$rc"
 }
 
@@ -3571,8 +3740,13 @@ nix_update() {
     # Remove the legacy host-wide driver exports before any rebuild: they are
     # what made host applications such as KWin load the Nix driver copy.
     if [ "${LINUXTOYS_NIX_DRY_RUN:-0}" != "1" ] \
-        && nix_gpu_supported && _nix_gpu_env_polluted; then
+        && _nix_gpu_env_polluted; then
         _nix_cleanup_gpu_env || rc=1
+    fi
+    if [ "${LINUXTOYS_NIX_DRY_RUN:-0}" != "1" ] \
+        && ! nix_gpu_supported && _nix_gpu_setup_obsolete; then
+        _nix_repair_obsolete_gpu_setup \
+            || printf 'Warning: could not remove the obsolete non-NixOS Nix GPU integration.\n' >&2
     fi
     if [ "${LINUXTOYS_NIX_DRY_RUN:-0}" != "1" ] \
         && nix_gpu_supported && nix_gpu_configured; then
@@ -3848,7 +4022,7 @@ nix_subsystem_ensure() {
     _nix_resume_pending_dependencies || return $?
     _nix_ensure_host_tools jq git || return $?
     if [ "${LINUXTOYS_NIX_DRY_RUN:-0}" != "1" ] \
-        && nix_gpu_supported && _nix_gpu_env_polluted; then
+        && _nix_gpu_env_polluted; then
         _nix_cleanup_gpu_env \
             || printf 'Warning: could not remove the legacy Nix graphics environment overrides.\n' >&2
     fi

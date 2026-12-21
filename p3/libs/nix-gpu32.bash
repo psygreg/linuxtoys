@@ -69,7 +69,7 @@ env_dir="${LINUXTOYS_NIX_GPU32_ENV_DIR:-/etc/environment.d}"
 profile_file="${LINUXTOYS_NIX_GPU32_PROFILE:-/etc/profile.d/90-linuxtoys-nix-graphics.sh}"
 vulkan_icd_dir="${LINUXTOYS_NIX_GPU32_VULKAN_ICD_DIR:-/usr/share/vulkan/icd.d}"
 # Bump when the bundle layout changes so existing installations rebuild.
-bundle_format=5
+bundle_format=6
 
 case "${runtime}" in
     /run/?*|/tmp/?*) ;;
@@ -270,7 +270,10 @@ build_bundle() {
         return 1
     }
 
-    core_lib_re='^(libc|libm|libpthread|libdl|librt|libutil|libresolv|libanl|libnsl|libmvec|libnss_|ld-linux).*\.so'
+    # Anchor each glibc SONAME: broad libc*/libm* prefixes would swallow real
+    # dependencies such as libmount, libcairo and libcrypto, letting Nix apps
+    # mix host libraries into their runtime.
+    core_lib_re='^(libc|libm|libpthread|libdl|librt|libutil|libresolv|libanl|libnsl|libmvec)\.so|^libnss_.*\.so|^ld-linux.*\.so'
     loader_lib_re='^(libGL|libEGL|libGLESv1_CM|libGLESv2|libGLX|libGLdispatch|libOpenCL|libvulkan)\.so'
     # The VA-API/VDPAU loaders come from the Nix application's closure. Pulling
     # a host loader in as a driver dependency would shadow that copy and
@@ -319,8 +322,12 @@ build_bundle() {
         [ "$(elf_bits "${source}")" = "32" ] || return 0
         base="$(basename "${source}")"
         rel="${destdir}/${base}"
+        # Container-runtime integration or the nvidia-settings GTK plugin is
+        # not a graphics/compute driver. The GTK plugin would pull the host
+        # GTK/GLib/GIO stack into /run/opengl-driver-32/lib, where Nix apps can
+        # pick it up through addDriverRunpath's LD_LIBRARY_PATH entry.
         case "${base}" in
-            libnvidia-container*) return 0 ;;
+            libnvidia-container*|libnvidia-gtk3.so*) return 0 ;;
         esac
         # The VA-API/VDPAU loaders are not drivers. nixpkgs builds its libva
         # and libvdpau to search the NixOS driver paths in this bundle; a host
@@ -515,6 +522,12 @@ build_bundle() {
     if grep -qE '^lib/(libva|libvdpau)[.-]' "${bundle_root}/libs.list"; then
         warn "Host VA-API/VDPAU loaders leaked into the 32-bit graphics bundle:"
         grep -E '^lib/(libva|libvdpau)[.-]' "${bundle_root}/libs.list" >&2 || true
+        return 1
+    fi
+
+    if grep -qE '^lib/libnvidia-gtk3\.so' "${bundle_root}/libs.list"; then
+        warn "nvidia-settings GTK plugin leaked into the 32-bit graphics bundle:"
+        grep -E '^lib/libnvidia-gtk3\.so' "${bundle_root}/libs.list" >&2 || true
         return 1
     fi
 

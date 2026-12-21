@@ -189,13 +189,15 @@ def install(session_env=None):
 
 
 def uninstall():
-    """Disable and remove the user unit; no root required."""
-    if shutil.which("systemctl") is None:
-        return False, "systemctl is not available on this system."
-    _output, error = _systemctl("disable", UNIT_NAME)
-    if error and "No such file" not in error and "not loaded" not in error.lower() \
-            and "does not exist" not in error.lower():
-        return False, error
+    """Disable and remove the user unit; no root required.
+
+    Cleanup also works from headless/no-bus sessions: systemctl failures are
+    ignored as long as the unit files are removed.
+    """
+    has_systemctl = shutil.which("systemctl") is not None
+    if has_systemctl:
+        # Best-effort disable; a missing or inactive unit is fine here.
+        _systemctl("disable", UNIT_NAME)
     try:
         os.unlink(user_unit_path())
     except FileNotFoundError:
@@ -212,9 +214,9 @@ def uninstall():
             pass
         except OSError as error:
             return False, f"could not remove {wants}: {error}"
-    _output, error = _systemctl("daemon-reload")
-    if error:
-        return False, error
+    if has_systemctl:
+        # Best-effort reload; a headless setup has no running user manager.
+        _systemctl("daemon-reload")
     return True, ""
 
 
@@ -288,6 +290,14 @@ def _refresh_lock():
     return handle
 
 
+def _stale_unit_installed() -> bool:
+    """True when the unit file or either wants symlink is still present."""
+    paths = [user_unit_path()]
+    for target in ("graphical-session.target.wants", "default.target.wants"):
+        paths.append(os.path.join(user_unit_dir(), target, UNIT_NAME))
+    return any(os.path.lexists(path) for path in paths)
+
+
 def refresh() -> int:
     """Refresh the LinuxToys Nix GPU integration when it is actually stale."""
     if os.geteuid() == 0:
@@ -295,6 +305,10 @@ def refresh() -> int:
     if not nix_catalog.enabled():
         return 0
     if not nix_catalog.gpu_setup_required():
+        # A unit left behind by a misdetected non-GregOS setup should remove
+        # itself once the host no longer needs the genericLinux GPU integration.
+        if _stale_unit_installed():
+            uninstall()
         return 0
     if not nix_catalog.home_manager_available():
         return 0

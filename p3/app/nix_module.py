@@ -56,6 +56,17 @@ _GENERATED_BINDINGS = {
     "targets.genericLinux.gpu.enable",
 }
 
+# The renderer emits these only for hosts with genericLinux GPU support. Other
+# platforms omit them, so merges must not carry stale copies back in.
+_GENERATED_GPU_IMPORTS = frozenset(
+    {
+        "./linuxtoys-nvidia.nix",
+        "linuxtoys-nvidia.nix",
+        "./linuxtoys-gpu-offload.nix",
+        "linuxtoys-gpu-offload.nix",
+    }
+)
+
 
 @dataclass
 class Binding:
@@ -555,8 +566,12 @@ def merge_module(rendered: str, existing: str) -> str:
 
     replacements: list[tuple[int, int, str]] = []
 
+    # GPU imports are renderer-owned: hosts without genericLinux support omit
+    # them, so stale ones from a prior misdetection must not be preserved.
     extra_imports = [
-        item for item in previous_imports if item not in target.imports
+        item
+        for item in previous_imports
+        if item not in target.imports and item not in _GENERATED_GPU_IMPORTS
     ]
     if extra_imports:
         imports_binding = target.imports_binding
