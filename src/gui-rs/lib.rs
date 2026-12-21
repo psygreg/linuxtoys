@@ -366,6 +366,10 @@ fn fetch_remote_data(source: &str, kind: RemoteSourceKind) -> Result<Vec<u8>, St
 }
 
 fn apply_image_pixbuf(image: &gtk::Image, pixbuf: &Pixbuf) {
+    if let Some(frame_key) = screenshot_frame_key_for_image(image) {
+        apply_screenshot_pixbuf(frame_key, Some(pixbuf.clone()));
+        return;
+    }
     image.set_from_pixbuf(Some(pixbuf));
 }
 
@@ -4858,7 +4862,6 @@ pub unsafe extern "C" fn lt_gui_populate_screenshot_chrome(
 // ---------------------------------------------------------------------------
 
 mod width_neutral_widgets {
-    use super::*;
     use glib::subclass::prelude::*;
     use gtk::subclass::prelude::*;
 
@@ -5134,6 +5137,12 @@ fn fit_screenshot_frame(frame_key: usize, allocation_width: i32) {
         }
     }
     if width <= 1 {
+        SCREENSHOT_SLIDES.with(|slides| {
+            if let Some(slide) = slides.borrow_mut().get_mut(&frame_key) {
+                slide.display_size = None;
+            }
+        });
+        image.set_from_pixbuf(Some(&master));
         return;
     }
     let available_width = (width - 4).max(1);
@@ -5333,6 +5342,19 @@ fn on_screenshot_stack_visible_changed(stack_key: usize, name: &str) {
     }
 }
 
+fn screenshot_frame_key_for_image(image: &gtk::Image) -> Option<usize> {
+    let image_ptr = image.as_ptr() as usize;
+    SCREENSHOT_SLIDES.with(|slides| {
+        slides.borrow().iter().find_map(|(frame_key, slide)| {
+            slide
+                .image
+                .upgrade()
+                .is_some_and(|candidate| candidate.as_ptr() as usize == image_ptr)
+                .then_some(*frame_key)
+        })
+    })
+}
+
 fn apply_screenshot_pixbuf(frame_key: usize, pixbuf: Option<Pixbuf>) {
     let fitting = SCREENSHOT_SLIDES.with(|slides| {
         let mut slides = slides.borrow_mut();
@@ -5381,9 +5403,6 @@ fn register_screenshot_frame(
     });
     frame.connect_size_allocate(move |_, allocation| {
         on_screenshot_frame_allocated(frame_key, allocation.width());
-    });
-    image.connect_notify_local(Some("pixbuf"), move |image, _| {
-        apply_screenshot_pixbuf(frame_key, image.pixbuf());
     });
     click_box.connect_realize(|widget| {
         if let Some(window) = widget.window() {
@@ -5497,6 +5516,8 @@ pub unsafe extern "C" fn lt_gui_build_screenshot_viewer(
         frame.set_hexpand(true);
         frame.style_context().add_class("linuxtoys-screenshot-frame");
         let overlay = gtk::Overlay::new();
+        overlay.set_hexpand(true);
+        overlay.set_vexpand(true);
         let image = gtk::Image::new();
         image.set_halign(gtk::Align::Center);
         image.set_valign(gtk::Align::Center);
