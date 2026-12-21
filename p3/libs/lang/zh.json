@@ -924,7 +924,6 @@
   "media_adult_desc": "专为成年人设计的媒体应用程序。",
   "options_tab": "选项",
   "adult_content_toggle": "启用成人内容（18+）",
-  "adult_content_toggle_desc": "显示仅限成人的子类别和应用程序。成人内容默认隐藏。",
   "adult_content_confirm_title": "启用成人内容？",
   "adult_content_confirm_message": "成人内容包括仅供成年人使用的应用程序，其中可能含有露骨的性内容或其他成熟主题。只有年满 18 周岁且希望查看此类内容时才可继续。",
   "adult_content_confirm_enable": "启用成人内容",

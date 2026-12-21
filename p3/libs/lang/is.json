@@ -924,7 +924,6 @@
   "media_adult_desc": "Miðlaforrit eingöngu fyrir fullorðna.",
   "options_tab": "Valkostir",
   "adult_content_toggle": "Virkja efni fyrir fullorðna (18+)",
-  "adult_content_toggle_desc": "Sýna undirflokka og forrit sem eru eingöngu fyrir fullorðna. Efni fyrir fullorðna er sjálfgefið falið.",
   "adult_content_confirm_title": "Virkja efni fyrir fullorðna?",
   "adult_content_confirm_message": "Efni fyrir fullorðna felur í sér forrit sem eru ætluð eingöngu fullorðnum og geta innihaldið kynferðislegt efni eða önnur þroskuð málefni. Haldu áfram aðeins ef þú ert 18 ára eða eldri og vilt sjá þetta efni.",
   "adult_content_confirm_enable": "Virkja efni fyrir fullorðna",

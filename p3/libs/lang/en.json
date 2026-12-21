@@ -341,7 +341,6 @@
   "mcp_skill_installed": "Agent skill installed",
   "options_tab": "Options",
   "adult_content_toggle": "Enable adult content (18+)",
-  "adult_content_toggle_desc": "Show adult-only subcategories and applications. Adult content is hidden by default.",
   "adult_content_confirm_title": "Enable Adult Content?",
   "adult_content_confirm_message": "Adult content includes applications intended for adults only, which may contain sexually explicit material or other mature themes. Only continue if you are 18 or older and wish to see this content.",
   "adult_content_confirm_enable": "Enable Adult Content",

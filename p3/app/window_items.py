@@ -406,6 +406,9 @@ class ItemWidgetFactory:
 
         return {
             "name": adult_content.display_name(item_info.get("name", ""), item_info),
+            "name_markup": adult_content.display_name_markup(
+                item_info.get("name", ""), item_info
+            ),
             "icon_path": icon_path,
             "icon_name": icon_name,
             "badge_path": badge_path,
@@ -687,8 +690,8 @@ class ItemWidgetFactory:
 
         label = getattr(widget, "_featured_name_widget", None)
         if isinstance(label, Gtk.Label):
-            label.set_text(
-                adult_content.display_name(item_info.get("name", ""), item_info)
+            label.set_markup(
+                adult_content.display_name_markup(item_info.get("name", ""), item_info)
             )
 
         icon = getattr(widget, "_featured_icon_widget", None)

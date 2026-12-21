@@ -924,7 +924,6 @@
   "media_adult_desc": "Medieappar endast för vuxna.",
   "options_tab": "Alternativ",
   "adult_content_toggle": "Aktivera vuxeninnehåll (18+)",
-  "adult_content_toggle_desc": "Visa underkategorier och appar endast för vuxna. Vuxeninnehåll är dolt som standard.",
   "adult_content_confirm_title": "Aktivera vuxeninnehåll?",
   "adult_content_confirm_message": "Vuxeninnehåll omfattar appar avsedda endast för vuxna, som kan innehålla sexuellt explicita bilder eller andra mogna teman. Fortsätt bara om du är minst 18 år och vill se detta innehåll.",
   "adult_content_confirm_enable": "Aktivera vuxeninnehåll",

@@ -924,7 +924,6 @@
   "media_adult_desc": "Applications multimédias réservées aux adultes.",
   "options_tab": "Options",
   "adult_content_toggle": "Activer le contenu adulte (18+)",
-  "adult_content_toggle_desc": "Afficher les sous-catégories et applications réservées aux adultes. Le contenu adulte est masqué par défaut.",
   "adult_content_confirm_title": "Activer le contenu adulte ?",
   "adult_content_confirm_message": "Le contenu adulte comprend des applications destinées uniquement aux adultes, qui peuvent contenir du matériel sexuellement explicite ou d'autres thèmes matures. Ne continuez que si vous avez 18 ans ou plus et souhaitez voir ce contenu.",
   "adult_content_confirm_enable": "Activer le contenu adulte",

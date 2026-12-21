@@ -924,7 +924,6 @@
   "media_adult_desc": "Vain aikuisille tarkoitetut mediasovellukset.",
   "options_tab": "Valinnat",
   "adult_content_toggle": "Ota aikuissisältö käyttöön (18+)",
-  "adult_content_toggle_desc": "Näytä vain aikuisille tarkoitetut alaluokat ja sovellukset. Aikuissisältö on piilotettu oletuksena.",
   "adult_content_confirm_title": "Otetaanko aikuissisältö käyttöön?",
   "adult_content_confirm_message": "Aikuissisältöön kuuluu sovelluksia, jotka on tarkoitettu vain aikuisille ja jotka voivat sisältää seksuaalisesti eksplisiittistä materiaalia tai muita aikuisille suunnattuja aiheita. Jatka vain, jos olet vähintään 18-vuotias ja haluat nähdä tämän sisällön.",
   "adult_content_confirm_enable": "Ota aikuissisältö käyttöön",

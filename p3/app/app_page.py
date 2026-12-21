@@ -1429,10 +1429,8 @@ class AppPageView(Gtk.Box):
         if not license_name:
             return
 
-        name = GLib.markup_escape_text(
-            adult_content.display_name(
-                str(self.script_info.get("name", "") or ""), self.script_info
-            )
+        name = adult_content.display_name_markup(
+            str(self.script_info.get("name", "") or ""), self.script_info
         )
         license_markup = GLib.markup_escape_text(license_name)
         self._license_text = license_name

@@ -1911,7 +1911,7 @@ class AppstreamRunnerMixin:
     async def _run_plain_script_from_page(self, entry: dict) -> None:
         """Run a non-AppStream entry that has an app page."""
         button = InfoButton(
-            entry["name"],
+            adult_content.rich_display_name(entry["name"], entry),
             entry.get("description", ""),
             entry["path"],
             entry.get("is_script", True),
@@ -2539,7 +2539,7 @@ class AppstreamRunnerMixin:
             self.notify("✗ Script 'Paru' not found.", severity="warning")
             return
         button = InfoButton(
-            info["name"],
+            adult_content.rich_display_name(info["name"], info),
             info.get("description", ""),
             info["path"],
             True,

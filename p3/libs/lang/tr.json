@@ -924,7 +924,6 @@
   "media_adult_desc": "Yetişkinler için tasarlanmış medya uygulamaları.",
   "options_tab": "Seçenekler",
   "adult_content_toggle": "Yetişkin içeriğini etkinleştir (18+)",
-  "adult_content_toggle_desc": "Yalnızca yetişkinlere özel alt kategorileri ve uygulamaları göster. Yetişkin içeriği varsayılan olarak gizlidir.",
   "adult_content_confirm_title": "Yetişkin İçeriği Etkinleştirilsin mi?",
   "adult_content_confirm_message": "Yetişkin içeriği, yalnızca yetişkinler için tasarlanmış, cinsel açıdan açık materyal veya diğer olgun temaları içerebilen uygulamaları kapsar. Yalnızca 18 yaşından büyükseniz ve bu içeriği görmek istiyorsanız devam edin.",
   "adult_content_confirm_enable": "Yetişkin İçeriğini Etkinleştir",

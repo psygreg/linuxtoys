@@ -924,7 +924,6 @@
   "media_adult_desc": "Media-applicaties alleen voor volwassenen.",
   "options_tab": "Opties",
   "adult_content_toggle": "Inhoud voor volwassenen inschakelen (18+)",
-  "adult_content_toggle_desc": "Subcategorieën en applicaties alleen voor volwassenen tonen. Inhoud voor volwassenen is standaard verborgen.",
   "adult_content_confirm_title": "Inhoud voor volwassenen inschakelen?",
   "adult_content_confirm_message": "Inhoud voor volwassenen omvat applicaties die uitsluitend voor volwassenen zijn bedoeld en die seksueel expliciet materiaal of andere volwassen thema's kunnen bevatten. Ga alleen verder als je 18 jaar of ouder bent en deze inhoud wilt zien.",
   "adult_content_confirm_enable": "Inhoud voor volwassenen inschakelen",

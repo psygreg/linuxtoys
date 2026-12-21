@@ -13,6 +13,7 @@ import uuid
 import pyte
 from rich.text import Text
 from textual import events
+from textual.content import ContentText
 from textual.message import Message
 from textual.widget import Widget
 from textual.widgets import Button, Label, ListItem
@@ -104,7 +105,7 @@ class InfoButton(Button):
 
     def __init__(
         self,
-        label: str,
+        label: ContentText,
         description: str,
         path: str,
         is_script: bool,

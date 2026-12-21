@@ -1,11 +1,13 @@
 from pathlib import Path
 
 from rich.text import Text
-from textual import on, work
+from textual import events, on, work
 from textual.app import ComposeResult
-from textual.containers import Vertical, VerticalScroll
+from textual.css.query import NoMatches
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widget import Widget
 from textual.widgets import (
+    Button,
     Checkbox,
     Rule,
     Static,
@@ -49,14 +51,12 @@ def load_ansi_art(filename: str) -> Text:
 
 class AboutWidget(Widget):
     def compose(self) -> ComposeResult:
-        self._updating_adult_toggle = getattr(
-            self, "_updating_adult_toggle", False
-        )
+        self._adult_warning_active = False
         linuxtoys_art = load_ansi_art("linuxtoystui.ansi")
         compat_display = self._get_compat_display_string()
 
         with Vertical(id="about-container"):
-            with TabbedContent(initial="about"):
+            with TabbedContent(initial="about", id="about-tabs"):
                 with TabPane(
                     translations.get("about_tab", "About"),
                     id="about",
@@ -119,19 +119,43 @@ class AboutWidget(Widget):
                             id="adult-content-toggle",
                             value=adult_content.is_adult_content_enabled(),
                         )
-                        yield Static(
+            with Vertical(id="adult-content-warning"):
+                with Vertical(id="adult-content-warning-box"):
+                    yield Static(
+                        translations.get(
+                            "adult_content_confirm_title",
+                            "Enable Adult Content?",
+                        ),
+                        id="adult-content-warning-title",
+                    )
+                    yield Static(
+                        translations.get(
+                            "adult_content_confirm_message",
+                            "Adult content includes applications intended for "
+                            "adults only, which may contain sexually explicit "
+                            "material or other mature themes. Only continue if "
+                            "you are 18 or older and wish to see this content.",
+                        ),
+                        id="adult-content-warning-message",
+                    )
+                    with Horizontal(id="adult-content-warning-buttons"):
+                        yield Button(
                             translations.get(
-                                "adult_content_toggle_desc",
-                                "Show adult-only subcategories and applications. "
-                                "Adult content is hidden by default.",
+                                "adult_content_confirm_cancel", "Cancel"
                             ),
-                            classes="option-description",
+                            id="adult-warning-cancel",
+                        )
+                        yield Button(
+                            translations.get(
+                                "adult_content_confirm_enable",
+                                "Enable Adult Content",
+                            ),
+                            variant="warning",
+                            id="adult-warning-enable",
                         )
 
     @on(Checkbox.Changed, "#adult-content-toggle")
     def on_adult_content_toggle_changed(self, event: Checkbox.Changed) -> None:
-        if self._updating_adult_toggle:
-            return
         if event.checkbox.id != "adult-content-toggle":
             return
         if event.value == adult_content.is_adult_content_enabled():
@@ -142,24 +166,7 @@ class AboutWidget(Widget):
             self._notify_adult_content_preference()
             return
 
-        from .dialog_screen import AdultContentConsentDialog
-
-        self._updating_adult_toggle = True
-        self.app.push_screen(
-            AdultContentConsentDialog(),
-            callback=self._handle_adult_content_consent,
-        )
-
-    def _handle_adult_content_consent(self, confirmed: bool) -> None:
-        try:
-            if confirmed:
-                adult_content.set_adult_content_enabled(True)
-                self._notify_adult_content_preference()
-            else:
-                toggle = self.query_one("#adult-content-toggle", Checkbox)
-                toggle.value = False
-        finally:
-            self._updating_adult_toggle = False
+        self._show_adult_content_warning()
 
     def _notify_adult_content_preference(self) -> None:
         seen: set[int] = set()
@@ -176,6 +183,56 @@ class AboutWidget(Widget):
             )
             if callable(callback):
                 callback()
+
+    def _show_adult_content_warning(self) -> None:
+        self._adult_warning_active = True
+        self.query_one("#about-tabs").display = False
+        self.query_one("#adult-content-warning").display = True
+        self._set_panel_title(
+            translations.get(
+                "adult_content_confirm_title", "Enable Adult Content?"
+            )
+        )
+        self.query_one("#adult-warning-cancel").focus()
+
+    def _hide_adult_content_warning(self) -> None:
+        self._adult_warning_active = False
+        self.query_one("#adult-content-warning").display = False
+        self.query_one("#about-tabs").display = True
+        self._set_panel_title(
+            translations.get("about_title", "About LinuxToys")
+        )
+
+    def _set_panel_title(self, title: str) -> None:
+        try:
+            self.screen.query_one("#menu-panel").border_title = title
+        except NoMatches:
+            pass
+
+    def _cancel_adult_content_warning(self) -> None:
+        self._hide_adult_content_warning()
+        toggle = self.query_one("#adult-content-toggle", Checkbox)
+        toggle.value = False
+        toggle.focus()
+
+    @on(Button.Pressed, "#adult-warning-cancel")
+    def on_adult_warning_cancel_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self._cancel_adult_content_warning()
+
+    @on(Button.Pressed, "#adult-warning-enable")
+    def on_adult_warning_enable_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        adult_content.set_adult_content_enabled(True)
+        self._hide_adult_content_warning()
+        self._notify_adult_content_preference()
+        self.query_one("#adult-content-toggle", Checkbox).focus()
+
+    def on_key(self, event: events.Key) -> None:
+        if event.key == "escape" and self._adult_warning_active:
+            event.prevent_default()
+            event.stop()
+            self._cancel_adult_content_warning()
 
     def on_mount(self) -> None:
         self.query_one("#contributors-list").mount(

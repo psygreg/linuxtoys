@@ -20,6 +20,7 @@ class _ItemCardSpec(ctypes.Structure):
         ("checklist", ctypes.c_uint8),
         ("is_new", ctypes.c_uint8),
         ("category", ctypes.c_uint8),
+        ("name_markup", ctypes.c_char_p),
     ]
 
 
@@ -39,6 +40,7 @@ class _FeaturedLargeCardSpec(ctypes.Structure):
         ("badge_path", ctypes.c_char_p),
         ("is_new", ctypes.c_uint8),
         ("height", ctypes.c_int32),
+        ("name_markup", ctypes.c_char_p),
     ]
 
 
@@ -158,8 +160,8 @@ def _load():
         if path.is_file():
             lib = ctypes.CDLL(str(path))
             lib.lt_gui_abi_version.restype = ctypes.c_uint32
-            if lib.lt_gui_abi_version() != 25:
-                raise RuntimeError("Unsupported LinuxToys GUI Rust ABI (expected ABI 25)")
+            if lib.lt_gui_abi_version() != 26:
+                raise RuntimeError("Unsupported LinuxToys GUI Rust ABI (expected ABI 26)")
             lib.lt_gui_inspect_local_package.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t]
             lib.lt_gui_inspect_local_package.restype = ctypes.c_bool
             lib.lt_gui_stack_add_scrolled_flowbox.argtypes = [
@@ -490,6 +492,7 @@ def _native_spec(spec):
         str(spec.get("icon_path", "") or "").encode(),
         str(spec.get("icon_name", "") or "").encode(),
         str(spec.get("badge_path", "") or "").encode(),
+        str(spec.get("name_markup", "") or "").encode(),
     ]
     native = _ItemCardSpec(
         values[0], values[1], values[2], values[3],
@@ -498,6 +501,7 @@ def _native_spec(spec):
         int(bool(spec.get("checklist", False))),
         int(bool(spec.get("is_new", False))),
         int(bool(spec.get("category", False))),
+        values[4],
     )
     return native, values
 
@@ -617,9 +621,10 @@ def attach_featured_large_card(grid, spec, position, height):
         str(spec.get("icon_path", "") or "").encode(),
         str(spec.get("icon_name", "") or "").encode(),
         str(spec.get("badge_path", "") or "").encode(),
+        str(spec.get("name_markup", "") or "").encode(),
     ]
     native = _FeaturedLargeCardSpec(
-        *values, int(bool(spec.get("is_new", False))), int(height or 0),
+        *values[:5], int(bool(spec.get("is_new", False))), int(height or 0), values[5],
     )
 
     before = set(grid.get_children())

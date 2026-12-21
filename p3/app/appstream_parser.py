@@ -23,7 +23,7 @@ _NIX_RUNTIME_CACHE = {}  # (path, scopes, stat) -> Rust NixCatalog
 # Persistent acceleration cache for the final LinuxToys-ready AppStream entries.
 # catalog.json remains authoritative; this file is disposable and regenerated
 # whenever any input represented by the runtime cache key changes.
-RUNTIME_CACHE_SCHEMA = 51
+RUNTIME_CACHE_SCHEMA = 52
 RUNTIME_CACHE_PATH = appstream_cache.CACHE_DIR / "runtime-entries-rs.bin"
 
 # Most recent inputs used to build the live runtime catalog. This is process-local
@@ -84,6 +84,20 @@ APPSTREAM_CATEGORY_OVERRIDE = {
     "io.github.swordpuffin.rewaita": "theming",
     "gnome-tweaks": "theming"
 }
+
+# Developer-facing exceptions for adult classification. Match by AppStream ID,
+# Flatpak app ID, native package name or display name; a trailing .desktop is
+# ignored and matching is case-insensitive. Leave both sets empty in releases.
+# FORCE_OFF keeps entries with an adult rating/category (or false positives)
+# visible as ordinary apps. FORCE_ON applies the adult classification and
+# gating to entries that are targeted at adults without adult metadata.
+# When an entry is present in both sets, FORCE_OFF wins.
+#
+# Examples:
+#   APPSTREAM_ADULT_FORCE_OFF = {"org.example.RatedEighteenButSafe"}
+#   APPSTREAM_ADULT_FORCE_ON = {"org.example.AdultsOnlyUtility"}
+APPSTREAM_ADULT_FORCE_OFF = set()
+APPSTREAM_ADULT_FORCE_ON = { "net.krafting.Lovaflow" }
 
 # Developer-facing hard lock for applications that must use the system Flathub
 # installation. Match by AppStream/Flatpak application ID; a trailing .desktop
@@ -922,6 +936,13 @@ def _normalize_omit_key(value):
     return key
 
 
+def _adult_curation_keys(values):
+    """Normalize a manual adult-classification exception list."""
+    if isinstance(values, str):
+        values = (values,)
+    return {key for key in (_normalize_omit_key(value) for value in values) if key}
+
+
 def _appstream_omit_keys(host_keys=None):
     """Resolve APPSTREAM_OMIT to the flat omit-key set for this system.
 
@@ -1100,6 +1121,8 @@ def _runtime_catalog(
         nixos,
         tuple(sorted(_system_flatpak_lock_ids())),
         tuple(sorted(_appstream_omit_keys())),
+        tuple(sorted(_adult_curation_keys(APPSTREAM_ADULT_FORCE_OFF))),
+        tuple(sorted(_adult_curation_keys(APPSTREAM_ADULT_FORCE_ON))),
         scripts_dir,
         catalog_mtime,
         curated_signature,
@@ -1139,6 +1162,8 @@ def _runtime_catalog(
             "main_priority": MAIN_CATEGORY_PRIORITY,
             "generic_main_categories": GENERIC_MAIN_CATEGORIES,
             "overrides": APPSTREAM_CATEGORY_OVERRIDE,
+            "adult_force_off": sorted(_adult_curation_keys(APPSTREAM_ADULT_FORCE_OFF)),
+            "adult_force_on": sorted(_adult_curation_keys(APPSTREAM_ADULT_FORCE_ON)),
         }
         rust_cache_key = json.dumps({
             "schema": RUNTIME_CACHE_SCHEMA,

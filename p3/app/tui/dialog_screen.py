@@ -951,64 +951,6 @@ class AurConsentDialog(ModalScreen[bool]):
         self.dismiss(False)
 
 
-class AdultContentConsentDialog(ModalScreen[bool]):
-    """Ask for confirmation before enabling adult-only content.
-
-    Focus starts on Cancel, the safe choice. Dismisses with True on Enable,
-    and False on Cancel or Escape.
-    """
-
-    DEFAULT_CLASSES = "lt-modal"
-    BINDINGS = [
-        Binding("escape", "close", translations.get("script_runner_close", "Close"))
-    ]
-
-    def compose(self) -> ComposeResult:
-        with Vertical():
-            yield Label(
-                translations.get(
-                    "adult_content_confirm_title", "Enable Adult Content?"
-                ),
-                classes="dialog-title",
-            )
-            yield Static(
-                translations.get(
-                    "adult_content_confirm_message",
-                    "Adult content includes applications intended for adults "
-                    "only, which may contain sexually explicit material or "
-                    "other mature themes. Only continue if you are 18 or "
-                    "older and wish to see this content.",
-                ),
-                classes="dialog-text",
-            )
-            with Horizontal():
-                yield Button(
-                    translations.get("adult_content_confirm_cancel", "Cancel"),
-                    id="cancel",
-                )
-                yield Button(
-                    translations.get(
-                        "adult_content_confirm_enable", "Enable Adult Content"
-                    ),
-                    id="enable",
-                    variant="warning",
-                )
-
-    def on_mount(self) -> None:
-        self.query_one("#cancel", Button).focus()
-
-    @on(Button.Pressed)
-    def _pressed(self, event: Button.Pressed) -> None:
-        event.stop()
-        self.dismiss(event.button.id == "enable")
-
-    def action_close(self) -> None:
-        self.dismiss(False)
-
-    def action_cancel(self) -> None:
-        self.dismiss(False)
-
-
 class AurHelperDialog(ModalScreen[bool]):
     """Ask whether to install paru, the AUR helper, now.
 

@@ -217,10 +217,10 @@ def build_featured_big_card(item_info, height, translations=None):
         or item_info.get("id")
         or ""
     )
-    name = adult_content.display_name(name, item_info)
+    name = adult_content.display_name_markup(name, item_info)
     name_label = Gtk.Label()
     name_label.set_markup(
-        f"<span size=\"large\"><b>{GLib.markup_escape_text(str(name))}</b></span>"
+        f"<span size=\"large\"><b>{name}</b></span>"
     )
     name_label.set_halign(Gtk.Align.START)
     name_label.set_hexpand(False)

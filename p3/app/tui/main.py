@@ -412,7 +412,7 @@ class HomeScreen(
 
     def _make_info_button(self, item: dict, registry_data) -> InfoButton:
         return InfoButton(
-            adult_content.display_name(item["name"], item),
+            adult_content.rich_display_name(item["name"], item),
             item["description"],
             item["path"],
             item["is_script"],

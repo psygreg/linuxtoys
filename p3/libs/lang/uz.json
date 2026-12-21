@@ -924,7 +924,6 @@
   "media_adult_desc": "Faqat kattalar uchun mo‘ljallangan media ilovalari.",
   "options_tab": "Sozlamalar",
   "adult_content_toggle": "Kattalar uchun kontentni yoqish (18+)",
-  "adult_content_toggle_desc": "Faqat kattalar uchun mo‘ljallangan quyi toifalar va ilovalarni ko‘rsatish. Bunday kontent odatda yashirin holatda.",
   "adult_content_confirm_title": "Kattalar uchun kontent yoqilsinmi?",
   "adult_content_confirm_message": "Kattalar uchun kontent faqat kattalar uchun mo‘ljallangan ilovalarni o‘z ichiga oladi; ular jinsiy jihatdan ochiq material yoki boshqa yetuk mavzularni o‘z ichiga olishi mumkin. Faqat 18 yoshdan oshgan bo‘lsangiz va bu kontentni ko‘rishni xohlasangiz, davom eting.",
   "adult_content_confirm_enable": "Kattalar uchun kontentni yoqish",

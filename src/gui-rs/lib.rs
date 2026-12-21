@@ -1326,7 +1326,7 @@ pub unsafe extern "C" fn lt_gui_stack_remove_child_after_transition(
 
 #[no_mangle]
 pub extern "C" fn lt_gui_abi_version() -> u32 {
-    25
+    26
 }
 
 fn command_stdout(program: &str, args: &[&str]) -> Option<String> {
@@ -2026,6 +2026,7 @@ pub struct LtGuiItemCardSpec {
     checklist: u8,
     is_new: u8,
     category: u8,
+    name_markup: *const c_char,
 }
 
 unsafe fn create_item_card_from_spec(
@@ -2033,6 +2034,7 @@ unsafe fn create_item_card_from_spec(
     featured_height: i32,
 ) -> Option<gtk::EventBox> {
     let name = cstr(spec.name);
+    let name_markup = cstr(spec.name_markup);
     let icon_path = cstr(spec.icon_path);
     let icon_name = cstr(spec.icon_name);
     let badge_path = cstr(spec.badge_path);
@@ -2109,9 +2111,16 @@ unsafe fn create_item_card_from_spec(
     label.set_max_width_chars(28);
     label.set_width_chars(4);
     label.set_hexpand(false);
-    if bold {
-        let escaped = glib::markup_escape_text(&name);
-        label.set_markup(&format!("<b>{escaped}</b>"));
+    if name_markup.is_empty() {
+        if bold {
+            label.set_markup(&format!("<b>{}</b>", glib::markup_escape_text(&name)));
+        } else {
+            label.set_text(&name);
+        }
+    } else if bold {
+        label.set_markup(&format!("<b>{name_markup}</b>"));
+    } else {
+        label.set_markup(&name_markup);
     }
 
     let icon = image(&icon_path, &icon_name, 38);
@@ -2391,12 +2400,14 @@ pub struct LtGuiFeaturedLargeCardSpec {
     badge_path: *const c_char,
     is_new: u8,
     height: i32,
+    name_markup: *const c_char,
 }
 
 unsafe fn create_featured_large_card_from_spec(
     spec: &LtGuiFeaturedLargeCardSpec,
 ) -> Option<gtk::EventBox> {
     let name = cstr(spec.name);
+    let name_markup = cstr(spec.name_markup);
     let description = cstr(spec.description);
     let icon_path = cstr(spec.icon_path);
     let icon_name = cstr(spec.icon_name);
@@ -2410,10 +2421,14 @@ unsafe fn create_featured_large_card_from_spec(
 
     let name_label = gtk::Label::new(None);
     name_label.set_widget_name("linuxtoys-native-name");
-    name_label.set_markup(&format!(
-        "<span size=\"large\"><b>{}</b></span>",
-        glib::markup_escape_text(&name)
-    ));
+    if name_markup.is_empty() {
+        name_label.set_markup(&format!(
+            "<span size=\"large\"><b>{}</b></span>",
+            glib::markup_escape_text(&name)
+        ));
+    } else {
+        name_label.set_markup(&format!("<span size=\"large\"><b>{name_markup}</b></span>"));
+    }
     name_label.set_line_wrap(true);
     name_label.set_line_wrap_mode(gtk::pango::WrapMode::WordChar);
     name_label.set_lines(2);
@@ -2639,15 +2654,21 @@ unsafe fn update_item_card_from_spec(event_box: &gtk::EventBox, spec: &LtGuiItem
     };
 
     let name = cstr(spec.name);
+    let name_markup = cstr(spec.name_markup);
     let icon_path = cstr(spec.icon_path);
     let icon_name = cstr(spec.icon_name);
     let badge_path = cstr(spec.badge_path);
 
-    if spec.bold != 0 {
-        let escaped = glib::markup_escape_text(&name);
-        label.set_markup(&format!("<b>{escaped}</b>"));
+    if name_markup.is_empty() {
+        if spec.bold != 0 {
+            label.set_markup(&format!("<b>{}</b>", glib::markup_escape_text(&name)));
+        } else {
+            label.set_text(&name);
+        }
+    } else if spec.bold != 0 {
+        label.set_markup(&format!("<b>{name_markup}</b>"));
     } else {
-        label.set_text(&name);
+        label.set_markup(&name_markup);
     }
 
     set_image_source(&icon, &icon_path, &icon_name, 38);

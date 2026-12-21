@@ -1,2 +1,2 @@
-ICON: gaming.svg
+ICON: adult.svg
 description: game_adult_desc

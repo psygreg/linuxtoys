@@ -1,2 +1,2 @@
-ICON: media.svg
+ICON: adult.svg
 description: media_adult_desc

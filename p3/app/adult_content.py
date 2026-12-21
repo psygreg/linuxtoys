@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import html
 import os
 from collections.abc import Iterable, Mapping
+from typing import Any
 
 from . import lang_utils
 
@@ -14,6 +16,11 @@ ADULT_CATEGORY_DEFAULTS = {
     "media/adult": {"icon": "media.svg", "description": "media_adult_desc", "mode": "auto"},
 }
 ADULT_MARKER = "18+"
+# Two spaces keep the shaded marker visually separated on cards and headers.
+ADULT_MARKER_SEPARATOR = "  "
+ADULT_MARKER_COLOR = "#e46b6b"
+ADULT_MARKER_BACKGROUND = "#4a2225"
+ADULT_MARKER_RICH_STYLE = f"bold {ADULT_MARKER_COLOR} on {ADULT_MARKER_BACKGROUND}"
 
 
 def _clean(value) -> str:
@@ -129,7 +136,10 @@ def is_adult_category_info(info) -> bool:
     )
 
 
-def display_name(name_or_info, info=None) -> str:
+def display_name(
+    name_or_info: Mapping[str, Any] | str | None,
+    info: Mapping[str, Any] | None = None,
+) -> str:
     """Return a display name, adding the age marker to adult app names."""
     if info is None and isinstance(name_or_info, Mapping):
         info = name_or_info
@@ -139,8 +149,55 @@ def display_name(name_or_info, info=None) -> str:
     text = "" if name is None else str(name)
     if isinstance(info, Mapping) and is_adult_app(info) and ADULT_MARKER not in text:
         trimmed = text.rstrip()
-        return f"{trimmed} {ADULT_MARKER}" if trimmed else ""
+        return f"{trimmed}{ADULT_MARKER_SEPARATOR}{ADULT_MARKER}" if trimmed else ""
     return text
+
+
+def display_name_markup(
+    name_or_info: Mapping[str, Any] | str | None,
+    info: Mapping[str, Any] | None = None,
+) -> str:
+    """Return escaped Pango markup styling the trailing adult age marker."""
+    if isinstance(name_or_info, Mapping):
+        if info is None:
+            info = name_or_info
+        name = name_or_info.get("name")
+    else:
+        name = name_or_info
+    text = display_name(name, info)
+    if not (isinstance(info, Mapping) and is_adult_app(info) and text.endswith(ADULT_MARKER)):
+        return html.escape(text, quote=False)
+    prefix = text[: -len(ADULT_MARKER)]
+    return (
+        f"{html.escape(prefix, quote=False)}"
+        f'<span foreground="{ADULT_MARKER_COLOR}" background="{ADULT_MARKER_BACKGROUND}">'
+        f"{html.escape(ADULT_MARKER, quote=False)}</span>"
+    )
+
+
+def rich_display_name(
+    name_or_info: Mapping[str, Any] | str | None,
+    info: Mapping[str, Any] | None = None,
+    base_style: str = "",
+) -> Text:
+    """Return Rich Text styling the trailing adult age marker."""
+    from rich.text import Text
+
+    if isinstance(name_or_info, Mapping):
+        if info is None:
+            info = name_or_info
+        name = name_or_info.get("name")
+    else:
+        name = name_or_info
+    text = display_name(name, info)
+    label = Text()
+    if not (isinstance(info, Mapping) and is_adult_app(info) and text.endswith(ADULT_MARKER)):
+        label.append(text, style=base_style)
+        return label
+    label.append(text[: -len(ADULT_MARKER)], style=base_style)
+    marker_style = f"{base_style} {ADULT_MARKER_RICH_STYLE}".strip()
+    label.append(ADULT_MARKER, style=marker_style)
+    return label
 
 
 def is_adult_content_enabled() -> bool:

@@ -185,11 +185,10 @@ class FeaturedCard(Static, can_focus=True):
     def __init__(self, script_info: Mapping[str, Any]) -> None:
         desc = str(script_info.get("description") or "").strip()
         text = Text()
-        text.append(
-            adult_content.display_name(
-                script_info.get("name", ""), script_info
-            ),
-            style="bold",
+        text.append_text(
+            adult_content.rich_display_name(
+                script_info.get("name", ""), script_info, base_style="bold"
+            )
         )
         if desc:
             text.append("\n" + desc, style="dim")
@@ -580,11 +579,12 @@ class AppPageWidget(Vertical):
     def _name_text(self) -> Text:
         """Build the header text: bold name plus dimmed license."""
         text = Text()
-        text.append(
-            adult_content.display_name(
-                self.script_info.get("name", ""), self.script_info
-            ),
-            style="bold",
+        text.append_text(
+            adult_content.rich_display_name(
+                self.script_info.get("name", ""),
+                self.script_info,
+                base_style="bold",
+            )
         )
         license_name = str(self.script_info.get("license", "") or "").strip()
         if license_name:
@@ -1118,10 +1118,12 @@ class AppPageWidget(Vertical):
             secondary = self._t(
                 "nix_extension_remove_queued", "Waiting to remove"
             )
-        name = adult_content.display_name(
-            info.get("name") or info.get("id") or ref, info
+        text = Text(style="bold")
+        text.append_text(
+            adult_content.rich_display_name(
+                info.get("name") or info.get("id") or ref, info
+            )
         )
-        text = Text(str(name), style="bold")
         if secondary:
             text.append("\n" + secondary, style="dim")
         button = Button(label, variant=variant, disabled=action is None)
@@ -2399,8 +2401,8 @@ async def show_app_page(
     host.query_one(LOGO).display = False
     host.query_one(LIST_VIEW).display = False
     host.query_one(TERMINAL).display = False
-    panel.border_title = str(
-        adult_content.display_name(script_info.get("name") or "", script_info)
+    panel.border_title = adult_content.rich_display_name(
+        script_info.get("name") or "", script_info
     )
 
     await panel.mount(page)

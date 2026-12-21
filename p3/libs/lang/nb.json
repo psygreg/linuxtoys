@@ -924,7 +924,6 @@
   "media_adult_desc": "Medieapplikasjoner kun for voksne.",
   "options_tab": "Alternativer",
   "adult_content_toggle": "Aktiver innhold for voksne (18+)",
-  "adult_content_toggle_desc": "Vis underkategorier og applikasjoner kun for voksne. Innhold for voksne er skjult som standard.",
   "adult_content_confirm_title": "Aktivere innhold for voksne?",
   "adult_content_confirm_message": "Innhold for voksne omfatter applikasjoner beregnet kun for voksne, som kan inneholde seksuelt eksplisitt materiale eller andre modne temaer. Fortsett bare hvis du er 18 år eller eldre og ønsker å se dette innholdet.",
   "adult_content_confirm_enable": "Aktiver innhold for voksne",

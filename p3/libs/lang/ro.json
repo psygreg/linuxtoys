@@ -924,7 +924,6 @@
   "media_adult_desc": "Aplicații media numai pentru adulți.",
   "options_tab": "Opțiuni",
   "adult_content_toggle": "Activează conținutul pentru adulți (18+)",
-  "adult_content_toggle_desc": "Afișează subcategoriile și aplicațiile numai pentru adulți. Conținutul pentru adulți este ascuns în mod implicit.",
   "adult_content_confirm_title": "Activezi conținutul pentru adulți?",
   "adult_content_confirm_message": "Conținutul pentru adulți include aplicații destinate numai adulților, care pot conține materiale sexual explicite sau alte teme mature. Continuați numai dacă aveți cel puțin 18 ani și doriți să vedeți acest conținut.",
   "adult_content_confirm_enable": "Activează conținutul pentru adulți",

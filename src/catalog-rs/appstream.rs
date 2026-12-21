@@ -252,6 +252,155 @@ fn component_is_adult_rs(component: &serde_json::Map<String, Value>) -> bool {
         })
 }
 
+// Curation keys arrive lowercased with a trailing .desktop removed. Apply the
+// same normalization to every identity field before comparing them, so a
+// curated key matches whichever field (or capitalization) identified the app.
+fn adult_policy_key_rs(value: &str) -> String {
+    let value = value.trim().to_lowercase();
+    value.strip_suffix(".desktop").unwrap_or(&value).trim().to_string()
+}
+
+fn component_direct_adult_policy_keys_rs(component: &serde_json::Map<String, Value>) -> Vec<String> {
+    let mut keys = Vec::new();
+    let mut push = |value: Option<&str>| {
+        let Some(value) = value else { return; };
+        let key = adult_policy_key_rs(value);
+        if !key.is_empty() && !keys.contains(&key) { keys.push(key); }
+    };
+    push(component.get("id").and_then(Value::as_str));
+    push(component.get("flatpak_id").and_then(Value::as_str));
+    push(component.get("snap_name").and_then(Value::as_str));
+    push(component.get("snap_id").and_then(Value::as_str));
+    push(component.get("registry_name").and_then(Value::as_str));
+    push(component.get("name").and_then(Value::as_str));
+    if let Some(packages) = component.get("packages").and_then(Value::as_array) {
+        for package in packages.iter().filter_map(Value::as_str) { push(Some(package)); }
+    }
+    keys
+}
+
+fn component_adult_policy_rs(
+    component: &serde_json::Map<String, Value>,
+    off: &std::collections::HashSet<String>,
+    on: &std::collections::HashSet<String>,
+) -> Option<bool> {
+    if off.is_empty() && on.is_empty() { return None; }
+    let keys = component_direct_adult_policy_keys_rs(component);
+    let mut policies = Vec::new();
+    if let Some(alternatives) = component.get("_source_alternatives").and_then(Value::as_array) {
+        for alternative in alternatives.iter().filter_map(Value::as_object) {
+            if let Some(policy) = component_adult_policy_rs(alternative, off, on) {
+                policies.push(policy);
+            }
+        }
+    }
+    if keys.iter().any(|key| off.contains(key)) || policies.contains(&false) {
+        Some(false)
+    } else if keys.iter().any(|key| on.contains(key)) || policies.contains(&true) {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+fn adult_policy_sets_rs(cfg: &Value) -> (std::collections::HashSet<String>, std::collections::HashSet<String>) {
+    let collect = |field: &str| -> std::collections::HashSet<String> {
+        cfg.get(field).and_then(Value::as_array).into_iter().flatten()
+            .filter_map(Value::as_str)
+            .map(adult_policy_key_rs)
+            .filter(|key| !key.is_empty())
+            .collect()
+    };
+    (collect("adult_force_off"), collect("adult_force_on"))
+}
+
+// Adult curation changes must not be hidden behind a stale complete binary
+// generation: the UI would keep showing already-forced apps as non-adult until
+// a later refresh. Other policy changes retain the stale-while-revalidate path.
+fn adult_policy_cache_matches_rs(cached_key: &str, requested_key: &str) -> bool {
+    let policy = |raw: &str| -> Option<(Value, Value)> {
+        let value: Value = serde_json::from_str(raw).ok()?;
+        let cfg = value.get("category_config")?;
+        Some((
+            cfg.get("adult_force_off").cloned().unwrap_or(Value::Null),
+            cfg.get("adult_force_on").cloned().unwrap_or(Value::Null),
+        ))
+    };
+    match (policy(cached_key), policy(requested_key)) {
+        (Some(cached), Some(requested)) => cached == requested,
+        _ => true,
+    }
+}
+
+// Internal pre-grouping policy marker. Adaptation builds a fresh output map and
+// never copies this field, so it is invisible to Python callers and the cache.
+const ADULT_POLICY_MARKER_RS: &str = "_manual_adult_policy";
+
+fn stamp_adult_policy_rs(
+    component: &mut serde_json::Map<String, Value>,
+    off: &std::collections::HashSet<String>,
+    on: &std::collections::HashSet<String>,
+) {
+    if let Some(policy) = component_adult_policy_rs(component, off, on) {
+        component.insert(ADULT_POLICY_MARKER_RS.into(), Value::Bool(policy));
+    }
+    if let Some(Value::Array(alternatives)) = component.get_mut("_source_alternatives") {
+        for alternative in alternatives.iter_mut().filter_map(Value::as_object_mut) {
+            stamp_adult_policy_rs(alternative, off, on);
+        }
+    }
+}
+
+// OFF from an encompassing source identity wins over an ON match anywhere else.
+fn combine_adult_policy_rs(parent: Option<bool>, local: Option<bool>) -> Option<bool> {
+    match (parent, local) {
+        (Some(false), _) | (_, Some(false)) => Some(false),
+        (Some(true), _) | (_, Some(true)) => Some(true),
+        _ => None,
+    }
+}
+
+// A forced-OFF app keeps its factual content_rating_age but must resolve a
+// normal category without its adult markers.
+fn without_adult_classification_rs(component: &serde_json::Map<String, Value>) -> serde_json::Map<String, Value> {
+    let mut clean = component.clone();
+    if let Some(categories) = clean.get("categories").and_then(Value::as_array).cloned() {
+        let kept: Vec<Value> = categories.into_iter().filter(|value| {
+            !value.as_str().is_some_and(|category| {
+                let category = category.trim();
+                category.eq_ignore_ascii_case("adult") || category.eq_ignore_ascii_case("nsfw")
+            })
+        }).collect();
+        clean.insert("categories".into(), Value::Array(kept));
+    }
+    if clean.get("nix_category").and_then(Value::as_str).is_some_and(|value| {
+        let value = value.trim();
+        category_path_is_adult_rs(value)
+            || value.eq_ignore_ascii_case("adult")
+            || value.eq_ignore_ascii_case("nsfw")
+    }) {
+        clean.remove("nix_category");
+    }
+    clean.remove("is_adult");
+    if let Some(alternatives) = clean.get("_source_alternatives").and_then(Value::as_array).cloned() {
+        let cleaned: Vec<Value> = alternatives.into_iter().filter_map(|value| {
+            value.as_object().map(|item| Value::Object(without_adult_classification_rs(item)))
+        }).collect();
+        clean.insert("_source_alternatives".into(), Value::Array(cleaned));
+    }
+    clean
+}
+
+fn adult_free_fallback_category_rs(component: &serde_json::Map<String, Value>) -> String {
+    if component.get("source").and_then(Value::as_str) == Some("nix") {
+        "nix".to_string()
+    } else if component_category_is_gaming_rs(component, "") {
+        "game".to_string()
+    } else {
+        "media".to_string()
+    }
+}
+
 // Gaming wins over the generic adult-media route, whether it came from the
 // resolved category path or from the component's AppStream Game category.
 fn component_category_is_gaming_rs(component: &serde_json::Map<String, Value>, category: &str) -> bool {
@@ -381,9 +530,12 @@ fn flatten_blocks(v:&Value)->String{let Some(a)=v.as_array()else{return String::
 fn clean_screens(v:Option<&Value>)->Value{let mut out=Vec::new();if let Some(a)=v.and_then(Value::as_array){for s in a{if let Some(m)=s.as_object(){let mut imgs=Vec::new();if let Some(ia)=m.get("images").and_then(Value::as_array){for i in ia{let Some(im)=i.as_object()else{continue};let url=im.get("url").and_then(Value::as_str).unwrap_or("").trim();if url.is_empty(){continue}imgs.push(serde_json::json!({"url":url,"width":im.get("width").and_then(Value::as_i64).unwrap_or(0).max(0),"height":im.get("height").and_then(Value::as_i64).unwrap_or(0).max(0)}))}}if !imgs.is_empty(){out.push(serde_json::json!({"images":imgs}))}}else if let Some(p)=s.as_str(){if !p.trim().is_empty(){out.push(Value::String(p.trim().into()))}}}}Value::Array(out)}
 
 fn adapt_appstream_maps_values(components:Vec<serde_json::Map<String,Value>>, category_paths:Vec<String>, category_config_json:&str, lang:&str, curated_ids:Vec<String>, curated_packages:Vec<String>, curated_names:Vec<String>, overlays_json:&str, native_badge:&str)->Vec<Value>{
-    let cfg:Value=serde_json::from_str(category_config_json).unwrap_or(Value::Null);let overlays:Value=serde_json::from_str(overlays_json).unwrap_or_else(|_|serde_json::json!({}));let ov=overlays.as_object();let ids:std::collections::HashSet<String>=curated_ids.into_iter().map(|s|s.to_lowercase()).collect();let pkgs:std::collections::HashSet<String>=curated_packages.into_iter().map(|s|s.to_lowercase()).collect();let names:std::collections::HashSet<String>=curated_names.into_iter().map(|s|s.to_lowercase()).collect();let mut out=Vec::new();
+    adapt_appstream_maps_values_with_policy(components, category_paths, category_config_json, lang, curated_ids, curated_packages, curated_names, overlays_json, native_badge, None)
+}
+fn adapt_appstream_maps_values_with_policy(components:Vec<serde_json::Map<String,Value>>, category_paths:Vec<String>, category_config_json:&str, lang:&str, curated_ids:Vec<String>, curated_packages:Vec<String>, curated_names:Vec<String>, overlays_json:&str, native_badge:&str, inherited_policy:Option<bool>)->Vec<Value>{
+    let cfg:Value=serde_json::from_str(category_config_json).unwrap_or(Value::Null);let (adult_off,adult_on)=adult_policy_sets_rs(&cfg);let overlays:Value=serde_json::from_str(overlays_json).unwrap_or_else(|_|serde_json::json!({}));let ov=overlays.as_object();let ids:std::collections::HashSet<String>=curated_ids.into_iter().map(|s|s.to_lowercase()).collect();let pkgs:std::collections::HashSet<String>=curated_packages.into_iter().map(|s|s.to_lowercase()).collect();let names:std::collections::HashSet<String>=curated_names.into_iter().map(|s|s.to_lowercase()).collect();let mut out=Vec::new();
     for m in components {let brew=m.get("source").and_then(Value::as_str)==Some("homebrew");let nix=m.get("source").and_then(Value::as_str)==Some("nix");let id=m.get("id").and_then(Value::as_str).unwrap_or("");if id.is_empty()||(!brew&&ids.contains(&id.to_lowercase())){continue}if !brew&&m.get("name").and_then(Value::as_str).is_some_and(|n|names.contains(&n.to_lowercase())){continue}if !brew&&m.get("packages").and_then(Value::as_array).is_some_and(|a|a.iter().filter_map(Value::as_str).any(|p|pkgs.contains(&p.to_lowercase()))){continue}
-        let resolved_category=resolve_component_category_rs(&m,&category_paths,&cfg);let adult=component_is_adult_rs(&m)||resolved_category.as_deref().is_some_and(category_path_is_adult_rs);if !adult&&resolved_category.is_none(){continue}let category=if adult{if component_category_is_gaming_rs(&m,resolved_category.as_deref().unwrap_or("")){"game/adult".to_string()}else{"media/adult".to_string()}}else{resolved_category.unwrap()};let content_rating_age=component_content_rating_age_rs(&m);let packages:Vec<String>=m.get("packages").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();if packages.is_empty(){continue}
+        let local_policy=combine_adult_policy_rs(m.get(ADULT_POLICY_MARKER_RS).and_then(Value::as_bool),component_adult_policy_rs(&m,&adult_off,&adult_on));let policy=combine_adult_policy_rs(inherited_policy,local_policy);let resolved_category=resolve_component_category_rs(&m,&category_paths,&cfg);let (adult,category,content_rating_age)=match policy{Some(false)=>{let clean=without_adult_classification_rs(&m);let ordinary=resolve_component_category_rs(&clean,&category_paths,&cfg).filter(|path|!category_path_is_adult_rs(path)).unwrap_or_else(||adult_free_fallback_category_rs(&clean)); (false,ordinary,component_content_rating_age_rs(&m))},Some(true)=>{let path=if component_category_is_gaming_rs(&m,resolved_category.as_deref().unwrap_or("")){"game/adult"}else{"media/adult"}; (true,path.to_string(),component_content_rating_age_rs(&m).max(18))},None=>{let adult=component_is_adult_rs(&m)||resolved_category.as_deref().is_some_and(category_path_is_adult_rs);if !adult&&resolved_category.is_none(){continue}let category=if adult{if component_category_is_gaming_rs(&m,resolved_category.as_deref().unwrap_or("")){"game/adult".to_string()}else{"media/adult".to_string()}}else{resolved_category.unwrap()};(adult,category,component_content_rating_age_rs(&m))}};let packages:Vec<String>=m.get("packages").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();if packages.is_empty(){continue}
         let (name,_)=localized(&m,"localized_names",lang,m.get("name").cloned().unwrap_or(Value::String(String::new())));let(summary,_)=localized(&m,"localized_summaries",lang,m.get("summary").cloned().unwrap_or(Value::String(String::new())));let(dev,_)=localized(&m,"localized_developers",lang,m.get("developer").cloned().unwrap_or(Value::String(String::new())));let(blocks,bloc)=localized(&m,"localized_descriptions",lang,m.get("description_blocks").cloned().unwrap_or_else(||Value::Array(vec![])));let shots=clean_screens(m.get("screenshots"));let source=m.get("source").and_then(Value::as_str).unwrap_or("native");let flat=source=="flatpak";let snap=source=="snap";let origin=m.get("origin").and_then(Value::as_str).unwrap_or("");let scope=m.get("flatpak_scope").and_then(Value::as_str).unwrap_or("");let long=flatten_blocks(&blocks);
         let mut e=serde_json::Map::new();macro_rules! s { ($k:expr, $v:expr) => {{ let _ = e.insert($k.into(), Value::String($v.to_string())); }} }
         s!("id",id);e.insert("name".into(),name);s!("appstream_canonical_name",m.get("name").and_then(Value::as_str).unwrap_or(id));e.insert("description".into(),summary);s!("description_tag","");e.insert("description_localized".into(),Value::Bool(has_localized(&m,"localized_summaries",lang)));s!("long_description",long);e.insert("long_description_blocks".into(),blocks);s!("long_description_locale",bloc);s!("long_description_tag","");s!("long_description_format",m.get("metadata_description_format").and_then(Value::as_str).filter(|value|!value.is_empty()).unwrap_or(if snap{"markdown"}else{"appstream"}));e.insert("screenshots".into(),shots.clone());
@@ -398,7 +550,7 @@ fn adapt_appstream_maps_values(components:Vec<serde_json::Map<String,Value>>, ca
         if let Some(alts)=m.get("_source_alternatives").and_then(Value::as_array){
             let mut opts=vec![Value::Object(e.clone())];
             for a in alts{if let Value::Object(am)=a{
-                let nested=adapt_appstream_maps_values(vec![am.clone()],category_paths.clone(),category_config_json,lang,vec![],vec![],vec![],overlays_json,native_badge);
+                let nested=adapt_appstream_maps_values_with_policy(vec![am.clone()],category_paths.clone(),category_config_json,lang,vec![],vec![],vec![],overlays_json,native_badge,policy);
                 if let Some(mut n)=nested.into_iter().next(){
                     if adult{if let Some(no)=n.as_object_mut(){
                         no.insert("is_adult".into(),Value::Bool(true));
@@ -1067,6 +1219,12 @@ fn propagate_adult_metadata_rs(selected:&mut serde_json::Map<String,Value>,donor
     }
     if donor.get("is_adult").and_then(Value::as_bool).unwrap_or(false) {
         selected.insert("is_adult".into(), Value::Bool(true));
+    }
+    if let Some(policy) = combine_adult_policy_rs(
+        selected.get(ADULT_POLICY_MARKER_RS).and_then(Value::as_bool),
+        donor.get(ADULT_POLICY_MARKER_RS).and_then(Value::as_bool),
+    ) {
+        selected.insert(ADULT_POLICY_MARKER_RS.into(), Value::Bool(policy));
     }
     if let Some(alternatives)=donor.get("_source_alternatives").and_then(Value::as_array){
         for alternative in alternatives.iter().filter_map(Value::as_object){
@@ -3044,7 +3202,7 @@ impl AppStreamCatalog {
     }
 }
 
-const RUNTIME_CACHE_SCHEMA: u32 = 23;
+const RUNTIME_CACHE_SCHEMA: u32 = 24;
 
 fn source_descriptor_from_map(
     object: &serde_json::Map<String, Value>,
@@ -3317,9 +3475,11 @@ pub(crate) fn build_appstream_catalog_index(
     // atomic, so readers can only ever observe a complete old or new cache.
     if !force_rebuild {
         if let Some(mut payload) = load_binary_catalog_cache(cache_path) {
-            if !homebrew_enabled { payload.entries.retain(|entry|entry.source != "homebrew"); }
-            if !nix_enabled { payload.entries.retain(|entry|entry.source != "nix"); }
-            return Ok(AppStreamCatalog::from_entries(payload.entries, payload.key));
+            if adult_policy_cache_matches_rs(&payload.key, cache_key) {
+                if !homebrew_enabled { payload.entries.retain(|entry|entry.source != "homebrew"); }
+                if !nix_enabled { payload.entries.retain(|entry|entry.source != "nix"); }
+                return Ok(AppStreamCatalog::from_entries(payload.entries, payload.key));
+            }
         }
     } else if let Some(mut payload) = load_binary_catalog_cache(cache_path) {
             if !homebrew_enabled { payload.entries.retain(|entry|entry.source != "homebrew"); }
@@ -3364,6 +3524,12 @@ pub(crate) fn build_appstream_catalog_index(
         nixos,
     ));
     vals.retain(|m| (m.get("source").and_then(Value::as_str)!=Some("homebrew") || cfg.get("homebrew_enabled").and_then(Value::as_bool).unwrap_or(false)) && !omission_keys_rs(m).iter().any(|k|omit.contains(k)));
+    let (adult_off, adult_on) = adult_policy_sets_rs(&cfg);
+    if !adult_off.is_empty() || !adult_on.is_empty() {
+        for component in vals.iter_mut() {
+            stamp_adult_policy_rs(component, &adult_off, &adult_on);
+        }
+    }
     let prefs:Value=serde_json::from_str(source_preferences_json).unwrap_or_else(|_|serde_json::json!({"default":"flatpak","apps":{}}));
     let locks=system_flatpak_locks.into_iter().map(|s|normalize_id(&s)).collect();
     let host_os=host_os_keys.into_iter().map(|s|s.to_lowercase()).collect();
@@ -5392,6 +5558,27 @@ mod age_rating_tests {
         .unwrap()
     }
 
+    fn policy_config(off: &[&str], on: &[&str]) -> String {
+        let mut config: Value = serde_json::from_str(&config()).unwrap();
+        config["adult_force_off"] = serde_json::json!(off);
+        config["adult_force_on"] = serde_json::json!(on);
+        config.to_string()
+    }
+
+    fn adapt_with_policy(
+        input: serde_json::Map<String, Value>,
+        off: &[&str],
+        on: &[&str],
+    ) -> Value {
+        adapt_appstream_maps_values(
+            vec![input], paths(), &policy_config(off, on), "en",
+            vec![], vec![], vec![], "{}", "",
+        )
+        .into_iter()
+        .next()
+        .unwrap()
+    }
+
     #[test]
     fn oars_attribute_age_follows_the_csm_table() {
         assert_eq!(oars_attribute_age_rs("violence-bloodshed", "intense"), 18);
@@ -5546,5 +5733,168 @@ mod age_rating_tests {
                 && option.get("category").and_then(Value::as_str)
                     .is_some_and(category_path_is_adult_rs)
         }), "{options:?}");
+    }
+
+    #[test]
+    fn forced_off_keeps_adult_rated_entries_ordinary() {
+        let game = adapt_with_policy(
+            component(&["Game", "Adult"], 18),
+            &["ORG.EXAMPLE.APP.desktop"],
+            &[],
+        );
+        assert_eq!(game.get("category").and_then(Value::as_str), Some("game"));
+        assert_eq!(game.get("is_adult").and_then(Value::as_bool), Some(false));
+        assert_eq!(game.get("content_rating_age").and_then(Value::as_u64), Some(18));
+
+        let media = adapt_with_policy(
+            component(&["AudioVideo", "NSFW"], 18),
+            &["org.example.app"],
+            &[],
+        );
+        assert_eq!(media.get("category").and_then(Value::as_str), Some("media"));
+        assert_eq!(media.get("is_adult").and_then(Value::as_bool), Some(false));
+
+        let mut nix = component(&["Adult"], 18);
+        nix.insert("source".into(), Value::String("nix".into()));
+        nix.insert("nix_category".into(), Value::String("media/adult".into()));
+        let nix = adapt_with_policy(nix, &["org.example.app"], &[]);
+        assert_eq!(nix.get("category").and_then(Value::as_str), Some("nix"));
+        assert_eq!(nix.get("is_adult").and_then(Value::as_bool), Some(false));
+        assert_eq!(nix.get("content_rating_age").and_then(Value::as_u64), Some(18));
+    }
+
+    #[test]
+    fn forced_on_classifies_unrated_adult_targeted_entries() {
+        let game = adapt_with_policy(
+            component(&["Game"], 0),
+            &[],
+            &["Org.Example.App"],
+        );
+        assert_eq!(game.get("category").and_then(Value::as_str), Some("game/adult"));
+        assert_eq!(game.get("is_adult").and_then(Value::as_bool), Some(true));
+        assert_eq!(game.get("content_rating_age").and_then(Value::as_u64), Some(18));
+
+        let media = adapt_with_policy(
+            component(&["AudioVideo"], 9),
+            &[],
+            &["org.example.app"],
+        );
+        assert_eq!(media.get("category").and_then(Value::as_str), Some("media/adult"));
+        assert_eq!(media.get("is_adult").and_then(Value::as_bool), Some(true));
+        assert_eq!(media.get("content_rating_age").and_then(Value::as_u64), Some(18));
+    }
+
+    #[test]
+    fn curation_matches_names_packages_and_off_wins() {
+        let mut by_package = component(&["Game"], 0);
+        by_package.insert("id".into(), Value::String("org.example.Other".into()));
+        by_package.insert("packages".into(), serde_json::json!(["targeted-pkg"]));
+        let package = adapt_with_policy(by_package, &[], &["Targeted-Pkg.desktop"]);
+        assert_eq!(package.get("category").and_then(Value::as_str), Some("game/adult"));
+
+        let mut by_name = component(&["AudioVideo"], 0);
+        by_name.insert("id".into(), Value::String("org.example.Other".into()));
+        by_name.insert("name".into(), Value::String("Targeted Utility".into()));
+        let name = adapt_with_policy(by_name, &[], &["targeted utility"]);
+        assert_eq!(name.get("category").and_then(Value::as_str), Some("media/adult"));
+
+        let both = adapt_with_policy(
+            component(&["Game", "Adult"], 18),
+            &["org.example.app"],
+            &["ORG.EXAMPLE.APP.DESKTOP"],
+        );
+        assert_eq!(both.get("category").and_then(Value::as_str), Some("game"));
+        assert_eq!(both.get("is_adult").and_then(Value::as_bool), Some(false));
+    }
+
+    #[test]
+    fn curation_policy_covers_merged_sources_and_their_options() {
+        let mut off_entry = component(&["Game"], 18);
+        off_entry.insert(
+            "_source_alternatives".into(),
+            serde_json::json!([{
+                "id": "org.example.donor.desktop", "name": "Donor", "summary": "Summary",
+                "packages": ["donor"], "source": "flatpak",
+                "categories": ["Game", "Adult"], "content_rating_age": 18,
+            }]),
+        );
+        let off = adapt_with_policy(off_entry, &["org.example.donor"], &[]);
+        assert_eq!(off.get("is_adult").and_then(Value::as_bool), Some(false));
+        assert_eq!(off.get("category").and_then(Value::as_str), Some("game"));
+        let off_options = off.get("source_options").and_then(Value::as_array).unwrap();
+        assert_eq!(off_options.len(), 2);
+        assert!(off_options.iter().all(|option| {
+            option.get("is_adult").and_then(Value::as_bool) == Some(false)
+                && !option.get("category").and_then(Value::as_str)
+                    .is_some_and(category_path_is_adult_rs)
+        }), "{off_options:?}");
+
+        let mut on_entry = component(&["AudioVideo"], 0);
+        on_entry.insert(
+            "_source_alternatives".into(),
+            serde_json::json!([{
+                "id": "org.example.donor", "name": "Donor", "summary": "Summary",
+                "packages": ["donor"], "source": "flatpak",
+                "categories": ["AudioVideo"],
+            }]),
+        );
+        let on = adapt_with_policy(on_entry, &[], &["org.example.donor"]);
+        assert_eq!(on.get("is_adult").and_then(Value::as_bool), Some(true));
+        assert_eq!(on.get("category").and_then(Value::as_str), Some("media/adult"));
+        let on_options = on.get("source_options").and_then(Value::as_array).unwrap();
+        assert_eq!(on_options.len(), 2);
+        assert!(on_options.iter().all(|option| {
+            option.get("is_adult").and_then(Value::as_bool) == Some(true)
+                && option.get("content_rating_age").and_then(Value::as_u64) == Some(18)
+        }), "{on_options:?}");
+    }
+
+    #[test]
+    fn staged_policy_markers_propagate_off_precedence_without_leaking() {
+        let off = ["donor.example.app".to_string()].into_iter().collect();
+        let on = ["org.example.app".to_string()].into_iter().collect();
+        let mut selected = component(&["AudioVideo"], 0);
+        let mut donor = component(&["AudioVideo"], 0);
+        donor.insert("id".into(), Value::String("donor.example.app".into()));
+        let mut stamped_donor = donor.clone();
+        stamp_adult_policy_rs(&mut stamped_donor, &off, &on);
+        assert_eq!(
+            stamped_donor.get(ADULT_POLICY_MARKER_RS).and_then(Value::as_bool),
+            Some(false)
+        );
+        propagate_adult_metadata_rs(&mut selected, &stamped_donor);
+        assert_eq!(
+            selected.get(ADULT_POLICY_MARKER_RS).and_then(Value::as_bool),
+            Some(false)
+        );
+
+        let cleaned = adapt(selected);
+        assert_eq!(cleaned.get("category").and_then(Value::as_str), Some("media"));
+        assert_eq!(cleaned.get("is_adult").and_then(Value::as_bool), Some(false));
+
+        let mut forced = component(&["Game"], 0);
+        forced.insert(ADULT_POLICY_MARKER_RS.into(), Value::Bool(true));
+        let forced = adapt_with_policy(forced, &[], &[]);
+        assert_eq!(forced.get("category").and_then(Value::as_str), Some("game/adult"));
+        assert!(forced.get(ADULT_POLICY_MARKER_RS).is_none());
+    }
+
+    #[test]
+    fn adult_policy_cache_changes_do_not_reuse_stale_generation() {
+        let key = |off: &[&str], on: &[&str]| serde_json::json!({
+            "category_config": {
+                "adult_force_off": off,
+                "adult_force_on": on,
+            },
+            "language": "en",
+        }).to_string();
+        let old = key(&[], &[]);
+        let new = key(&[], &["net.krafting.Lovaflow"]);
+        assert!(adult_policy_cache_matches_rs(&old, &old));
+        assert!(adult_policy_cache_matches_rs(&new, &new));
+        assert!(!adult_policy_cache_matches_rs(&old, &new));
+        assert!(!adult_policy_cache_matches_rs(&new, &old));
+        assert!(!adult_policy_cache_matches_rs(&old, &key(&["org.example.App"], &[])));
+        assert!(adult_policy_cache_matches_rs("not-json", &new));
     }
 }

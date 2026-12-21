@@ -924,7 +924,6 @@
   "media_adult_desc": "Tikai pieaugušajiem paredzētas multivides lietotnes.",
   "options_tab": "Opcijas",
   "adult_content_toggle": "Iespējot pieaugušo saturu (18+)",
-  "adult_content_toggle_desc": "Rādīt tikai pieaugušajiem paredzētas apakškategorijas un lietotnes. Pieaugušo saturs pēc noklusējuma ir paslēpts.",
   "adult_content_confirm_title": "Iespējot pieaugušo saturu?",
   "adult_content_confirm_message": "Pieaugušo saturs ietver lietotnes, kas paredzētas tikai pieaugušajiem un var saturēt seksuāli eksplicitu materiālu vai citas nobriedušas tēmas. Turpiniet tikai tad, ja esat 18 gadus vecs vai vecāks un vēlaties redzēt šo saturu.",
   "adult_content_confirm_enable": "Iespējot pieaugušo saturu",

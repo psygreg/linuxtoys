@@ -27,8 +27,8 @@ class InfosHead(Gtk.Box):
             setattr(self, name, widget)
 
     def _update_header_labels(self, script_info: dict):
-        name = escape_markup(
-            adult_content.display_name(script_info.get("name", ""), script_info)
+        name = adult_content.display_name_markup(
+            script_info.get("name", ""), script_info
         )
         description = str(script_info.get("description", "") or "")
 

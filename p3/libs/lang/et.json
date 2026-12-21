@@ -924,7 +924,6 @@
   "media_adult_desc": "Ainult täiskasvanutele mõeldud meediaarakendused.",
   "options_tab": "Suvandid",
   "adult_content_toggle": "Luba täiskasvanute sisu (18+)",
-  "adult_content_toggle_desc": "Näita ainult täiskasvanutele mõeldud alamkategooriaid ja rakendusi. Täiskasvanute sisu on vaikimisi peidetud.",
   "adult_content_confirm_title": "Kas lubada täiskasvanute sisu?",
   "adult_content_confirm_message": "Täiskasvanute sisu hõlmab ainult täiskasvanutele mõeldud rakendusi, mis võivad sisaldada seksuaalselt otsest materjali või muid küpseid teemasid. Jätka ainult siis, kui oled vähemalt 18-aastane ja soovid seda sisu vaadata.",
   "adult_content_confirm_enable": "Luba täiskasvanute sisu",

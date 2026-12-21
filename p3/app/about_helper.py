@@ -1,8 +1,8 @@
-from .gtk_common import Gtk, GdkPixbuf, GLib
+from .gtk_common import Gtk, Gdk, GdkPixbuf, GLib
 import os
 import threading
 import random
-from . import get_app_resource_path, get_icon_path, compat, adult_content, gtk_dialogs
+from . import get_app_resource_path, get_icon_path, compat, adult_content
 from .updater import __version__
 from .lang_utils import escape_for_markup
 
@@ -82,7 +82,9 @@ class AboutDialog:
         notebook = Gtk.Notebook()
         notebook.set_size_request(-1, 310)
         content_area = dialog.get_content_area()
-        content_area.add(notebook)
+        main_stack = Gtk.Stack()
+        content_area.add(main_stack)
+        main_stack.add_named(notebook, "about")
 
         # ---------------------------
         # ---------------------------
@@ -155,75 +157,85 @@ class AboutDialog:
         )
         adult_check.set_active(bool(adult_content.is_adult_content_enabled()))
 
-        adult_description = Gtk.Label(
-            label=self.translations.get(
-                "adult_content_toggle_desc",
-                "Show adult-only subcategories and applications. Adult content is hidden by default.",
-            )
-        )
-        adult_description.set_line_wrap(True)
-        adult_description.set_xalign(0.0)
-
         # Keep the checkbox and a re-entrancy guard on the dialog so the
         # programmatic revert below does not reopen the confirmation dialog.
         dialog.adult_content_check = adult_check
         dialog.adult_content_guard = False
 
-        def on_adult_content_toggled(check_button):
-            if dialog.adult_content_guard:
-                return
-
-            if check_button.get_active():
-                response = gtk_dialogs.run_message_dialog(
-                    self.parent_window,
-                    title=self.translations.get(
-                        "adult_content_confirm_title", "Enable Adult Content?"
-                    ),
-                    secondary_text=self.translations.get(
-                        "adult_content_confirm_message",
-                        "Adult content includes applications intended for adults only, which may contain sexually explicit material or other mature themes. Only continue if you are 18 or older and wish to see this content.",
-                    ),
-                    message_type=Gtk.MessageType.WARNING,
-                    buttons=[
-                        (
-                            self.translations.get(
-                                "adult_content_confirm_cancel", "Cancel"
-                            ),
-                            Gtk.ResponseType.CANCEL,
-                        ),
-                        (
-                            self.translations.get(
-                                "adult_content_confirm_enable", "Enable Adult Content"
-                            ),
-                            Gtk.ResponseType.OK,
-                        ),
-                    ],
-                    default_response=Gtk.ResponseType.CANCEL,
-                )
-                if response != Gtk.ResponseType.OK:
-                    dialog.adult_content_guard = True
-                    try:
-                        check_button.set_active(False)
-                    finally:
-                        dialog.adult_content_guard = False
-                    return
-                adult_content.set_adult_content_enabled(True)
-            else:
-                adult_content.set_adult_content_enabled(False)
-
+        def notify_adult_content_preference():
             callback = getattr(
                 self.parent_window, "on_adult_content_preference_changed", None
             )
             if callable(callback):
                 callback()
 
+        def show_adult_content_warning():
+            dialog.set_title(
+                self.translations.get(
+                    "adult_content_confirm_title", "Enable Adult Content?"
+                )
+            )
+            main_stack.set_visible_child_name("adult_warning")
+            cancel_button.grab_focus()
+
+        def hide_adult_content_warning():
+            main_stack.set_visible_child_name("about")
+            dialog.set_title(
+                self.translations.get("about_title", "About LinuxToys")
+            )
+            notebook.set_current_page(options_page_number)
+            adult_check.grab_focus()
+
+        def cancel_adult_content():
+            hide_adult_content_warning()
+
+        def on_dialog_key_press(widget, event):
+            if (
+                main_stack.get_visible_child_name() == "adult_warning"
+                and event.keyval == Gdk.KEY_Escape
+            ):
+                cancel_adult_content()
+                return True
+            return False
+
+        def enable_adult_content():
+            adult_content.set_adult_content_enabled(True)
+            dialog.adult_content_guard = True
+            try:
+                adult_check.set_active(True)
+            finally:
+                dialog.adult_content_guard = False
+            hide_adult_content_warning()
+            notify_adult_content_preference()
+
+        def on_adult_content_toggled(check_button):
+            if dialog.adult_content_guard:
+                return
+            if check_button.get_active():
+                dialog.adult_content_guard = True
+                try:
+                    check_button.set_active(False)
+                finally:
+                    dialog.adult_content_guard = False
+                show_adult_content_warning()
+                return
+            adult_content.set_adult_content_enabled(False)
+            notify_adult_content_preference()
+
         adult_check.connect("toggled", on_adult_content_toggled)
         aba_opcoes.pack_start(adult_check, False, False, 0)
-        aba_opcoes.pack_start(adult_description, False, False, 0)
-        notebook.append_page(
+        options_page_number = notebook.append_page(
             aba_opcoes, Gtk.Label(label=self.translations.get("options_tab", "Options"))
         )
 
+        warning_page, cancel_button = self._create_adult_content_warning(
+            cancel_adult_content, enable_adult_content
+        )
+        main_stack.add_named(warning_page, "adult_warning")
+
+        dialog.connect("key-press-event", on_dialog_key_press)
+
+        main_stack.set_visible_child_name("about")
         dialog.show_all()
         
         # Load contributors in background
@@ -232,6 +244,64 @@ class AboutDialog:
         # Run dialog
         response = dialog.run()
         dialog.destroy()
+
+
+    def _create_adult_content_warning(self, on_cancel, on_enable):
+        """Create the in-dialog adult-content confirmation page."""
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        page.set_border_width(24)
+        page.set_valign(Gtk.Align.CENTER)
+
+        warning_icon = Gtk.Image.new_from_icon_name(
+            "dialog-warning-symbolic", Gtk.IconSize.DIALOG
+        )
+        warning_icon.set_pixel_size(48)
+        warning_icon.set_halign(Gtk.Align.CENTER)
+        page.pack_start(warning_icon, False, False, 0)
+
+        title_text = self.translations.get(
+            "adult_content_confirm_title", "Enable Adult Content?"
+        )
+        title_label = Gtk.Label()
+        title_label.set_markup(f"<b><big>{escape_for_markup(title_text)}</big></b>")
+        title_label.set_line_wrap(True)
+        title_label.set_halign(Gtk.Align.CENTER)
+        title_label.set_justify(Gtk.Justification.CENTER)
+        page.pack_start(title_label, False, False, 0)
+
+        message_label = Gtk.Label(
+            label=self.translations.get(
+                "adult_content_confirm_message",
+                "Adult content includes applications intended for adults only, which may contain sexually explicit material or other mature themes. Only continue if you are 18 or older and wish to see this content.",
+            )
+        )
+        message_label.set_line_wrap(True)
+        message_label.set_halign(Gtk.Align.CENTER)
+        message_label.set_justify(Gtk.Justification.CENTER)
+        message_label.set_max_width_chars(60)
+        page.pack_start(message_label, False, False, 0)
+
+        button_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        button_box.set_halign(Gtk.Align.CENTER)
+
+        cancel_button = Gtk.Button(
+            label=self.translations.get("adult_content_confirm_cancel", "Cancel")
+        )
+        cancel_button.connect("clicked", lambda *_: on_cancel())
+        button_box.pack_start(cancel_button, False, False, 0)
+
+        enable_button = Gtk.Button(
+            label=self.translations.get(
+                "adult_content_confirm_enable", "Enable Adult Content"
+            )
+        )
+        enable_button.get_style_context().add_class("suggested-action")
+        enable_button.connect("clicked", lambda *_: on_enable())
+        button_box.pack_start(enable_button, False, False, 0)
+
+        page.pack_start(button_box, False, False, 0)
+
+        return page, cancel_button
 
 
     def _create_app_header(self):

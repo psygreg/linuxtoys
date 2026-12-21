@@ -924,7 +924,6 @@
   "media_adult_desc": "Aplikasi media khusus dewasa.",
   "options_tab": "Opsi",
   "adult_content_toggle": "Aktifkan konten dewasa (18+)",
-  "adult_content_toggle_desc": "Tampilkan subkategori dan aplikasi khusus dewasa. Konten dewasa disembunyikan secara default.",
   "adult_content_confirm_title": "Aktifkan Konten Dewasa?",
   "adult_content_confirm_message": "Konten dewasa mencakup aplikasi yang ditujukan hanya untuk orang dewasa, yang mungkin berisi materi seksual eksplisit atau tema dewasa lainnya. Lanjutkan hanya jika Anda berusia 18 tahun ke atas dan ingin melihat konten ini.",
   "adult_content_confirm_enable": "Aktifkan Konten Dewasa",
