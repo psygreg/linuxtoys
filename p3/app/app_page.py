@@ -1013,7 +1013,13 @@ class AppPageView(Gtk.Box):
                 featured_height=large_height,
             )
             if widget is None:
-                raise RuntimeError("App-page large Featured card creation failed")
+                widget = parent.create_item_widget(
+                    script_info,
+                    featured_large=True,
+                    featured_height=large_height,
+                )
+                column, row = position
+                self._featured_fill_grid.attach(widget, column, row, 1, 2)
             finish_featured_widget(widget, script_info)
 
         if normal_entries:

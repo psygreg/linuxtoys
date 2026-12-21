@@ -1,4 +1,5 @@
 import asyncio
+import html
 import os
 
 from .gtk_common import (
@@ -334,7 +335,9 @@ class ItemWidgetFactory:
                 return True
         return False
 
-    def _native_item_spec(self, item_info, checklist=False, force_category=False):
+    def _native_item_spec(
+        self, item_info, checklist=False, force_category=False, *, require_native=True
+    ):
         """Return the native-card descriptor, or None for Python-only cards."""
         is_main_category = self.current_category_info is None
         is_subcategory = item_info.get("is_subcategory", False)
@@ -346,7 +349,7 @@ class ItemWidgetFactory:
             or (is_category_type and is_not_script)
             or (is_main_category and is_not_script)
         )
-        if not gui_rs.available():
+        if require_native and not gui_rs.available():
             return None
 
         is_removable_script = self._is_script_removable(item_info)
@@ -566,7 +569,7 @@ class ItemWidgetFactory:
     ):
         """Construct and attach one two-row Featured card in native GTK."""
         spec = self._native_item_spec(item_info)
-        if spec is None or spec.get("removable") or spec.get("checklist"):
+        if spec is None or spec.get("checklist"):
             return None
         spec = dict(spec)
         spec["description"] = item_info.get("description", "") or ""
@@ -784,15 +787,167 @@ class ItemWidgetFactory:
 
         return widget
 
+    def _create_python_featured_large_widget(
+        self, item_info, featured_height: int = 0
+    ):
+        """Build the 1x2 Featured card with GTK widgets as a native fallback."""
+        spec = self._native_item_spec(item_info, require_native=False)
+        if spec is None:
+            return None
+
+        outer_height = int(featured_height) if featured_height > 0 else 116
+        content_height = max(1, outer_height - 30)
+
+        event_box = Gtk.EventBox()
+        event_box.set_size_request(128, outer_height)
+        event_box.set_hexpand(True)
+        event_box.set_vexpand(True)
+
+        overlay = Gtk.Overlay()
+        overlay.set_name("linuxtoys-native-overlay")
+        event_box.add(overlay)
+
+        surface = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        surface.set_name("linuxtoys-native-surface")
+        surface.get_style_context().add_class("script-item")
+        if spec.get("is_new"):
+            surface.get_style_context().add_class("script-item-new")
+        surface.set_margin_top(4)
+        surface.set_margin_bottom(4)
+        surface.set_margin_start(4)
+        surface.set_margin_end(4)
+        surface.set_size_request(108, content_height)
+        overlay.add(surface)
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        row.set_margin_top(12)
+        row.set_margin_bottom(12)
+        row.set_margin_start(12)
+        row.set_margin_end(12)
+
+        icon = Gtk.Image()
+        icon.set_name("linuxtoys-native-icon")
+        icon.set_valign(Gtk.Align.CENTER)
+        icon_size = 64
+        icon_path = str(spec.get("icon_path") or "")
+        icon_name = str(spec.get("icon_name") or "")
+        pixbuf = (
+            load_scaled_pixbuf(icon_path, icon_size, icon_size, True)
+            if icon_path
+            else None
+        )
+        if pixbuf is not None:
+            icon.set_from_pixbuf(pixbuf)
+        elif icon_name and not icon_name.startswith(
+            ("https://", "http://", "/v2/")
+        ):
+            icon.set_from_icon_name(icon_name, Gtk.IconSize.DIALOG)
+        else:
+            icon.set_from_icon_name(
+                "application-x-executable", Gtk.IconSize.DIALOG
+            )
+        icon.set_pixel_size(icon_size)
+        row.pack_start(icon, False, False, 0)
+
+        text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        text_box.set_hexpand(True)
+        text_box.set_vexpand(True)
+        row.pack_start(text_box, True, True, 0)
+
+        name_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        name_row.set_halign(Gtk.Align.CENTER)
+        leading = Gtk.Box()
+        trailing = Gtk.Box()
+        name_row.pack_start(leading, True, True, 0)
+        name_label = Gtk.Label()
+        name_label.set_name("linuxtoys-native-name")
+        name_markup = str(
+            spec.get("name_markup")
+            or html.escape(str(spec.get("name") or ""), quote=False)
+        )
+        name_label.set_markup(f'<span size="large"><b>{name_markup}</b></span>')
+        name_label.set_valign(Gtk.Align.CENTER)
+        name_label.set_ellipsize(Pango.EllipsizeMode.END)
+        name_row.pack_start(name_label, False, False, 0)
+
+        remove_button = Gtk.Button()
+        remove_button.set_name("linuxtoys-native-remove")
+        remove_button.set_relief(Gtk.ReliefStyle.NONE)
+        remove_button.set_valign(Gtk.Align.CENTER)
+        remove_button.set_margin_start(6)
+        remove_button.set_can_focus(True)
+        remove_button.set_no_show_all(True)
+        remove_button.get_style_context().add_class(
+            "linuxtoys-featured-card-action"
+        )
+        remove_button.set_image(
+            Gtk.Image.new_from_icon_name(
+                "system-run-symbolic", Gtk.IconSize.MENU
+            )
+        )
+        name_row.pack_start(remove_button, False, False, 0)
+        name_row.pack_start(trailing, True, True, 0)
+        text_box.pack_start(name_row, True, True, 0)
+
+        description_text = str(item_info.get("description", "") or "")
+        description = Gtk.Label()
+        description.set_name("linuxtoys-native-description")
+        description.set_markup(
+            f"<span>{html.escape(description_text, quote=False)}</span>"
+        )
+        description.set_line_wrap(True)
+        description.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        description.set_ellipsize(Pango.EllipsizeMode.END)
+        description.set_lines(3)
+        description.set_justify(Gtk.Justification.CENTER)
+        description.set_halign(Gtk.Align.FILL)
+        description.set_valign(Gtk.Align.CENTER)
+        description.set_hexpand(True)
+        description.set_vexpand(True)
+        description.get_style_context().add_class("dim-label")
+        text_box.pack_start(description, True, True, 0)
+
+        surface.pack_start(row, True, True, 0)
+
+        badge_path = str(spec.get("badge_path") or "")
+        if badge_path:
+            badge_pixbuf = load_scaled_pixbuf(badge_path, 20, 20, True)
+            if badge_pixbuf is not None:
+                badge = Gtk.Image.new_from_pixbuf(badge_pixbuf)
+                badge.set_name("linuxtoys-native-badge")
+                badge.set_halign(Gtk.Align.END)
+                badge.set_valign(Gtk.Align.START)
+                overlay.add_overlay(badge)
+
+        event_box.show_all()
+        event_box.set_events(
+            event_box.get_events()
+            | Gdk.EventMask.ENTER_NOTIFY_MASK
+            | Gdk.EventMask.LEAVE_NOTIFY_MASK
+        )
+        return self._finish_native_item_widget(event_box, item_info, spec)
+
     def _create_featured_large_item_widget(self, item_info, featured_height: int = 0):
-        """Create the large Featured variant entirely in native GTK."""
+        """Create the large Featured variant, preferring the native GTK card."""
         staging_grid = Gtk.Grid()
-        widget = self.create_native_featured_large_widget(
-            staging_grid, item_info, (0, 0), featured_height=featured_height
+        try:
+            widget = self.create_native_featured_large_widget(
+                staging_grid, item_info, (0, 0), featured_height=featured_height
+            )
+        except Exception as error:
+            print(
+                "Warning: native Featured large-card creation failed, "
+                f"using Python fallback: {error}"
+            )
+            widget = None
+        if widget is not None:
+            staging_grid.remove(widget)
+            return widget
+        widget = self._create_python_featured_large_widget(
+            item_info, featured_height=featured_height
         )
         if widget is None:
-            raise RuntimeError("Large Featured cards require the native Rust GUI implementation")
-        staging_grid.remove(widget)
+            raise RuntimeError("Large Featured cards could not be created")
         return widget
 
     def _is_script_removable(self, item_info):
