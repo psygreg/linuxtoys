@@ -16,6 +16,9 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango, Vte
 # File-backed card icons are reused across category, search and Featured views.
 # Cache decoded/scaled pixbufs for the current file revision.
 _PIXBUF_CACHE = {}
+_PIXBUF_CACHE_BYTES = 0
+_PIXBUF_CACHE_MAX_BYTES = 16 * 1024 * 1024
+_PIXBUF_CACHE_MAX_ENTRIES = 256
 
 # Symbolic icons. These ship in Adwaita's deprecated `symbolic/legacy` tree,
 # which newer GNOME no longer installs, so they go missing on many desktops.
@@ -96,13 +99,25 @@ def _pixbuf_file_signature(path: str):
     return (stat.st_mtime_ns, stat.st_size)
 
 
+def _pixbuf_byte_size(pixbuf: GdkPixbuf.Pixbuf) -> int:
+    try:
+        return max(0, int(pixbuf.get_rowstride())) * max(0, int(pixbuf.get_height()))
+    except Exception:
+        return 0
+
+
 def load_scaled_pixbuf(
     path: str,
     width: int,
     height: int,
     preserve_aspect_ratio: bool = True,
 ) -> Optional[GdkPixbuf.Pixbuf]:
-    """Load and memoize a scaled image for the current file revision."""
+    """Load and memoize a scaled image for the current file revision.
+
+    The cache is bounded by decoded byte size, not just entry count: RGBA
+    pixbufs are far larger than their compressed source files.
+    """
+    global _PIXBUF_CACHE_BYTES
     if not path:
         return None
 
@@ -118,8 +133,9 @@ def load_scaled_pixbuf(
         int(height),
         bool(preserve_aspect_ratio),
     )
-    cached = _PIXBUF_CACHE.get(cache_key)
+    cached = _PIXBUF_CACHE.pop(cache_key, None)
     if cached is not None:
+        _PIXBUF_CACHE[cache_key] = cached
         return cached
 
     try:
@@ -134,9 +150,25 @@ def load_scaled_pixbuf(
 
     for key in tuple(_PIXBUF_CACHE):
         if key[0] == real_path and key[2:] == cache_key[2:] and key != cache_key:
-            _PIXBUF_CACHE.pop(key, None)
+            old = _PIXBUF_CACHE.pop(key, None)
+            if old is not None:
+                _PIXBUF_CACHE_BYTES = max(
+                    0, _PIXBUF_CACHE_BYTES - _pixbuf_byte_size(old)
+                )
 
+    size = _pixbuf_byte_size(pixbuf)
+    if size > _PIXBUF_CACHE_MAX_BYTES // 2:
+        return pixbuf
+    # Plain dict preserves insertion order; evict oldest entries first.
+    while _PIXBUF_CACHE and (
+        len(_PIXBUF_CACHE) >= _PIXBUF_CACHE_MAX_ENTRIES
+        or _PIXBUF_CACHE_BYTES + size > _PIXBUF_CACHE_MAX_BYTES
+    ):
+        oldest_key = next(iter(_PIXBUF_CACHE))
+        old = _PIXBUF_CACHE.pop(oldest_key)
+        _PIXBUF_CACHE_BYTES = max(0, _PIXBUF_CACHE_BYTES - _pixbuf_byte_size(old))
     _PIXBUF_CACHE[cache_key] = pixbuf
+    _PIXBUF_CACHE_BYTES += size
     return pixbuf
 
 def escape_markup(value: object) -> str:

@@ -8,8 +8,6 @@
     background-color: rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(255, 255, 255, 0.9);
     border-radius: 10px;
-    box-shadow: 0 0px 0px rgba(0, 0, 0, 0.2);
-    transition: all 200ms ease-in-out;
 }
 
 .script-item-new {

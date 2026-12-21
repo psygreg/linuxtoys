@@ -25,15 +25,84 @@ struct PixbufKey {
     height: i32,
 }
 
+struct BoundedPixbufCache {
+    entries: HashMap<PixbufKey, Pixbuf>,
+    order: VecDeque<PixbufKey>,
+    bytes: usize,
+    limit_bytes: usize,
+    limit_entries: usize,
+}
+
+impl BoundedPixbufCache {
+    fn new(limit_bytes: usize, limit_entries: usize) -> Self {
+        Self {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+            bytes: 0,
+            limit_bytes,
+            limit_entries,
+        }
+    }
+
+    fn touch(&mut self, key: &PixbufKey) {
+        if let Some(index) = self.order.iter().position(|entry| entry == key) {
+            self.order.remove(index);
+        }
+        self.order.push_back(key.clone());
+    }
+
+    fn get(&mut self, key: &PixbufKey) -> Option<Pixbuf> {
+        let pixbuf = self.entries.get(key).cloned()?;
+        self.touch(key);
+        Some(pixbuf)
+    }
+
+    fn insert(&mut self, key: PixbufKey, pixbuf: Pixbuf) {
+        let bytes = pixbuf_bytes(&pixbuf);
+        // Never let one oversized frame pin the whole budget; it remains owned
+        // by its widget/slide and is released as soon as that view goes away.
+        if bytes == 0 || bytes > self.limit_bytes / 2 {
+            return;
+        }
+        if let Some(previous) = self.entries.remove(&key) {
+            self.bytes = self.bytes.saturating_sub(pixbuf_bytes(&previous));
+        }
+        while self.bytes.saturating_add(bytes) > self.limit_bytes
+            || self.entries.len() >= self.limit_entries
+        {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(previous) = self.entries.remove(&oldest) {
+                self.bytes = self.bytes.saturating_sub(pixbuf_bytes(&previous));
+            }
+        }
+        self.bytes = self.bytes.saturating_add(bytes);
+        self.touch(&key);
+        self.entries.insert(key, pixbuf);
+    }
+}
+
+fn pixbuf_bytes(pixbuf: &Pixbuf) -> usize {
+    let stride = pixbuf.rowstride().max(0) as usize;
+    let height = pixbuf.height().max(0) as usize;
+    stride.saturating_mul(height)
+}
+
 thread_local! {
-    static PIXBUF_CACHE: RefCell<HashMap<PixbufKey, Pixbuf>> =
-        RefCell::new(HashMap::new());
-    static WATERMARK_CACHE: RefCell<HashMap<PixbufKey, Pixbuf>> =
-        RefCell::new(HashMap::new());
+    static PIXBUF_CACHE: RefCell<BoundedPixbufCache> =
+        RefCell::new(BoundedPixbufCache::new(PIXBUF_CACHE_BYTES, PIXBUF_CACHE_LIMIT));
+    static WATERMARK_CACHE: RefCell<BoundedPixbufCache> =
+        RefCell::new(BoundedPixbufCache::new(WATERMARK_CACHE_BYTES, WATERMARK_CACHE_LIMIT));
     static RATING_CSS_PROVIDER: RefCell<Option<gtk::CssProvider>> = RefCell::new(None);
 }
 
+// Decoded RGBA pixbufs are much larger than the compressed files on disk.
+// Bound both caches by bytes so browsing large catalogs cannot accumulate
+// hundreds of megabytes of hidden screenshot/watermark allocations.
+const PIXBUF_CACHE_BYTES: usize = 24 * 1024 * 1024;
 const PIXBUF_CACHE_LIMIT: usize = 256;
+const WATERMARK_CACHE_BYTES: usize = 16 * 1024 * 1024;
 const WATERMARK_CACHE_LIMIT: usize = 96;
 
 fn cstr(ptr: *const c_char) -> String {
@@ -65,21 +134,19 @@ fn pixbuf_cache_key(path: &str, width: i32, height: i32) -> Option<PixbufKey> {
     })
 }
 
+fn load_scaled_uncached(path: &str, width: i32, height: i32) -> Option<Pixbuf> {
+    Pixbuf::from_file_at_scale(path, width, height, true).ok()
+}
+
 fn load_scaled(path: &str, width: i32, height: i32) -> Option<Pixbuf> {
     let key = pixbuf_cache_key(path, width, height)?;
-    if let Some(pixbuf) = PIXBUF_CACHE.with(|cache| cache.borrow().get(&key).cloned()) {
+    if let Some(pixbuf) = PIXBUF_CACHE.with(|cache| cache.borrow_mut().get(&key)) {
         return Some(pixbuf);
     }
 
-    let pixbuf = Pixbuf::from_file_at_scale(path, width, height, true).ok()?;
+    let pixbuf = load_scaled_uncached(path, width, height)?;
     PIXBUF_CACHE.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        if !cache.contains_key(&key) && cache.len() >= PIXBUF_CACHE_LIMIT {
-            if let Some(evict) = cache.keys().next().cloned() {
-                cache.remove(&evict);
-            }
-        }
-        cache.insert(key, pixbuf.clone());
+        cache.borrow_mut().insert(key, pixbuf.clone());
     });
     Some(pixbuf)
 }
@@ -249,6 +316,7 @@ struct RemoteBinding {
     target: PathBuf,
     width: i32,
     height: i32,
+    kind: RemoteSourceKind,
     job_id: Option<u64>,
     image: glib::WeakRef<gtk::Image>,
     spinner: Option<glib::WeakRef<gtk::Widget>>,
@@ -442,6 +510,7 @@ fn bind_remote_image_impl(
                 target: target.clone(),
                 width,
                 height,
+                kind,
                 job_id: None,
                 image: image.downgrade(),
                 spinner: spinner.clone(),
@@ -450,7 +519,15 @@ fn bind_remote_image_impl(
     });
 
     if target.is_file() {
-        if let Some(pixbuf) = load_scaled(target.to_string_lossy().as_ref(), width, height) {
+        // Screenshot slides own their displayed pixbuf; keeping another strong
+        // reference in the global icon cache would pin every visited app page.
+        let cached_target = target.to_string_lossy();
+        let pixbuf = if kind == RemoteSourceKind::Screenshot {
+            load_scaled_uncached(cached_target.as_ref(), width, height)
+        } else {
+            load_scaled(cached_target.as_ref(), width, height)
+        };
+        if let Some(pixbuf) = pixbuf {
             clear_remote_binding(key);
             apply_image_pixbuf(image, &pixbuf);
             stop_and_hide_spinner(&spinner);
@@ -561,11 +638,13 @@ fn process_remote_result(result: RemoteFetchResult) {
         let Some(image) = binding.image.upgrade() else {
             continue;
         };
-        if let Some(pixbuf) = load_scaled(
-            binding.target.to_string_lossy().as_ref(),
-            binding.width,
-            binding.height,
-        ) {
+        let target_path = binding.target.to_string_lossy();
+        let pixbuf = if binding.kind == RemoteSourceKind::Screenshot {
+            load_scaled_uncached(target_path.as_ref(), binding.width, binding.height)
+        } else {
+            load_scaled(target_path.as_ref(), binding.width, binding.height)
+        };
+        if let Some(pixbuf) = pixbuf {
             apply_image_pixbuf(&image, &pixbuf);
         }
     }
@@ -726,7 +805,7 @@ fn category_watermark_pixbuf(path: &str, width: i32, height: i32) -> Option<Pixb
         return None;
     }
     let cache_key = pixbuf_cache_key(path, width, height)?;
-    if let Some(cached) = WATERMARK_CACHE.with(|cache| cache.borrow().get(&cache_key).cloned()) {
+    if let Some(cached) = WATERMARK_CACHE.with(|cache| cache.borrow_mut().get(&cache_key)) {
         return Some(cached);
     }
 
@@ -914,13 +993,7 @@ fn category_watermark_pixbuf(path: &str, width: i32, height: i32) -> Option<Pixb
         width.saturating_mul(4),
     );
     WATERMARK_CACHE.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        if !cache.contains_key(&cache_key) && cache.len() >= WATERMARK_CACHE_LIMIT {
-            if let Some(evict) = cache.keys().next().cloned() {
-                cache.remove(&evict);
-            }
-        }
-        cache.insert(cache_key, pixbuf.clone());
+        cache.borrow_mut().insert(cache_key, pixbuf.clone());
     });
     Some(pixbuf)
 }
@@ -1996,7 +2069,9 @@ pub unsafe extern "C" fn lt_gui_set_scaled_image_source(
 
     clear_remote_binding(widget_key(&image));
     if !is_remote_url(&source) {
-        let pixbuf = load_scaled(&source, width, height);
+        // App pages/slides retain their own master pixbuf; do not cache a
+        // second process-lifetime reference in the generic icon cache.
+        let pixbuf = load_scaled_uncached(&source, width, height);
         let loaded = pixbuf.is_some();
         if let Some(pixbuf) = pixbuf {
             apply_image_pixbuf(&image, &pixbuf);

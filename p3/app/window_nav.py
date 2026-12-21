@@ -63,6 +63,15 @@ class NavCtl:
             cache = {}
             self._category_view_cache = cache
 
+        previous = cache.get(key)
+        previous_view = (previous or {}).get("view")
+        if (
+            previous_view is not None
+            and previous_view is not self.scripts_view
+            and previous_view.get_parent() is self.main_stack
+        ):
+            gui_rs.stack_remove_child(self.main_stack, previous_view, destroy=True)
+
         cache[key] = {
             "view": self.scripts_view,
             "flowbox": self.scripts_flowbox,
@@ -80,21 +89,34 @@ class NavCtl:
 
     def _discard_retained_category_views(self):
         """Remove hidden retained views after parser/UI data becomes stale."""
+        self._prune_retained_category_views(set())
+
+    def _prune_retained_category_views(self, keep_keys):
+        """Destroy retained views whose category is no longer in Back history.
+
+        Sidebar navigation replaces navigation_stack with the destination's
+        ancestor chain, and direct main-menu navigation starts a new chain.
+        Without pruning, old retained pages stayed attached to the hidden stack
+        and accumulated their full card and image trees for the session.
+        """
         cache = getattr(self, "_category_view_cache", None)
-        if not cache:
+        if cache is None:
             self._category_view_cache = {}
             return
 
+        keep_keys = set(keep_keys or ())
         current_view = getattr(self, "scripts_view", None)
-        for retained in tuple(cache.values()):
-            view = retained.get("view")
+        for key, retained in tuple(cache.items()):
+            if key in keep_keys:
+                continue
+            cache.pop(key, None)
+            view = (retained or {}).get("view")
             if view is None or view is current_view:
                 continue
             if view.get_parent() is self.main_stack:
                 gui_rs.stack_remove_child(
                     self.main_stack, view, destroy=True
                 )
-        cache.clear()
 
     def _forget_retained_view(self, view):
         """Drop any cache entry that still points at a view being destroyed."""
@@ -1705,6 +1727,12 @@ class NavCtl:
         sidebar_path = getattr(self, "_sidebar_navigation_path", None)
         if sidebar_path is not None:
             self.navigation_stack[:] = sidebar_path
+            keep_keys = {
+                key
+                for item in sidebar_path
+                if (key := self._category_view_key(item)) is not None
+            }
+            self._prune_retained_category_views(keep_keys)
         elif self.current_category_info:
             self.navigation_stack.append(self.current_category_info)
 

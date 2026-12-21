@@ -2158,6 +2158,28 @@ def refresh_cache(force=False, status_callback=None, *, starter=False):
             }
 
 
+def _published_homebrew_matches(homebrew_path, arch):
+    """Compare the runtime Homebrew binary with published install counts.
+
+    Runs entirely in Rust/off-GIL and streams the published catalog, avoiding
+    loading a second copy of the full catalog generation just to answer an
+    unchanged-source no-op refresh.
+    """
+    matcher = getattr(
+        _catalog_rs.AppStreamGeneration, "homebrew_catalog_matches", None
+    )
+    if matcher is None:
+        return False
+    try:
+        return bool(matcher(
+            os.fspath(CATALOG_PATH),
+            os.fspath(homebrew_path),
+            str(arch),
+        ))
+    except Exception:
+        return False
+
+
 def refresh_homebrew_cache(force=False):
     """Refresh only the optional source; call from a background worker.
 
@@ -2168,12 +2190,19 @@ def refresh_homebrew_cache(force=False):
         return {"success": True, "changed": False}
     with _LOCK:
         source = get_state().get("sources", {}).get("homebrew", {})
-        generation = _catalog_rs.AppStreamGeneration(os.fspath(CATALOG_PATH))
+        generation = None
         try:
             path = homebrew_catalog.load_or_refresh(force=force)
             if path is None or not homebrew_catalog.enabled():
                 return {"success": False, "changed": False}
             homebrew_catalog.refresh_popularity(force=force)
+            fingerprint = homebrew_catalog.fingerprint()
+            if (not force and source.get("complete")
+                    and source.get("fingerprint") == fingerprint
+                    and not homebrew_catalog.needs_refresh()
+                    and _published_homebrew_matches(path, homebrew_catalog.linux_arch())):
+                return {"success": True, "changed": False}
+            generation = _catalog_rs.AppStreamGeneration(os.fspath(CATALOG_PATH))
             # Even a current published generation must validate/repair the
             # source binary. The Rust loader rebuilds empty or corrupt files.
             source_count = generation.add_homebrew(os.fspath(path), homebrew_catalog.linux_arch())
@@ -2201,7 +2230,8 @@ def refresh_homebrew_cache(force=False):
             logging.warning("Homebrew catalog refresh failed: %s", error)
             return {"success": False, "changed": False, "error": str(error)}
         finally:
-            generation.release_buffers()
+            if generation is not None:
+                generation.release_buffers()
 
 
 def get_flatpak_extensions(info):

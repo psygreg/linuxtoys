@@ -1,5 +1,6 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
+use serde::de::DeserializeSeed;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
@@ -1942,6 +1943,55 @@ struct CachedHomebrewFormulae {
     entries: Vec<serde_json::Map<String, Value>>,
 }
 
+/// Parse a JSON array one element at a time so large snapshots never need a
+/// second full DOM copy alongside their normalized representation.
+fn parse_json_array_stream<F>(mut reader: impl std::io::Read, mut visit: F) -> bool
+where
+    F: FnMut(Value),
+{
+    struct ArrayVisitor<F> {
+        visit: F,
+        count: usize,
+    }
+    impl<'de, F> serde::de::Visitor<'de> for ArrayVisitor<F>
+    where
+        F: FnMut(Value),
+    {
+        type Value = usize;
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a JSON array")
+        }
+        fn visit_seq<A>(mut self, mut seq: A) -> Result<usize, A::Error>
+        where
+            A: serde::de::SeqAccess<'de>,
+        {
+            while let Some(value) = seq.next_element::<Value>()? {
+                self.count += 1;
+                (self.visit)(value);
+            }
+            Ok(self.count)
+        }
+    }
+    struct ArraySeed<F>(F);
+    impl<'de, F> serde::de::DeserializeSeed<'de> for ArraySeed<F>
+    where
+        F: FnMut(Value),
+    {
+        type Value = usize;
+        fn deserialize<D>(self, deserializer: D) -> Result<usize, D::Error>
+        where
+            D: serde::Deserializer<'de>,
+        {
+            deserializer.deserialize_seq(ArrayVisitor { visit: self.0, count: 0 })
+        }
+    }
+    let mut deserializer = serde_json::Deserializer::from_reader(&mut reader);
+    let Ok(count) = ArraySeed(&mut visit).deserialize(&mut deserializer) else {
+        return false;
+    };
+    count > 0 && deserializer.end().is_ok()
+}
+
 fn load_homebrew_formulae(path: &str, arch: &str) -> Result<Vec<serde_json::Map<String, Value>>, String> {
     let source = std::path::Path::new(path);
     let metadata = fs::metadata(source).map_err(|e| e.to_string())?;
@@ -1960,17 +2010,19 @@ fn load_homebrew_formulae(path: &str, arch: &str) -> Result<Vec<serde_json::Map<
             }
         }
     }
-    let text = fs::read_to_string(source).map_err(|e| e.to_string())?;
-    let values: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let rows = values.as_array().ok_or("Homebrew catalog must be an array")?;
     let popularity: std::collections::HashMap<String, u64> = fs::read(&popularity_path).ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-    let entries: Vec<_> = rows.iter().filter_map(|value| normalize_homebrew_formula(value, arch)).map(|mut entry| {
-        let name = entry.get("name").and_then(Value::as_str).unwrap_or("");
-        let count = popularity.get(name).copied().unwrap_or(0);
-        entry.insert("homebrew_install_count".into(), Value::Number(count.into()));
-        entry
-    }).collect();
+    let source_file = fs::File::open(source).map_err(|e| e.to_string())?;
+    let mut entries = Vec::new();
+    let parsed = parse_json_array_stream(std::io::BufReader::new(source_file), |value| {
+        if let Some(mut entry) = normalize_homebrew_formula(&value, arch) {
+            let name = entry.get("name").and_then(Value::as_str).unwrap_or("");
+            let count = popularity.get(name).copied().unwrap_or(0);
+            entry.insert("homebrew_install_count".into(), Value::Number(count.into()));
+            entries.push(entry);
+        }
+    });
+    if !parsed { return Err("Homebrew catalog must be a valid array".into()); }
     if entries.is_empty() { return Err("No usable Linux formulae".into()); }
     let cache = CachedHomebrewFormulae { schema: HOMEBREW_CACHE_SCHEMA, key, entries };
     let bytes = rmp_serde::to_vec_named(&cache).map_err(|e| e.to_string())?;
@@ -2026,14 +2078,14 @@ impl AppStreamGeneration {
     fn new(py: Python<'_>, previous_path: &str) -> Self {
         let previous_path = previous_path.to_string();
         let previous = py.allow_threads(move || {
-            fs::read_to_string(&previous_path)
-                .ok()
-                .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-                .and_then(|value| value.as_array().cloned())
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|value| value.as_object().cloned())
-                .collect()
+            let mut previous = Vec::new();
+            let Ok(file) = fs::File::open(&previous_path) else { return previous; };
+            let parsed = parse_json_array_stream(std::io::BufReader::new(file), |value| {
+                if let Value::Object(map) = value {
+                    previous.push(map);
+                }
+            });
+            if parsed { previous } else { Vec::new() }
         });
         Self { previous, entries: Vec::new(), extensions: Vec::new() }
     }
@@ -2064,6 +2116,51 @@ impl AppStreamGeneration {
         let path = path.to_string();
         py.allow_threads(move || {
             validate_homebrew_snapshot_rs(&path, max_bytes)
+        })
+    }
+
+    #[staticmethod]
+    fn homebrew_catalog_matches(
+        py: Python<'_>,
+        catalog_path: &str,
+        homebrew_path: &str,
+        arch: &str,
+    ) -> bool {
+        let catalog_path = catalog_path.to_string();
+        let homebrew_path = homebrew_path.to_string();
+        let arch = arch.to_string();
+        py.allow_threads(move || {
+            let Ok(entries) = load_homebrew_formulae(&homebrew_path, &arch) else {
+                return false;
+            };
+            if entries.is_empty() {
+                return false;
+            }
+            let current: std::collections::HashMap<String, Option<u64>> = entries
+                .iter()
+                .map(|entry| (
+                    entry.get("identity").and_then(Value::as_str).unwrap_or("").to_string(),
+                    entry.get("homebrew_install_count").and_then(Value::as_u64),
+                ))
+                .collect();
+            if current.is_empty() || current.values().any(Option::is_none) {
+                return false;
+            }
+            let Ok(file) = fs::File::open(&catalog_path) else {
+                return false;
+            };
+            let mut previous = std::collections::HashMap::new();
+            let parsed = parse_json_array_stream(std::io::BufReader::new(file), |value| {
+                let Some(entry) = value.as_object() else { return; };
+                if entry.get("source").and_then(Value::as_str) != Some("homebrew") {
+                    return;
+                }
+                previous.insert(
+                    entry.get("identity").and_then(Value::as_str).unwrap_or("").to_string(),
+                    entry.get("homebrew_install_count").and_then(Value::as_u64),
+                );
+            });
+            parsed && !previous.is_empty() && previous == current
         })
     }
 
@@ -2339,8 +2436,7 @@ impl AppStreamGeneration {
 
             let changed = self.previous != reconciled;
             let count = reconciled.len();
-            let value = Value::Array(reconciled.iter().cloned().map(Value::Object).collect());
-            atomic_write_json_value(&output_path, &value)?;
+            atomic_write_json_array(&output_path, &reconciled)?;
             self.entries = reconciled;
             Ok((changed, count))
         })
@@ -2348,14 +2444,17 @@ impl AppStreamGeneration {
 }
 
 fn validate_homebrew_snapshot_rs(path: &str, max_bytes: u64) -> bool {
-            let Ok(metadata) = fs::metadata(path) else { return false; };
-            if metadata.len() == 0 || metadata.len() > max_bytes { return false; }
-            let Ok(file) = fs::File::open(path) else { return false; };
-            let Ok(rows) = serde_json::from_reader::<_, Vec<Value>>(std::io::BufReader::new(file)) else { return false; };
-            !rows.is_empty() && rows.iter().all(|row| {
-                row.as_object().and_then(|m|m.get("name")).and_then(Value::as_str)
-                    .is_some_and(|name|!name.trim().is_empty())
-            })
+    let Ok(metadata) = fs::metadata(path) else { return false; };
+    if metadata.len() == 0 || metadata.len() > max_bytes { return false; }
+    let Ok(file) = fs::File::open(path) else { return false; };
+    let mut valid = true;
+    let parsed = parse_json_array_stream(std::io::BufReader::new(file), |row| {
+        if !row.as_object().and_then(|m| m.get("name")).and_then(Value::as_str)
+            .is_some_and(|name| !name.trim().is_empty()) {
+            valid = false;
+        }
+    });
+    parsed && valid
 }
 
 fn homebrew_counts_match(current_entries: &[serde_json::Map<String, Value>], previous_entries: &[serde_json::Map<String, Value>]) -> bool {
@@ -2381,6 +2480,33 @@ fn update_reused_metadata(old: &mut serde_json::Map<String, Value>, current: &se
 }
 
 fn atomic_write_json_value(path: &str, value: &Value) -> PyResult<()> {
+    atomic_write_json_with(path, |file| {
+        serde_json::to_writer(file, value)?;
+        Ok(())
+    })
+}
+
+fn atomic_write_json_array(
+    path: &str,
+    entries: &[serde_json::Map<String, Value>],
+) -> PyResult<()> {
+    atomic_write_json_with(path, |file| {
+        file.write_all(b"[")?;
+        for (index, entry) in entries.iter().enumerate() {
+            if index > 0 {
+                file.write_all(b",")?;
+            }
+            serde_json::to_writer(&mut *file, entry)?;
+        }
+        file.write_all(b"]")?;
+        Ok(())
+    })
+}
+
+fn atomic_write_json_with<F>(path: &str, write: F) -> PyResult<()>
+where
+    F: FnOnce(&mut fs::File) -> Result<(), Box<dyn std::error::Error>>,
+{
     let path = std::path::Path::new(path);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
@@ -2393,7 +2519,7 @@ fn atomic_write_json_value(path: &str, value: &Value) -> PyResult<()> {
     let result = (|| -> PyResult<()> {
         let mut file = fs::File::create(&tmp)
             .map_err(|e| pyo3::exceptions::PyOSError::new_err(e.to_string()))?;
-        serde_json::to_writer(&mut file, value)
+        write(&mut file)
             .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
         file.flush()
             .map_err(|e| pyo3::exceptions::PyOSError::new_err(e.to_string()))?;
