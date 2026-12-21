@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "Gan rochtain bhreise iarrtha",
   "app_page_privacy_no_extra_detail": "Fanann an aip seo ar leithligh ó do chomhaid, gléasanna agus ón idirlíon.",
   "badge_tooltip_flatpark_verified": "FlatPark, deimhnithe ag an bhforbróir",
-  "badge_tooltip_snap_verified": "Snap Store, foilsitheoir deimhnithe"
+  "badge_tooltip_snap_verified": "Snap Store, foilsitheoir deimhnithe",
+  "adult": "Aosach",
+  "game_adult_desc": "Cluichí agus feidhmchláir do dhaoine fásta amháin.",
+  "media_adult_desc": "Feidhmchláir meán do dhaoine fásta amháin.",
+  "options_tab": "Roghanna",
+  "adult_content_toggle": "Cumasaigh ábhar do dhaoine fásta (18+)",
+  "adult_content_toggle_desc": "Taispeáin fo-chatagóirí agus feidhmchláir do dhaoine fásta amháin. Tá ábhar do dhaoine fásta folaithe de réir réamhshocraithe.",
+  "adult_content_confirm_title": "Ábhar do Dhaoine Fásta a Chumasú?",
+  "adult_content_confirm_message": "Áirítear le hábhar do dhaoine fásta feidhmchláir atá beartaithe do dhaoine fásta amháin, a bhféadfadh ábhar gnéis follasach nó téamaí aibí eile a bheith iontu. Lean ar aghaidh ach amháin má tá tú 18 bliain d'aois nó níos sine agus más mian leat an t-ábhar seo a fheiceáil.",
+  "adult_content_confirm_enable": "Ábhar do Dhaoine Fásta a Chumasú",
+  "adult_content_confirm_cancel": "Cealaigh",
+  "adult_content_warning_title": "Rabhadh Ábhair do Dhaoine Fásta",
+  "adult_content_warning_message": "Tá feidhmchláir atá beartaithe do dhaoine fásta amháin (18+) sa chatagóir seo a leanas. D'fhéadfadh ábhar gnéis follasach nó ábhar aibí eile a bheith inti. Moltar rabhadh don lucht féachana.",
+  "adult_content_warning_continue": "Lean ar aghaidh",
+  "adult_content_warning_back": "Téigh Ar Ais"
 }

@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "Ne zahteva dodatnega dostopa",
   "app_page_privacy_no_extra_detail": "Ta aplikacija ostaja ločena od vaših datotek, naprav in interneta.",
   "badge_tooltip_flatpark_verified": "FlatPark, preverjeno s strani razvijalca",
-  "badge_tooltip_snap_verified": "Snap Store, preverjeni izdajatelj"
+  "badge_tooltip_snap_verified": "Snap Store, preverjeni izdajatelj",
+  "adult": "Za odrasle",
+  "game_adult_desc": "Igre in aplikacije samo za odrasle.",
+  "media_adult_desc": "Medijske aplikacije samo za odrasle.",
+  "options_tab": "Možnosti",
+  "adult_content_toggle": "Omogoči vsebine za odrasle (18+)",
+  "adult_content_toggle_desc": "Prikaži podkategorije in aplikacije samo za odrasle. Vsebine za odrasle so privzeto skrite.",
+  "adult_content_confirm_title": "Omogočiti vsebine za odrasle?",
+  "adult_content_confirm_message": "Vsebine za odrasle vključujejo aplikacije, namenjene izključno odraslim, ki lahko vsebujejo spolno eksplicitno gradivo ali druge zrele teme. Nadaljujte le, če ste stari 18 let ali več in si želite ogledati to vsebino.",
+  "adult_content_confirm_enable": "Omogoči vsebine za odrasle",
+  "adult_content_confirm_cancel": "Prekliči",
+  "adult_content_warning_title": "Opozorilo o vsebinah za odrasle",
+  "adult_content_warning_message": "Naslednja kategorija vsebuje aplikacije, namenjene izključno odraslim (18+). Lahko vključuje spolno eksplicitno gradivo ali druge vsebine za odrasle. Priporočljiva je previdnost pri ogledu.",
+  "adult_content_warning_continue": "Nadaljuj",
+  "adult_content_warning_back": "Nazaj"
 }

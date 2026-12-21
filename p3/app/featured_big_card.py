@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 from urllib.request import Request, urlopen
 
+from . import adult_content
 from .atomic_io import atomic_write_bytes
 from .gtk_common import Gdk, GdkPixbuf, GLib, Gtk, Pango, resolve_symbolic_icon
 
@@ -216,6 +217,7 @@ def build_featured_big_card(item_info, height, translations=None):
         or item_info.get("id")
         or ""
     )
+    name = adult_content.display_name(name, item_info)
     name_label = Gtk.Label()
     name_label.set_markup(
         f"<span size=\"large\"><b>{GLib.markup_escape_text(str(name))}</b></span>"

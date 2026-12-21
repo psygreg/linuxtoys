@@ -12,7 +12,7 @@ from .compat import (
     seed_script_file_cache,
 )
 from .lang_utils import detect_system_language
-from . import api_compat, appstream_parser, aur_cache, git_scripts_manager, new_index, nix_extensions, official_index, repo_parser
+from . import adult_content, api_compat, appstream_parser, aur_cache, git_scripts_manager, new_index, nix_extensions, official_index, repo_parser
 from . import _catalog_rs as _rs
 
 
@@ -118,6 +118,10 @@ def _indexed_category_paths():
         if relative and relative != ".":
             result.append(relative)
 
+    for key in adult_content.ADULT_CATEGORY_KEYS:
+        if key not in result:
+            result.append(key)
+
     return tuple(result)
 
 
@@ -152,19 +156,59 @@ def _script_names_in(directory_path):
         return ()
 
 
+def _virtual_adult_names(directory_path):
+    """Return app-defined adult leaf names missing from the active tree."""
+    root_path = os.path.abspath(SCRIPTS_DIR)
+    directory_path = os.path.abspath(directory_path)
+    try:
+        if os.path.commonpath((directory_path, root_path)) != root_path:
+            return ()
+    except ValueError:
+        return ()
+    relative = os.path.relpath(directory_path, root_path).replace(os.sep, "/")
+    leaves = []
+    for key in adult_content.ADULT_CATEGORY_KEYS:
+        parent, leaf = key.split("/")
+        if relative == parent:
+            leaves.append(leaf)
+    return tuple(leaves)
+
+
+def is_adult_category_path(category_path):
+    """Return whether a path is one of the app-defined adult categories."""
+    root_path = os.path.abspath(SCRIPTS_DIR)
+    try:
+        relative = os.path.relpath(
+            os.path.abspath(category_path), root_path
+        ).replace(os.sep, "/")
+    except ValueError:
+        return False
+    return relative in adult_content.ADULT_CATEGORY_KEYS
+
+
 def _subcategory_names_in(directory_path):
     indexed = _indexed_directory(directory_path)
     if indexed is not None:
-        return indexed["dirs"]
+        names = tuple(indexed["dirs"])
+        extra = tuple(
+            name for name in _virtual_adult_names(directory_path)
+            if name not in names
+        )
+        return names + extra
 
     try:
-        return tuple(
+        names = tuple(
             name for name in os.listdir(directory_path)
             if not _should_skip_directory(name)
             and os.path.isdir(os.path.join(directory_path, name))
         )
     except OSError:
-        return ()
+        names = ()
+    extra = tuple(
+        name for name in _virtual_adult_names(directory_path)
+        if name not in names
+    )
+    return names + extra
 
 
 def _directory_entries_in(directory_path):
@@ -445,21 +489,42 @@ def _managed_visible_scripts(directory_path, translations=None):
     ]
 
 
-def get_subcategories_for_category(category_path, translations=None):
+def get_subcategories_for_category(category_path, translations=None, include_hidden_adult=False):
     """Return subcategories for a category using the shared structural index."""
     subcategories = []
 
     for item_name in _subcategory_names_in(category_path):
         item_path = os.path.join(category_path, item_name)
-        info_file_path = os.path.join(item_path, 'category-info.txt')
         defaults = {
-            'name': item_name,
-            'description': 'A subcategory of scripts.',
-            'icon': 'folder-open',
-            'mode': 'auto'
+            "name": item_name,
+            "description": "A subcategory of scripts.",
+            "icon": "folder-open",
+            "mode": "auto",
         }
+        is_virtual_adult = (
+            not os.path.isdir(item_path)
+            and is_adult_category_path(item_path)
+        )
+        if is_virtual_adult:
+            defaults.update(
+                adult_content.ADULT_CATEGORY_DEFAULTS.get(
+                    f"{os.path.basename(category_path)}/{item_name}",
+                    adult_content.ADULT_CATEGORY_DEFAULTS["game/adult"],
+                )
+            )
+            info_file_path = os.path.join(
+                git_scripts_manager.get_bundled_scripts_dir(),
+                os.path.basename(category_path),
+                item_name,
+                "category-info.txt",
+            )
+        else:
+            info_file_path = os.path.join(item_path, "category-info.txt")
         subcat_info = _parse_metadata_file(info_file_path, defaults, translations)
-        subcat_info['name'] = translations.get(item_name, item_name) if translations else item_name
+        if item_name == "adult":
+            subcat_info['name'] = translations.get("adult", "Adult") if translations else "Adult"
+        else:
+            subcat_info['name'] = translations.get(item_name, item_name) if translations else item_name
         subcat_info['path'] = item_path
         subcat_info['is_script'] = False
         subcat_info['is_subcategory'] = True
@@ -479,9 +544,12 @@ def get_subcategories_for_category(category_path, translations=None):
 
         subcategories.append(subcat_info)
 
-    return sorted(subcategories, key=lambda cat: cat['name'])
+    ordered = sorted(subcategories, key=lambda cat: cat['name'])
+    if not include_hidden_adult:
+        return adult_content.filter_visible_entries(ordered)
+    return ordered
 
-def get_categories(translations=None):
+def get_categories(translations=None, include_hidden_adult=False):
     """Return top-level categories from the shared resolved script catalog."""
     categories = []
     if not os.path.isdir(SCRIPTS_DIR):
@@ -539,6 +607,8 @@ def get_categories(translations=None):
             "display_mode": "menu",
             "type": "category",
         })
+    if not include_hidden_adult:
+        return adult_content.filter_visible_entries(categories)
     return categories
 
 def search_aur_entries(query, fuzzy=False):
@@ -824,7 +894,7 @@ def _resolve_display_name(name, translations=None):
 
     return name
 
-def get_scripts_for_category(category_path, translations=None, include_appstream=True):
+def get_scripts_for_category(category_path, translations=None, include_appstream=True, include_hidden_adult=False):
     """Return scripts and subcategories for one category.
 
     ``include_appstream=False`` is used by the startup bootstrap so the curated
@@ -848,10 +918,16 @@ def get_scripts_for_category(category_path, translations=None, include_appstream
 
     # Managed source paths are represented by the index; Local Scripts and other
     # external paths keep the previous live-filesystem behavior.
-    if _indexed_directory(category_path) is None and not os.path.isdir(category_path):
+    if (
+        _indexed_directory(category_path) is None
+        and not os.path.isdir(category_path)
+        and not is_adult_category_path(category_path)
+    ):
         return items
 
-    items.extend(get_subcategories_for_category(category_path, translations))
+    items.extend(get_subcategories_for_category(
+        category_path, translations, include_hidden_adult=include_hidden_adult,
+    ))
 
     if category_path.endswith('sysadm') or category_path.endswith('sysadm/'):
         local_dir = f'{os.environ["HOME"]}/.local/linuxtoys/scripts'
@@ -923,7 +999,7 @@ def get_scripts_for_category(category_path, translations=None, include_appstream
             )
         )
 
-    return sorted(
+    sorted_items = sorted(
         items,
         key=lambda item: (
             not item.get("is_create_script", False),
@@ -931,6 +1007,9 @@ def get_scripts_for_category(category_path, translations=None, include_appstream
             item["name"],
         ),
     )
+    if not include_hidden_adult:
+        return adult_content.filter_visible_entries(sorted_items)
+    return sorted_items
 
 def get_all_scripts_recursive(directory_path, translations=None):
     """Recursively return compatible scripts from the resolved managed catalog."""

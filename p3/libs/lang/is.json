@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "Engin viðbótarheimild óskað",
   "app_page_privacy_no_extra_detail": "Þetta forrit er áfram aðskilið frá skrárnum þínum, tækjunum og internetinu.",
   "badge_tooltip_flatpark_verified": "FlatPark, staðfest af hönnuði",
-  "badge_tooltip_snap_verified": "Snap Store, staðfestur útgefandi"
+  "badge_tooltip_snap_verified": "Snap Store, staðfestur útgefandi",
+  "adult": "Fullorðins",
+  "game_adult_desc": "Leikir og forrit eingöngu fyrir fullorðna.",
+  "media_adult_desc": "Miðlaforrit eingöngu fyrir fullorðna.",
+  "options_tab": "Valkostir",
+  "adult_content_toggle": "Virkja efni fyrir fullorðna (18+)",
+  "adult_content_toggle_desc": "Sýna undirflokka og forrit sem eru eingöngu fyrir fullorðna. Efni fyrir fullorðna er sjálfgefið falið.",
+  "adult_content_confirm_title": "Virkja efni fyrir fullorðna?",
+  "adult_content_confirm_message": "Efni fyrir fullorðna felur í sér forrit sem eru ætluð eingöngu fullorðnum og geta innihaldið kynferðislegt efni eða önnur þroskuð málefni. Haldu áfram aðeins ef þú ert 18 ára eða eldri og vilt sjá þetta efni.",
+  "adult_content_confirm_enable": "Virkja efni fyrir fullorðna",
+  "adult_content_confirm_cancel": "Hætta við",
+  "adult_content_warning_title": "Viðvörun um efni fyrir fullorðna",
+  "adult_content_warning_message": "Eftirfarandi flokkur inniheldur forrit sem eru ætluð eingöngu fullorðnum (18+). Hann getur innihaldið kynferðislegt efni eða annan þroskaðan varning. Áhorfendum er ráðlagt að fara varlega.",
+  "adult_content_warning_continue": "Haltu áfram",
+  "adult_content_warning_back": "Til baka"
 }

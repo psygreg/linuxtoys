@@ -12,6 +12,7 @@ from .gtk_common import Gdk, Gtk, GdkPixbuf, Pango, GLib, resolve_symbolic_icon,
 from .atomic_io import atomic_write_bytes
 from .term_header import InfosHead
 from . import (
+    adult_content,
     get_icon_path,
     appstream_cache,
     appstream_extensions,
@@ -1428,7 +1429,11 @@ class AppPageView(Gtk.Box):
         if not license_name:
             return
 
-        name = GLib.markup_escape_text(str(self.script_info.get("name", "") or ""))
+        name = GLib.markup_escape_text(
+            adult_content.display_name(
+                str(self.script_info.get("name", "") or ""), self.script_info
+            )
+        )
         license_markup = GLib.markup_escape_text(license_name)
         self._license_text = license_name
         self._name_markup = f"<big><big><b>{name}</b></big></big>"

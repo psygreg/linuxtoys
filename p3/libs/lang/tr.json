@@ -918,5 +918,19 @@
   "app_page_privacy_user_accounts_detail": "Hesap ayrıntılarını görebilir veya oturum açma şeklinizi değiştirebilir.",
   "app_page_privacy_user_accounts_title": "Kullanıcı hesapları",
   "badge_tooltip_flatpark_verified": "FlatPark, geliştirici tarafından doğrulanmış",
-  "badge_tooltip_snap_verified": "Snap Store, doğrulanmış yayıncı"
+  "badge_tooltip_snap_verified": "Snap Store, doğrulanmış yayıncı",
+  "adult": "Yetişkin",
+  "game_adult_desc": "Yetişkinler için tasarlanmış oyunlar ve uygulamalar.",
+  "media_adult_desc": "Yetişkinler için tasarlanmış medya uygulamaları.",
+  "options_tab": "Seçenekler",
+  "adult_content_toggle": "Yetişkin içeriğini etkinleştir (18+)",
+  "adult_content_toggle_desc": "Yalnızca yetişkinlere özel alt kategorileri ve uygulamaları göster. Yetişkin içeriği varsayılan olarak gizlidir.",
+  "adult_content_confirm_title": "Yetişkin İçeriği Etkinleştirilsin mi?",
+  "adult_content_confirm_message": "Yetişkin içeriği, yalnızca yetişkinler için tasarlanmış, cinsel açıdan açık materyal veya diğer olgun temaları içerebilen uygulamaları kapsar. Yalnızca 18 yaşından büyükseniz ve bu içeriği görmek istiyorsanız devam edin.",
+  "adult_content_confirm_enable": "Yetişkin İçeriğini Etkinleştir",
+  "adult_content_confirm_cancel": "İptal",
+  "adult_content_warning_title": "Yetişkin İçeriği Uyarısı",
+  "adult_content_warning_message": "Bu kategori, yalnızca yetişkinler için tasarlanmış (18+) uygulamaları içerir. Cinsel açıdan açık materyal veya diğer olgun içerikler barındırabilir. İzleyici dikkatli olmalıdır.",
+  "adult_content_warning_continue": "Devam Et",
+  "adult_content_warning_back": "Geri Dön"
 }

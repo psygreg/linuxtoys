@@ -919,5 +919,19 @@
   "app_page_privacy_no_extra_title": "Nenhum acesso extra solicitado",
   "app_page_privacy_no_extra_detail": "Este aplicativo permanece separado de seus arquivos, dispositivos e da internet.",
   "badge_tooltip_flatpark_verified": "FlatPark, verificado pelo desenvolvedor",
-  "badge_tooltip_snap_verified": "Snap Store, editor verificado"
+  "badge_tooltip_snap_verified": "Snap Store, editor verificado",
+  "adult": "Adulto",
+  "game_adult_desc": "Jogos e aplicativos somente para adultos.",
+  "media_adult_desc": "Aplicativos de mídia somente para adultos.",
+  "options_tab": "Opções",
+  "adult_content_toggle": "Ativar conteúdo adulto (18+)",
+  "adult_content_toggle_desc": "Mostrar subcategorias e aplicativos somente para adultos. O conteúdo adulto fica oculto por padrão.",
+  "adult_content_confirm_title": "Ativar conteúdo adulto?",
+  "adult_content_confirm_message": "O conteúdo adulto inclui aplicativos destinados somente a adultos, que podem conter material sexualmente explícito ou outros temas maduros. Continue apenas se você tiver 18 anos ou mais e quiser ver esse conteúdo.",
+  "adult_content_confirm_enable": "Ativar conteúdo adulto",
+  "adult_content_confirm_cancel": "Cancelar",
+  "adult_content_warning_title": "Aviso de conteúdo adulto",
+  "adult_content_warning_message": "A categoria a seguir contém aplicativos destinados somente a adultos (18+). Pode incluir material sexualmente explícito ou outros conteúdos maduros. Use com discrição.",
+  "adult_content_warning_continue": "Continuar",
+  "adult_content_warning_back": "Voltar"
 }

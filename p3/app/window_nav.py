@@ -8,6 +8,7 @@ from .featured_scripts import FeaturedCtl
 from .local_scripts import LocalScriptsCtl
 from .updater.update_dialog import scripts_blocked_by_version
 from . import (
+    adult_content,
     app_page,
     appstream_parser,
     category_slider,
@@ -576,12 +577,25 @@ class NavCtl:
             # This is a category or subcategory - navigate to show its contents.
             self._open_category_browser(info)
 
-    def _open_category_browser(self, info):
+    def _open_category_browser(self, info, *, _skip_adult_warning=False):
         """Navigate into a category/subcategory with a fresh browser page.
 
         Shared by main-menu cards and sidebar rows so both entry points build
         and attach the destination before it becomes visible.
         """
+        if (
+            adult_content.is_adult_category_info(info)
+        ):
+            if not adult_content.is_adult_content_enabled():
+                self.show_categories_view()
+                return
+            if (
+                not _skip_adult_warning
+                and not adult_content.is_adult_warning_acknowledged(info)
+            ):
+                self._show_adult_content_warning(info)
+                return
+
         # Keep the fully-built parent view alive so Back can return to it
         # immediately without reparsing or rebuilding its cards.
         self._retain_current_category_view()
@@ -626,6 +640,229 @@ class NavCtl:
 
         self._schedule_category_slider(new_scrolled_view, info)
 
+    def _show_adult_content_warning(self, info):
+        """Replace the active page with a full-window 18+ category warning."""
+        existing = self.main_stack.get_child_by_name("adult_content_warning")
+        if existing is not None:
+            gui_rs.stack_remove_child(self.main_stack, existing, destroy=True)
+
+        # Remember the exact origin; category navigation state stays untouched.
+        self._adult_warning_prev = {
+            "child": self.main_stack.get_visible_child(),
+            "title": self.header_bar.props.title,
+            "header_visible": self.header_widget.get_visible(),
+            "footer_revealed": self.reveal.get_reveal_child(),
+            "back_visible": self.back_button.get_visible(),
+        }
+        self._adult_warning_info = info
+
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        page.set_halign(Gtk.Align.CENTER)
+        page.set_valign(Gtk.Align.CENTER)
+        page.set_margin_start(48)
+        page.set_margin_end(48)
+        page.set_margin_top(64)
+        page.set_margin_bottom(64)
+
+        icon = Gtk.Image.new_from_icon_name(
+            "dialog-warning-symbolic", Gtk.IconSize.DIALOG
+        )
+        icon.set_pixel_size(64)
+        page.pack_start(icon, False, False, 0)
+
+        title = Gtk.Label()
+        title.set_markup(
+            '<b><span size="x-large">{}</span></b>'.format(
+                GLib.markup_escape_text(
+                    str(
+                        self.translations.get(
+                            "adult_content_warning_title",
+                            "Adult Content Warning",
+                        )
+                    )
+                )
+            )
+        )
+        title.set_line_wrap(True)
+        title.set_justify(Gtk.Justification.CENTER)
+        page.pack_start(title, False, False, 0)
+
+        message = Gtk.Label(
+            label=self.translations.get(
+                "adult_content_warning_message",
+                "The following category contains applications intended for "
+                "adults only (18+). It may include sexually explicit material "
+                "or other mature content. Viewer discretion is advised.",
+            )
+        )
+        message.set_line_wrap(True)
+        message.set_max_width_chars(72)
+        message.set_justify(Gtk.Justification.CENTER)
+        page.pack_start(message, False, False, 0)
+
+        buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        buttons.set_halign(Gtk.Align.CENTER)
+        back_button = Gtk.Button(
+            label=self.translations.get(
+                "adult_content_warning_back", "Go Back"
+            )
+        )
+        back_button.connect(
+            "clicked", lambda *_args: self._dismiss_adult_content_warning(True)
+        )
+        continue_button = Gtk.Button(
+            label=self.translations.get(
+                "adult_content_warning_continue", "Continue"
+            )
+        )
+        continue_button.get_style_context().add_class("suggested-action")
+        continue_button.connect(
+            "clicked",
+            lambda *_args: self._continue_from_adult_content_warning(info),
+        )
+        buttons.pack_start(back_button, False, False, 0)
+        buttons.pack_start(continue_button, False, False, 0)
+        page.pack_start(buttons, False, False, 12)
+
+        gui_rs.stack_attach_child(
+            self.main_stack,
+            page,
+            "adult_content_warning",
+            make_visible=False,
+        )
+        page.show_all()
+
+        self.header_widget.hide()
+        self.reveal.set_reveal_child(False)
+        self.back_button.show()
+        self.header_bar.props.title = f"LinuxToys: {info.get('name', 'Adult')}"
+        self.main_stack.set_visible_child_name("adult_content_warning")
+
+    def _dismiss_adult_content_warning(self, restore=True):
+        """Destroy the warning page and optionally restore its origin view."""
+        child = self.main_stack.get_child_by_name("adult_content_warning")
+        if child is not None:
+            gui_rs.stack_remove_child(self.main_stack, child, destroy=True)
+
+        prev = getattr(self, "_adult_warning_prev", None)
+        self._adult_warning_prev = None
+        self._adult_warning_info = None
+        if not restore:
+            return
+
+        previous_child = prev.get("child") if prev else None
+        if (
+            previous_child is None
+            or previous_child.get_parent() is not self.main_stack
+        ):
+            self.show_categories_view()
+            return
+
+        if self.current_category_info and getattr(
+            previous_child, "_linuxtoys_category_info", None
+        ):
+            self._update_header(self.current_category_info)
+
+        self.main_stack.set_transition_type(
+            Gtk.StackTransitionType.SLIDE_LEFT_RIGHT
+        )
+        self.main_stack.set_visible_child(previous_child)
+        self.header_bar.props.title = prev.get("title") or "LinuxToys"
+        if prev.get("header_visible"):
+            self.header_widget.show()
+        else:
+            self.header_widget.hide()
+        self.reveal.set_reveal_child(bool(prev.get("footer_revealed")))
+        if prev.get("back_visible"):
+            self.back_button.show()
+        else:
+            self.back_button.hide()
+
+    def _continue_from_adult_content_warning(self, info):
+        """Acknowledge the warning and resume the intercepted navigation."""
+        adult_content.acknowledge_adult_warning(info)
+        self._dismiss_adult_content_warning(restore=False)
+        self._open_category_browser(info, _skip_adult_warning=True)
+
+    def on_adult_content_preference_changed(self):
+        """Refresh browsing surfaces after the About dialog flips 18+ access."""
+        enabled = adult_content.is_adult_content_enabled()
+        if not enabled and self.main_stack.get_visible_child_name() == "adult_content_warning":
+            self._dismiss_adult_content_warning(restore=False)
+
+        app_page_child = self.main_stack.get_child_by_name("app_page")
+        if (
+            not enabled
+            and app_page_child is not None
+            and adult_content.is_adult_app(
+                getattr(app_page_child, "script_info", None)
+            )
+        ):
+            gui_rs.stack_remove_child(self.main_stack, app_page_child, destroy=True)
+            self._app_page_prev = None
+            self.show_categories_view()
+            return
+
+        self._discard_retained_category_views()
+
+        # Root Featured cards can include adult entries: recalculate eligibility
+        # before any view rebuild below regenerates them.
+        invalidate = getattr(self, "_invalidate_featured_eligibility_cache", None)
+        if callable(invalidate):
+            invalidate()
+
+        if getattr(self, "_sidebar_box", None) is not None:
+            refresh_sidebar = getattr(self, "_refresh_sidebar_rows", None)
+            if callable(refresh_sidebar):
+                refresh_sidebar()
+
+        current_info = getattr(self, "current_category_info", None)
+        adult_hidden_now = bool(
+            current_info
+            and adult_content.is_adult_category_info(current_info)
+            and not adult_content.is_adult_content_enabled()
+        )
+        if adult_hidden_now:
+            navigation_stack = getattr(self, "navigation_stack", None)
+            if navigation_stack is not None and hasattr(navigation_stack, "clear"):
+                navigation_stack.clear()
+            self.show_categories_view()
+        elif self.main_stack.get_visible_child_name() == "categories":
+            self.show_categories_view()
+        elif current_info and getattr(self, "scripts_view", None) is not None:
+            reload_cards = getattr(self, "_reload_category_view_cards", None)
+            if callable(reload_cards):
+                reload_cards(self.scripts_view)
+            else:
+                # Last-resort rebuild that keeps navigation_stack and the
+                # current category intact.
+                old_view = self.scripts_view
+                self.view_counter += 1
+                view, flowbox = self._create_category_browser_view(
+                    current_info, f"scripts_{self.view_counter}"
+                )
+                self.scripts_view = view
+                self.scripts_flowbox = flowbox
+                self.main_stack.set_visible_child(view)
+                self._load_scripts_into_flowbox(
+                    flowbox, current_info, defer_initial=True
+                )
+                self._schedule_category_slider(view, current_info)
+                gui_rs.stack_remove_child(
+                    self.main_stack, old_view, destroy=True
+                )
+
+        if getattr(self, "search_active", False):
+            search_entry = getattr(self, "search_entry", None)
+            if search_entry is not None:
+                try:
+                    search_entry.emit("changed")
+                except Exception:
+                    logger.debug(
+                        "Could not refresh search after adult-content change",
+                        exc_info=True,
+                    )
+
     def open_app_page(self, info, preserve_previous=False):
         """Open a repository entry's optional details page without altering checklist state."""
         # A row from the standalone Nix Packages browser only knows its Nix
@@ -669,7 +906,8 @@ class NavCtl:
         self.header_widget.hide()
         self.reveal.set_reveal_child(False)
         self.back_button.show()
-        self.header_bar.props.title = f"LinuxToys: {info.get('name', 'App')}"
+        display_name = adult_content.display_name(info.get("name", "App"), info)
+        self.header_bar.props.title = f"LinuxToys: {display_name}"
         self.main_stack.set_visible_child_name("app_page")
         if info.get("appstream_source") == "nix":
             self._request_nix_app_metadata(page, info)
@@ -1001,6 +1239,10 @@ class NavCtl:
 
     def on_back_button_clicked(self, widget):
         """Handles the back button click."""
+
+        if self.main_stack.get_visible_child_name() == "adult_content_warning":
+            self._dismiss_adult_content_warning(restore=True)
+            return
 
         if self.main_stack.get_visible_child_name() in ("package_view", "package_loading"):
             # A local package view always returns to the exact view that opened it.

@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "थप पहुँच अनुरोध गरिएको छैन",
   "app_page_privacy_no_extra_detail": "यो एप तपाईंका फाइल, उपकरण र इन्टरनेटबाट अलग रहन्छ。",
   "badge_tooltip_flatpark_verified": "FlatPark, विकासकर्ताद्वारा प्रमाणित",
-  "badge_tooltip_snap_verified": "Snap Store, प्रमाणित प्रकाशक"
+  "badge_tooltip_snap_verified": "Snap Store, प्रमाणित प्रकाशक",
+  "adult": "वयस्क",
+  "game_adult_desc": "केवल वयस्कहरूका लागि खेल र अनुप्रयोगहरू।",
+  "media_adult_desc": "केवल वयस्कहरूका लागि मिडिया अनुप्रयोगहरू।",
+  "options_tab": "विकल्पहरू",
+  "adult_content_toggle": "वयस्क सामग्री सक्षम गर्नुहोस् (18+)",
+  "adult_content_toggle_desc": "केवल वयस्कहरूका लागि उपश्रेणी र अनुप्रयोगहरू देखाउनुहोस्। वयस्क सामग्री पूर्वनिर्धारित रूपमा लुकाइएको हुन्छ।",
+  "adult_content_confirm_title": "वयस्क सामग्री सक्षम गर्ने?",
+  "adult_content_confirm_message": "वयस्क सामग्रीमा केवल वयस्कहरूका लागि बनाइएका अनुप्रयोगहरू समावेश छन्, जसमा यौन स्पष्ट सामग्री वा अन्य परिपक्व विषयवस्तु हुन सक्छ। तपाईं 18 वर्ष वा सोभन्दा माथिको हुनुहुन्छ र यो सामग्री हेर्न चाहनुहुन्छ भने मात्र जारी राख्नुहोस्।",
+  "adult_content_confirm_enable": "वयस्क सामग्री सक्षम गर्नुहोस्",
+  "adult_content_confirm_cancel": "रद्द गर्नुहोस्",
+  "adult_content_warning_title": "वयस्क सामग्री चेतावनी",
+  "adult_content_warning_message": "निम्न श्रेणीमा केवल वयस्कहरूका लागि (18+) अनुप्रयोगहरू छन्। यसमा यौन स्पष्ट सामग्री वा अन्य परिपक्व सामग्री हुन सक्छ। दर्शकले सावधानी अपनाउन सुझाव दिइन्छ।",
+  "adult_content_warning_continue": "जारी राख्नुहोस्",
+  "adult_content_warning_back": "फिर्ता जानुहोस्"
 }

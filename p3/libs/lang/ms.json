@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "Tiada akses tambahan diminta",
   "app_page_privacy_no_extra_detail": "Aplikasi ini kekal berasingan daripada fail, peranti dan internet anda.",
   "badge_tooltip_flatpark_verified": "FlatPark, disahkan pembangun",
-  "badge_tooltip_snap_verified": "Snap Store, penerbit disahkan"
+  "badge_tooltip_snap_verified": "Snap Store, penerbit disahkan",
+  "adult": "Dewasa",
+  "game_adult_desc": "Permainan dan aplikasi untuk dewasa sahaja.",
+  "media_adult_desc": "Aplikasi media untuk dewasa sahaja.",
+  "options_tab": "Pilihan",
+  "adult_content_toggle": "Dayakan kandungan dewasa (18+)",
+  "adult_content_toggle_desc": "Tunjukkan subkategori dan aplikasi untuk dewasa sahaja. Kandungan dewasa disembunyikan secara lalai.",
+  "adult_content_confirm_title": "Dayakan Kandungan Dewasa?",
+  "adult_content_confirm_message": "Kandungan dewasa termasuk aplikasi yang ditujukan untuk dewasa sahaja, yang mungkin mengandungi bahan eksplisit secara seksual atau tema matang lain. Teruskan hanya jika anda berumur 18 tahun ke atas dan ingin melihat kandungan ini.",
+  "adult_content_confirm_enable": "Dayakan Kandungan Dewasa",
+  "adult_content_confirm_cancel": "Batal",
+  "adult_content_warning_title": "Amaran Kandungan Dewasa",
+  "adult_content_warning_message": "Kategori berikut mengandungi aplikasi yang ditujukan untuk dewasa sahaja (18+). Ia mungkin mengandungi bahan eksplisit secara seksual atau kandungan matang lain. Penonton dinasihatkan berhati-hati.",
+  "adult_content_warning_continue": "Teruskan",
+  "adult_content_warning_back": "Kembali"
 }

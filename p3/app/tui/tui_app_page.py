@@ -26,7 +26,7 @@ from textual.widgets import (
     TabPane,
 )
 
-from app import appstream_cache, installed_packages, nix_extensions, nix_hardware, nix_queue, nix_services
+from app import adult_content, appstream_cache, installed_packages, nix_extensions, nix_hardware, nix_queue, nix_services
 from app.appstream_parser import (
     flatpak_remote_label,
     odrs_rating_app_id,
@@ -185,7 +185,12 @@ class FeaturedCard(Static, can_focus=True):
     def __init__(self, script_info: Mapping[str, Any]) -> None:
         desc = str(script_info.get("description") or "").strip()
         text = Text()
-        text.append(str(script_info.get("name", "")), style="bold")
+        text.append(
+            adult_content.display_name(
+                script_info.get("name", ""), script_info
+            ),
+            style="bold",
+        )
         if desc:
             text.append("\n" + desc, style="dim")
         super().__init__(text)
@@ -575,7 +580,12 @@ class AppPageWidget(Vertical):
     def _name_text(self) -> Text:
         """Build the header text: bold name plus dimmed license."""
         text = Text()
-        text.append(str(self.script_info.get("name", "") or ""), style="bold")
+        text.append(
+            adult_content.display_name(
+                self.script_info.get("name", ""), self.script_info
+            ),
+            style="bold",
+        )
         license_name = str(self.script_info.get("license", "") or "").strip()
         if license_name:
             text.append(" · " + license_name, style="dim")
@@ -1108,8 +1118,10 @@ class AppPageWidget(Vertical):
             secondary = self._t(
                 "nix_extension_remove_queued", "Waiting to remove"
             )
-        name = str(info.get("name") or info.get("id") or ref)
-        text = Text(name, style="bold")
+        name = adult_content.display_name(
+            info.get("name") or info.get("id") or ref, info
+        )
+        text = Text(str(name), style="bold")
         if secondary:
             text.append("\n" + secondary, style="dim")
         button = Button(label, variant=variant, disabled=action is None)
@@ -2387,7 +2399,9 @@ async def show_app_page(
     host.query_one(LOGO).display = False
     host.query_one(LIST_VIEW).display = False
     host.query_one(TERMINAL).display = False
-    panel.border_title = str(script_info.get("name") or "")
+    panel.border_title = str(
+        adult_content.display_name(script_info.get("name") or "", script_info)
+    )
 
     await panel.mount(page)
     page.display = True

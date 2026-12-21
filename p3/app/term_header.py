@@ -2,7 +2,7 @@ import os
 
 from .gtk_common import Gtk, escape_markup, load_scaled_pixbuf
 from .appstream_parser import repository_label, repository_link
-from . import get_icon_path, gui_rs
+from . import adult_content, get_icon_path, gui_rs
 
 class InfosHead(Gtk.Box):
     def __init__(self, translations=None, show_terminal_controls=True):
@@ -27,7 +27,9 @@ class InfosHead(Gtk.Box):
             setattr(self, name, widget)
 
     def _update_header_labels(self, script_info: dict):
-        name = escape_markup(script_info.get("name", ""))
+        name = escape_markup(
+            adult_content.display_name(script_info.get("name", ""), script_info)
+        )
         description = str(script_info.get("description", "") or "")
 
         self.label_name.set_markup(f"<big><big><b>{name}</b></big></big>")

@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "Nu solicită acces suplimentar",
   "app_page_privacy_no_extra_detail": "Această aplicație rămâne separată de fișierele, dispozitivele și internetul dumneavoastră.",
   "badge_tooltip_flatpark_verified": "FlatPark, verificat de dezvoltator",
-  "badge_tooltip_snap_verified": "Snap Store, editor verificat"
+  "badge_tooltip_snap_verified": "Snap Store, editor verificat",
+  "adult": "Pentru adulți",
+  "game_adult_desc": "Jocuri și aplicații numai pentru adulți.",
+  "media_adult_desc": "Aplicații media numai pentru adulți.",
+  "options_tab": "Opțiuni",
+  "adult_content_toggle": "Activează conținutul pentru adulți (18+)",
+  "adult_content_toggle_desc": "Afișează subcategoriile și aplicațiile numai pentru adulți. Conținutul pentru adulți este ascuns în mod implicit.",
+  "adult_content_confirm_title": "Activezi conținutul pentru adulți?",
+  "adult_content_confirm_message": "Conținutul pentru adulți include aplicații destinate numai adulților, care pot conține materiale sexual explicite sau alte teme mature. Continuați numai dacă aveți cel puțin 18 ani și doriți să vedeți acest conținut.",
+  "adult_content_confirm_enable": "Activează conținutul pentru adulți",
+  "adult_content_confirm_cancel": "Anulează",
+  "adult_content_warning_title": "Avertisment privind conținutul pentru adulți",
+  "adult_content_warning_message": "Categoria următoare conține aplicații destinate numai adulților (18+). Poate include materiale sexual explicite sau alte conținuturi mature. Recomandăm prudență la vizionare.",
+  "adult_content_warning_continue": "Continuă",
+  "adult_content_warning_back": "Înapoi"
 }

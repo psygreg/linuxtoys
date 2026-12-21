@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "Nuk kërkohet qasje shtesë",
   "app_page_privacy_no_extra_detail": "Ky aplikacion qëndron i ndarë nga skedarët, pajisjet dhe interneti juaj.",
   "badge_tooltip_flatpark_verified": "FlatPark, verifikuar nga zhvilluesi",
-  "badge_tooltip_snap_verified": "Snap Store, botues i verifikuar"
+  "badge_tooltip_snap_verified": "Snap Store, botues i verifikuar",
+  "adult": "Për të rritur",
+  "game_adult_desc": "Lojëra dhe aplikacione vetëm për të rritur.",
+  "media_adult_desc": "Aplikacione mediale vetëm për të rritur.",
+  "options_tab": "Opsione",
+  "adult_content_toggle": "Aktivizo përmbajtjen për të rritur (18+)",
+  "adult_content_toggle_desc": "Shfaq nënkategoritë dhe aplikacionet vetëm për të rritur. Përmbajtja për të rritur është e fshehur parimisht.",
+  "adult_content_confirm_title": "Të aktivizojmë përmbajtjen për të rritur?",
+  "adult_content_confirm_message": "Përmbajtja për të rritur përfshin aplikacione të destinuara vetëm për të rritur, të cilat mund të përmbajnë material seksualisht eksplicit ose tema të tjera të pjekura. Vazhdoni vetëm nëse jeni 18 vjeç ose më shumë dhe dëshironi të shihni këtë përmbajtje.",
+  "adult_content_confirm_enable": "Aktivizo përmbajtjen për të rritur",
+  "adult_content_confirm_cancel": "Anulo",
+  "adult_content_warning_title": "Paralajmërim për përmbajtjen për të rritur",
+  "adult_content_warning_message": "Kategoria në vijim përmban aplikacione të destinuara vetëm për të rritur (18+). Mund të përfshijë material seksualisht eksplicit ose përmbajtje të tjera të pjekura. Këshillohet kujdes gjatë shikimit.",
+  "adult_content_warning_continue": "Vazhdo",
+  "adult_content_warning_back": "Kthehu prapa"
 }

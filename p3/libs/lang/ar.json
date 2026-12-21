@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "لم يُطلب أي وصول إضافي",
   "app_page_privacy_no_extra_detail": "يبقى هذا التطبيق معزولاً عن ملفاتك وأجهزتك والإنترنت.",
   "badge_tooltip_flatpark_verified": "FlatPark، موثَّق من المطوّر",
-  "badge_tooltip_snap_verified": "Snap Store، الناشر موثَّق"
+  "badge_tooltip_snap_verified": "Snap Store، الناشر موثَّق",
+  "adult": "للبالغين",
+  "game_adult_desc": "ألعاب وتطبيقات مخصصة للبالغين فقط.",
+  "media_adult_desc": "تطبيقات وسائط مخصصة للبالغين فقط.",
+  "options_tab": "الخيارات",
+  "adult_content_toggle": "تمكين محتوى البالغين (18+)",
+  "adult_content_toggle_desc": "إظهار الفئات الفرعية والتطبيقات المخصصة للبالغين فقط. يتم إخفاء محتوى البالغين بشكل افتراضي.",
+  "adult_content_confirm_title": "هل تريد تمكين محتوى البالغين؟",
+  "adult_content_confirm_message": "يتضمن محتوى البالغين تطبيقات مخصصة للبالغين فقط، وقد تحتوي على مواد جنسية صريحة أو موضوعات ناضجة أخرى. تابع فقط إذا كان عمرك 18 عاماً أو أكثر وترغب في رؤية هذا المحتوى.",
+  "adult_content_confirm_enable": "تمكين محتوى البالغين",
+  "adult_content_confirm_cancel": "إلغاء",
+  "adult_content_warning_title": "تحذير: محتوى البالغين",
+  "adult_content_warning_message": "تحتوي الفئة التالية على تطبيقات مخصصة للبالغين فقط (18+). قد تتضمن مواد جنسية صريحة أو محتوى ناضجاً آخر. يُنصح بالحذر عند المشاهدة.",
+  "adult_content_warning_continue": "متابعة",
+  "adult_content_warning_back": "العودة"
 }

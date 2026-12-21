@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "Ingen ekstra tilgang forespurt",
   "app_page_privacy_no_extra_detail": "Denne appen forblir adskilt fra filene, enhetene og internett ditt.",
   "badge_tooltip_flatpark_verified": "FlatPark, verifisert av utvikleren",
-  "badge_tooltip_snap_verified": "Snap Store, verifisert utgiver"
+  "badge_tooltip_snap_verified": "Snap Store, verifisert utgiver",
+  "adult": "Voksne",
+  "game_adult_desc": "Spill og applikasjoner kun for voksne.",
+  "media_adult_desc": "Medieapplikasjoner kun for voksne.",
+  "options_tab": "Alternativer",
+  "adult_content_toggle": "Aktiver innhold for voksne (18+)",
+  "adult_content_toggle_desc": "Vis underkategorier og applikasjoner kun for voksne. Innhold for voksne er skjult som standard.",
+  "adult_content_confirm_title": "Aktivere innhold for voksne?",
+  "adult_content_confirm_message": "Innhold for voksne omfatter applikasjoner beregnet kun for voksne, som kan inneholde seksuelt eksplisitt materiale eller andre modne temaer. Fortsett bare hvis du er 18 år eller eldre og ønsker å se dette innholdet.",
+  "adult_content_confirm_enable": "Aktiver innhold for voksne",
+  "adult_content_confirm_cancel": "Avbryt",
+  "adult_content_warning_title": "Advarsel om innhold for voksne",
+  "adult_content_warning_message": "Den følgende kategorien inneholder applikasjoner beregnet kun for voksne (18+). Den kan inneholde seksuelt eksplisitt materiale eller annet modent innhold. Vis forsiktighet.",
+  "adult_content_warning_continue": "Fortsett",
+  "adult_content_warning_back": "Gå tilbake"
 }

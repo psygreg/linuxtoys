@@ -14,6 +14,7 @@ import re
 import threading
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from . import (
+    adult_content,
     appstream_parser,
     fuzzy_search,
     installed_packages,
@@ -421,7 +422,7 @@ class CategoryCache:
         # workers could all arrive at the tree-cache initialization lock together and
         # gain no useful parallelism during their first category lookup.
         parser.prepare_script_tree_index()
-        self.categories = parser.get_categories(translations)
+        self.categories = parser.get_categories(translations, include_hidden_adult=True)
 
         # Warm repository-list parsing once before category workers fan out. Every
         # category consults this shared dataset; doing the first load here avoids
@@ -469,7 +470,8 @@ class CategoryCache:
             # LinuxToys tree is enough to render the interface immediately; the
             # larger AppStream dataset is merged after the structural walk.
             scripts = parser.get_scripts_for_category(
-                category_path, translations, include_appstream=False
+                category_path, translations, include_appstream=False,
+                include_hidden_adult=True,
             )
             popularity.sort_for_browse(scripts)
             return category_path, scripts
@@ -518,7 +520,14 @@ class CategoryCache:
 
             def submit_nested(path):
                 path = os.path.abspath(path)
-                if path in visited or path in pending.values() or not os.path.isdir(path):
+                if (
+                    path in visited
+                    or path in pending.values()
+                    or (
+                        not os.path.isdir(path)
+                        and not parser.is_adult_category_path(path)
+                    )
+                ):
                     return
                 visited.add(path)
                 pending[executor.submit(parse_category, path)] = path
@@ -549,8 +558,8 @@ class CategoryCache:
         self.is_populated = True
 
     def get_categories(self):
-        """Get all cached categories."""
-        return self.categories.copy()
+        """Get all cached root categories visible under the current policy."""
+        return adult_content.filter_visible_entries(self.categories)
 
     def get_scripts_for_category(self, category_path):
         """Return one category, lazily materializing its AppStream entries.
@@ -584,7 +593,7 @@ class CategoryCache:
                     result = structural.copy()
                     popularity.sort_for_browse(result)
                 self._appstream_by_category[category_path] = result
-        return result.copy()
+        return adult_content.filter_visible_entries(result)
 
     def get_linuxtoys_special_categories(self, translations=None):
         """Return a flat list of categories containing LinuxToys-curated items."""
@@ -592,16 +601,19 @@ class CategoryCache:
         categories = []
 
         for category_path, items in self.scripts_by_category.items():
+            real_path = os.path.abspath(category_path)
+            if adult_content.is_adult_category_key(real_path):
+                continue
             curated = [
                 item for item in items
-                if not item.get("is_subcategory")
+                if not adult_content.is_adult_entry(item)
+                and not item.get("is_subcategory")
                 and not item.get("is_create_script")
                 and popularity.is_linuxtoys_curated(item)
             ]
             if not curated:
                 continue
 
-            real_path = os.path.abspath(category_path)
             info = None
 
             for candidate in self.categories:
@@ -613,7 +625,7 @@ class CategoryCache:
             if info is None:
                 parent_path = os.path.dirname(real_path)
                 for candidate in parser.get_subcategories_for_category(
-                    parent_path, translations
+                    parent_path, translations, include_hidden_adult=True
                 ):
                     candidate_path = candidate.get("path", "")
                     if candidate_path and os.path.abspath(candidate_path) == real_path:
@@ -633,6 +645,9 @@ class CategoryCache:
                     "is_subcategory": True,
                 }
 
+            if adult_content.is_adult_category_info(info):
+                continue
+
             info["path"] = f"specials://category/{len(categories)}"
             info["type"] = "category"
             info["is_script"] = False
@@ -649,7 +664,8 @@ class CategoryCache:
         real_path = os.path.abspath(category_path)
         items = [
             item for item in self.scripts_by_category.get(real_path, ())
-            if not item.get("is_subcategory")
+            if not adult_content.is_adult_entry(item)
+            and not item.get("is_subcategory")
             and not item.get("is_create_script")
             and popularity.is_linuxtoys_curated(item)
         ]
@@ -948,18 +964,30 @@ class SearchEngine:
         ]
 
     def _filter_results(self, results, filters, scope):
-        """Apply the shared category/source/installation filters."""
+        """Apply adult visibility and the scope's shared search filters."""
         active = search_filters.filters_for_scope(filters, scope)
-        if not search_filters.has_active_filters(active):
-            return results
-        registry_data = search_filters.registry_snapshot()
-        return [
-            result
-            for result in results
+        selected = active.get("category", "")
+        adult_scope = (
+            scope == search_filters.SCOPE_STANDARD
+            and adult_content.is_adult_content_enabled()
+            and adult_content.is_adult_category_key(selected)
+        )
+        has_active = search_filters.has_active_filters(active)
+        registry_data = None
+        visible = []
+        for result in results:
+            if adult_content.is_adult_entry(result.item_info) and not adult_scope:
+                continue
+            if not has_active:
+                visible.append(result)
+                continue
+            if registry_data is None:
+                registry_data = search_filters.registry_snapshot()
             if search_filters.entry_matches_filters(
                 result.item_info, active, registry_data
-            )
-        ]
+            ):
+                visible.append(result)
+        return visible
 
     def _group_results_by_category(
         self, results, max_results_per_category, force_nix_group=False

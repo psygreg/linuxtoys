@@ -2,7 +2,7 @@ import threading
 
 from .gtk_common import Gdk, Gtk, GLib, resolve_symbolic_icon
 from .window_items import ItemWidgetFactory
-from . import gui_rs, search_filters
+from . import adult_content, gui_rs, search_filters
 
 SEARCH_ENTRY_MIN_CHARS = 1
 SEARCH_ENTRY_MAX_CHARS = 29
@@ -13,6 +13,36 @@ SEARCH_ENTRY_ICON_ALLOWANCE_CHARS = 4
 SEARCH_DEBOUNCE_MS = 500
 
 class SearchCtl:
+    def _adult_search_mode_active(self) -> bool:
+        """Return whether the current category is an adult subcategory."""
+        info = getattr(self, "current_category_info", None)
+        if not info or not hasattr(info, "get"):
+            return False
+        key = (
+            info.get("path")
+            or info.get("category")
+            or adult_content.relative_category_key(info)
+        )
+        return bool(
+            adult_content.is_adult_category_key(key)
+            or adult_content.is_adult_category_info(info)
+        )
+
+    def _adult_search_category_key(self) -> str:
+        """Return the relative category key used to scope an adult search."""
+        info = getattr(self, "current_category_info", None)
+        if not info or not hasattr(info, "get"):
+            return ""
+        fallback = ""
+        for value in (info.get("path"), info.get("category"), info):
+            key = adult_content.relative_category_key(value)
+            if not key:
+                continue
+            fallback = fallback or key
+            if adult_content.is_adult_category_key(key):
+                return key
+        return fallback
+
     def _aur_search_mode_active(self):
         """Return whether the search field is scoped to the AUR category."""
         category = getattr(self, "current_category_info", None)
@@ -356,6 +386,8 @@ class SearchCtl:
             children = node.get("children") or ()
             label = str(node.get("label") or node.get("key") or "")
             key = str(node.get("key") or "")
+            if adult_content.is_adult_category_key(key):
+                continue
             if not children:
                 radio_group = self._filter_menu_radio(
                     menu,
@@ -384,6 +416,8 @@ class SearchCtl:
                     child.get("label") or child.get("key") or ""
                 )
                 child_key = str(child.get("key") or "")
+                if adult_content.is_adult_category_key(child_key):
+                    continue
                 radio_group = self._filter_menu_radio(
                     top_menu,
                     child_label,
@@ -693,6 +727,8 @@ class SearchCtl:
         seen = set()
 
         for category in self.category_cache.get_categories():
+            if adult_content.is_adult_entry(category):
+                continue
             path = category.get("path", "")
             if path and path not in seen:
                 seen.add(path)
@@ -701,6 +737,8 @@ class SearchCtl:
         for items in self.category_cache.scripts_by_category.values():
             for item in items:
                 if not item.get("is_subcategory"):
+                    continue
+                if adult_content.is_adult_entry(item):
                     continue
                 path = item.get("path", "")
                 if path and path not in seen:
@@ -761,9 +799,32 @@ class SearchCtl:
         if self._installed_features_search_mode_active():
             self._filter_installed_features(query)
             return
+        adult_mode = self._adult_search_mode_active()
         filters = search_filters.filters_for_scope(
             self.search_filters, self._search_filter_scope()
         )
+        if adult_mode and not adult_content.is_adult_content_enabled():
+            # An adult category should be unreachable while disabled; keep the
+            # guard here so no adult result can leak through a stale view.
+            self.search_results = []
+            self._display_search_results()
+            self._sync_search_filter_button()
+            return
+        if adult_mode:
+            # Adult subcategories are ordinary browse categories: pin the
+            # relative key into standard-scoped filters and use global search.
+            # Package-specific scopes must not hijack this search. The filter
+            # copy is local so self.search_filters is never mutated.
+            adult_filters = search_filters.filters_for_scope(
+                dict(self.search_filters), search_filters.SCOPE_STANDARD
+            )
+            adult_filters["category"] = self._adult_search_category_key()
+            self.search_results = self.search_engine.search(
+                query, filters=adult_filters
+            )
+            self._display_search_results()
+            self._sync_search_filter_button()
+            return
         if self._aur_search_mode_active():
             # AUR browsing has its own search scope. Do not allow smart-navigation
             # aliases/categories or results from scripts/AppStream to leak into it.
@@ -788,6 +849,21 @@ class SearchCtl:
             self.search_results = self.search_engine.search(
                 query, filters=filters
             )
+        # Defense in depth for common/global searches: SearchEngine drops adult
+        # entries, but custom providers must not reintroduce them in result cards.
+        self.search_results = [
+            {
+                **group,
+                "scripts": [
+                    result
+                    for result in group.get("scripts", [])
+                    if not adult_content.is_adult_entry(
+                        getattr(result, "item_info", None)
+                    )
+                ],
+            }
+            for group in self.search_results
+        ]
         self._display_search_results()
         self._sync_search_filter_button()
 

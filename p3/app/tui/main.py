@@ -47,6 +47,7 @@ from textual.widgets import (
 )
 
 from app import (
+    adult_content,
     appstream_parser,
     homebrew_catalog,
     nix_catalog,
@@ -59,6 +60,7 @@ from app.registry_utils import parse_registry_file
 from app.updater import version_gate
 
 from .about_helper import load_ansi_art
+from .adult_warning import AdultWarningScreen
 from .app_page_translate import (
     load_cached_translation,
     save_cached_translation,
@@ -410,7 +412,7 @@ class HomeScreen(
 
     def _make_info_button(self, item: dict, registry_data) -> InfoButton:
         return InfoButton(
-            item["name"],
+            adult_content.display_name(item["name"], item),
             item["description"],
             item["path"],
             item["is_script"],
@@ -664,10 +666,42 @@ class HomeScreen(
             return search_filters.SCOPE_AUR
         return search_filters.SCOPE_STANDARD
 
+    def _adult_search_mode_active(self) -> bool:
+        """Whether search runs inside an adult-only category."""
+        if self.is_skills_seeker_showing or self._is_app_page_showing:
+            return False
+        nav_stack = getattr(self, "_nav_stack", None)
+        if not nav_stack:
+            return False
+        current = nav_stack[-1]
+        path = (
+            current[0]
+            if isinstance(current, (tuple, list)) and current
+            else current
+        )
+        return adult_content.is_adult_category_key(path)
+
     def _active_search_filters(self) -> dict[str, str]:
-        return search_filters.filters_for_scope(
+        filters = search_filters.filters_for_scope(
             self._search_filters, self._search_filter_scope()
         )
+        if self._adult_search_mode_active():
+            current = self._nav_stack[-1]
+            path = (
+                current[0]
+                if isinstance(current, (tuple, list)) and current
+                else current
+            )
+            relative = adult_content.relative_category_key(path)
+            if not relative:
+                normalized = str(path or "").replace("\\", "/").casefold()
+                relative = (
+                    "media/adult"
+                    if "media/adult" in normalized
+                    else "game/adult"
+                )
+            filters["category"] = relative
+        return filters
 
     def _reset_search_filters(self) -> None:
         """Forget the active filter set when leaving the search view."""
@@ -966,6 +1000,50 @@ class HomeScreen(
         self._nav_stack.clear()
         await self._render_items(self._home_items())
         self._update_breadcrumb()
+
+    def on_adult_content_preference_changed(self) -> None:
+        """Refresh cards after the adult-content preference changes."""
+        if not self.is_mounted:
+            return
+        enabled = adult_content.is_adult_content_enabled()
+        if not enabled:
+            for screen in list(reversed(self.app.screen_stack)):
+                if isinstance(screen, AdultWarningScreen):
+                    screen.dismiss(False)
+        nav_stack = getattr(self, "_nav_stack", None)
+        nav_path = None
+        if nav_stack:
+            current = nav_stack[-1]
+            nav_path = (
+                current[0]
+                if isinstance(current, (tuple, list)) and current
+                else current
+            )
+        adult_page = any(
+            adult_content.is_adult_app(getattr(page, "script_info", None))
+            for page in self.query(AppPageWidget)
+        )
+        adult_nav = bool(nav_path) and adult_content.is_adult_category_key(nav_path)
+        if not enabled and (adult_page or adult_nav):
+            async def _leave_adult_content() -> None:
+                await hide_app_page(self)
+                await self.action_reset_to_home()
+
+            self.run_worker(_leave_adult_content())
+            return
+        if self._adult_search_mode_active() and not enabled:
+            self.run_worker(self.action_reset_to_home())
+            return
+        if nav_stack:
+            current = nav_stack[-1]
+            path = (
+                current[0]
+                if isinstance(current, (tuple, list)) and current
+                else current
+            )
+            self.run_worker(self._render_items(self._items_for_path(path)))
+        else:
+            self.run_worker(self._render_items(self._home_items()))
 
     async def _refresh_fixed_ui_labels(self) -> None:
         """Rebuild the translated fixed texts.

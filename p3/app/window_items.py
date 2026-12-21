@@ -11,6 +11,7 @@ from .gtk_common import (
 )
 from gi.repository import Pango
 from . import (
+    adult_content,
     get_icon_path,
     compat,
     homebrew_catalog,
@@ -404,7 +405,7 @@ class ItemWidgetFactory:
                 badge_path = get_icon_path("distros/linuxtoys.webp") or ""
 
         return {
-            "name": item_info["name"],
+            "name": adult_content.display_name(item_info.get("name", ""), item_info),
             "icon_path": icon_path,
             "icon_name": icon_name,
             "badge_path": badge_path,
@@ -686,7 +687,9 @@ class ItemWidgetFactory:
 
         label = getattr(widget, "_featured_name_widget", None)
         if isinstance(label, Gtk.Label):
-            label.set_text(item_info.get("name", ""))
+            label.set_text(
+                adult_content.display_name(item_info.get("name", ""), item_info)
+            )
 
         icon = getattr(widget, "_featured_icon_widget", None)
         if isinstance(icon, Gtk.Image):

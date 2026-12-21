@@ -918,5 +918,19 @@
   "app_page_privacy_user_accounts_detail": "អាចមើលព័ត៌មានគណនី ឬផ្លាស់ប្ដូរវិធីចូលរបស់អ្នក។",
   "app_page_privacy_user_accounts_title": "គណនីអ្នកប្រើ",
   "badge_tooltip_flatpark_verified": "FlatPark បានផ្ទៀងផ្ទាត់ដោយអ្នកអភិវឌ្ឍន៍",
-  "badge_tooltip_snap_verified": "Snap Store អ្នកបោះពុម្ពផ្សាយត្រូវបានផ្ទៀងផ្ទាត់"
+  "badge_tooltip_snap_verified": "Snap Store អ្នកបោះពុម្ពផ្សាយត្រូវបានផ្ទៀងផ្ទាត់",
+  "adult": "មនុស្សពេញវ័យ",
+  "game_adult_desc": "ហ្គេម និងកម្មវិធីសម្រាប់តែមនុស្សពេញវ័យ។",
+  "media_adult_desc": "កម្មវិធីប្រព័ន្ធផ្សព្វផ្សាយសម្រាប់តែមនុស្សពេញវ័យ។",
+  "options_tab": "ជម្រើស",
+  "adult_content_toggle": "បើកមាតិកាសម្រាប់មនុស្សពេញវ័យ (18+)",
+  "adult_content_toggle_desc": "បង្ហាញផ្នែករង និងកម្មវិធីសម្រាប់តែមនុស្សពេញវ័យ។ មាតិកាសម្រាប់មនុស្សពេញវ័យត្រូវបានលាក់ដំបូងឡើយ។",
+  "adult_content_confirm_title": "បើកមាតិកាសម្រាប់មនុស្សពេញវ័យ?",
+  "adult_content_confirm_message": "មាតិកាសម្រាប់មនុស្សពេញវ័យរួមមានកម្មវិធីដែលមានគោលបំណងសម្រាប់តែមនុស្សពេញវ័យ ដែលអាចមានសម្ភារៈផ្លូវភេទច្បាស់លាស់ ឬប្រធានបទពេញវ័យផ្សេងទៀត។ បន្តតែនៅពេលអ្នកមានអាយុ 18 ឆ្នាំឡើងទៅ ហើយចង់មើលមាតិកានេះ។",
+  "adult_content_confirm_enable": "បើកមាតិកាសម្រាប់មនុស្សពេញវ័យ",
+  "adult_content_confirm_cancel": "បោះបង់",
+  "adult_content_warning_title": "ការព្រមានអំពីមាតិកាសម្រាប់មនុស្សពេញវ័យ",
+  "adult_content_warning_message": "ប្រភេទខាងក្រោមមានកម្មវិធីដែលមានគោលបំណងសម្រាប់តែមនុស្សពេញវ័យ (18+)។ វាអាចរួមបញ្ចូលសម្ភារៈផ្លូវភេទច្បាស់លាស់ ឬមាតិកាពេញវ័យផ្សេងទៀត។ សូមប្រុងប្រយ័ត្នពេលមើល។",
+  "adult_content_warning_continue": "បន្ត",
+  "adult_content_warning_back": "ថយក្រោយ"
 }

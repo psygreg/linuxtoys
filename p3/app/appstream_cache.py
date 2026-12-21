@@ -32,7 +32,7 @@ from . import flatpark_verified
 from .compat import get_linuxtoys_cache_dir
 
 
-CACHE_SCHEMA = 30
+CACHE_SCHEMA = 31
 CACHE_MAX_AGE = 14 * 24 * 60 * 60
 CHECKPOINT_EVERY = 100
 
@@ -630,6 +630,36 @@ def _fetch_odrs_ratings():
     return summaries
 
 
+def _native_content_rating_age(component) -> int:
+    """Return the highest minimum age declared by native AppStream content ratings."""
+    # AppStream 1.x exposes ratings as a component box, older bindings return a
+    # plain sequence, and some parsers expose a single rating object. An absent
+    # typelib or an unexpected shape degrades to 0 instead of failing the rebuild.
+    try:
+        ratings = _safe_call(component, "get_content_ratings", [])
+        if isinstance(ratings, dict):
+            candidates = list(ratings.values())
+        elif isinstance(ratings, (list, tuple)):
+            candidates = list(ratings)
+        elif ratings is not None:
+            candidates = _as_list(ratings) or [ratings]
+        else:
+            candidates = []
+
+        age_max = 0
+        for rating in candidates:
+            raw_age = _safe_call(rating, "get_minimum_age", 0)
+            try:
+                age = int(raw_age)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if 0 <= age <= 99:
+                age_max = max(age_max, age)
+        return age_max
+    except Exception:
+        return 0
+
+
 def _native_component_payload(component):
     """Extract libappstream/GI values; Rust performs normalization and hashing."""
     return {
@@ -640,6 +670,7 @@ def _native_component_payload(component):
         "description": str(_safe_call(component, "get_description", "") or ""),
         "packages": [str(v) for v in _as_list(_safe_call(component, "get_pkgnames", []))],
         "categories": [str(v) for v in _as_list(_safe_call(component, "get_categories", []))],
+        "content_rating_age": _native_content_rating_age(component),
         "launchable": _native_launchable_id(component),
         "icon": _icon_value(component),
         "screenshots": _component_screenshots(component),

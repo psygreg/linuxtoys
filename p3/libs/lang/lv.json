@@ -918,5 +918,19 @@
   "app_page_privacy_user_accounts_detail": "Var skatīt konta datus vai mainīt pieteikšanās veidu.",
   "app_page_privacy_user_accounts_title": "Lietotāju konti",
   "badge_tooltip_flatpark_verified": "FlatPark, izstrādātāja apstiprināts",
-  "badge_tooltip_snap_verified": "Snap Store, apstiprināts izdevējs"
+  "badge_tooltip_snap_verified": "Snap Store, apstiprināts izdevējs",
+  "adult": "Pieaugušie",
+  "game_adult_desc": "Tikai pieaugušajiem paredzētas spēles un lietotnes.",
+  "media_adult_desc": "Tikai pieaugušajiem paredzētas multivides lietotnes.",
+  "options_tab": "Opcijas",
+  "adult_content_toggle": "Iespējot pieaugušo saturu (18+)",
+  "adult_content_toggle_desc": "Rādīt tikai pieaugušajiem paredzētas apakškategorijas un lietotnes. Pieaugušo saturs pēc noklusējuma ir paslēpts.",
+  "adult_content_confirm_title": "Iespējot pieaugušo saturu?",
+  "adult_content_confirm_message": "Pieaugušo saturs ietver lietotnes, kas paredzētas tikai pieaugušajiem un var saturēt seksuāli eksplicitu materiālu vai citas nobriedušas tēmas. Turpiniet tikai tad, ja esat 18 gadus vecs vai vecāks un vēlaties redzēt šo saturu.",
+  "adult_content_confirm_enable": "Iespējot pieaugušo saturu",
+  "adult_content_confirm_cancel": "Atcelt",
+  "adult_content_warning_title": "Brīdinājums par pieaugušo saturu",
+  "adult_content_warning_message": "Šī kategorija satur lietotnes, kas paredzētas tikai pieaugušajiem (18+). Tajā var būt seksuāli eksplicits materiāls vai cits nobriedis saturs. Ieteicams ievērot piesardzību.",
+  "adult_content_warning_continue": "Turpināt",
+  "adult_content_warning_back": "Atgriezties"
 }

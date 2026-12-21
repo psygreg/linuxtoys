@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "Hakuna ufikiaji wa ziada unaoombwa",
   "app_page_privacy_no_extra_detail": "Programu hii inabaki kutengwa na faili zako, vifaa na mtandao.",
   "badge_tooltip_flatpark_verified": "FlatPark, imethibitishwa na msanidi programu",
-  "badge_tooltip_snap_verified": "Snap Store, mchapishaji aliyethibitishwa"
+  "badge_tooltip_snap_verified": "Snap Store, mchapishaji aliyethibitishwa",
+  "adult": "Watu wazima",
+  "game_adult_desc": "Michezo na programu za watu wazima pekee.",
+  "media_adult_desc": "Programu za vyombo vya habari kwa watu wazima pekee.",
+  "options_tab": "Chaguo",
+  "adult_content_toggle": "Wezesha maudhui ya watu wazima (18+)",
+  "adult_content_toggle_desc": "Onyesha kategoria ndogo na programu za watu wazima pekee. Maudhui ya watu wazima hufichwa kwa chaguo-msingi.",
+  "adult_content_confirm_title": "Wezesha maudhui ya watu wazima?",
+  "adult_content_confirm_message": "Maudhui ya watu wazima yanajumuisha programu zinazokusudiwa watu wazima pekee, ambazo zinaweza kuwa na nyenzo za ngono wazi au mada nyingine zinazofaa watu wazima. Endelea tu ikiwa una umri wa miaka 18 au zaidi na ungependa kuona maudhui haya.",
+  "adult_content_confirm_enable": "Wezesha maudhui ya watu wazima",
+  "adult_content_confirm_cancel": "Ghairi",
+  "adult_content_warning_title": "Onyo la maudhui ya watu wazima",
+  "adult_content_warning_message": "Kategoria inayofuata ina programu zinazokusudiwa watu wazima pekee (18+). Inaweza kujumuisha nyenzo za ngono wazi au maudhui mengine yanayofaa watu wazima. Tafadhali kuwa makini unapoangalia.",
+  "adult_content_warning_continue": "Endelea",
+  "adult_content_warning_back": "Rudi"
 }

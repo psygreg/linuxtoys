@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "Ne traži dodatni pristup",
   "app_page_privacy_no_extra_detail": "Ova aplikacija ostaje izdvojena od vaših fajlova, uređaja i interneta.",
   "badge_tooltip_flatpark_verified": "FlatPark, потврђено од стране програмера",
-  "badge_tooltip_snap_verified": "Snap Store, потврђени издавач"
+  "badge_tooltip_snap_verified": "Snap Store, потврђени издавач",
+  "adult": "Одрасло",
+  "game_adult_desc": "Игре и апликације само за одрасле.",
+  "media_adult_desc": "Медијске апликације само за одрасле.",
+  "options_tab": "Опције",
+  "adult_content_toggle": "Омогући садржај за одрасле (18+)",
+  "adult_content_toggle_desc": "Прикажи подкатегорије и апликације само за одрасле. Садржај за одрасле је подразумевано сакривен.",
+  "adult_content_confirm_title": "Омогућити садржај за одрасле?",
+  "adult_content_confirm_message": "Садржај за одрасле укључује апликације намењене искључиво одраслима, које могу садржати сексуално експлицитан материјал или друге зреле теме. Наставите само ако имате најмање 18 година и желите да видите овај садржај.",
+  "adult_content_confirm_enable": "Омогући садржај за одрасле",
+  "adult_content_confirm_cancel": "Откажи",
+  "adult_content_warning_title": "Упозорење: садржај за одрасле",
+  "adult_content_warning_message": "Следећа категорија садржи апликације намењене искључиво одраслима (18+). Може укључивати сексуално експлицитан материјал или други зрели садржај. Препоручена је опрезност при прегледу.",
+  "adult_content_warning_continue": "Настави",
+  "adult_content_warning_back": "Назад"
 }

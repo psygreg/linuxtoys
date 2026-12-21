@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "לא התבקשה גישה נוספת",
   "app_page_privacy_no_extra_detail": "האפליקציה הזו נשארת מופרדת מהקבצים, מההתקנים ומהאינטרנט שלך.",
   "badge_tooltip_flatpark_verified": "FlatPark, אומת על ידי המפתח",
-  "badge_tooltip_snap_verified": "Snap Store, מפרסם מאומת"
+  "badge_tooltip_snap_verified": "Snap Store, מפרסם מאומת",
+  "adult": "למבוגרים",
+  "game_adult_desc": "משחקים ויישומים למבוגרים בלבד.",
+  "media_adult_desc": "יישומי מדיה למבוגרים בלבד.",
+  "options_tab": "אפשרויות",
+  "adult_content_toggle": "הפעל תוכן למבוגרים (18+)",
+  "adult_content_toggle_desc": "הצג תתי-קטגוריות ויישומים למבוגרים בלבד. תוכן למבוגרים מוסתר כברירת מחדל.",
+  "adult_content_confirm_title": "להפעיל תוכן למבוגרים?",
+  "adult_content_confirm_message": "תוכן למבוגרים כולל יישומים המיועדים למבוגרים בלבד, אשר עשויים להכיל חומר מיני מפורש או נושאים בוגרים אחרים. המשך רק אם אתה בן 18 ומעלה ומעוניין לראות תוכן זה.",
+  "adult_content_confirm_enable": "הפעל תוכן למבוגרים",
+  "adult_content_confirm_cancel": "בטל",
+  "adult_content_warning_title": "אזהרת תוכן למבוגרים",
+  "adult_content_warning_message": "הקטגוריה הבאה מכילה יישומים המיועדים למבוגרים בלבד (18+). ייתכן שהיא כוללת חומר מיני מפורש או תוכן בוגר אחר. מומלץ לצפות בזהירות.",
+  "adult_content_warning_continue": "המשך",
+  "adult_content_warning_back": "חזרה"
 }

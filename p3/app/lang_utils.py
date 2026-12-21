@@ -164,6 +164,36 @@ def save_ostree_deployment_info_hidden(hidden):
     """Persist whether the ostree package deployment info dialog stays hidden."""
     return _settings_write("ostree", "deployment_info_hidden", "true" if hidden else "false")
 
+
+def get_adult_content_enabled():
+    """Return whether adult content is enabled (default: False)."""
+    return _settings_read_bool("adult", "enabled", False)
+
+
+def save_adult_content_enabled(enabled):
+    """Persist the adult-content preference."""
+    return _settings_write("adult", "enabled", "true" if enabled else "false")
+
+
+def _adult_warning_option_key(category_key):
+    """Turn a category key into a settings-safe adult warning option suffix."""
+    normalized = re.sub(r"[^a-z0-9]+", "_", str(category_key).casefold()).strip("_")
+    return f"warning_ack_{normalized or 'content'}"
+
+
+def get_adult_content_warning_acknowledged(category_key):
+    """Return whether an adult warning was acknowledged for this category."""
+    return _settings_read_bool("adult", _adult_warning_option_key(category_key), False)
+
+
+def save_adult_content_warning_acknowledged(category_key, acknowledged=True):
+    """Persist acknowledgement of an adult warning for this category."""
+    return _settings_write(
+        "adult",
+        _adult_warning_option_key(category_key),
+        "true" if acknowledged else "false",
+    )
+
 @lru_cache(maxsize=1)
 def detect_system_language():
     """

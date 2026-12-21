@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "Əlavə giriş tələb olunmur",
   "app_page_privacy_no_extra_detail": "Bu tətbiq fayllarınızdan, cihazlarınızdan və internetdən təcrid olaraq qalır.",
   "badge_tooltip_flatpark_verified": "FlatPark، tərtibatçı tərəfindən təsdiqlənib",
-  "badge_tooltip_snap_verified": "Snap Store, nəşriyyatçı tərəfindən təsdiqlənib"
+  "badge_tooltip_snap_verified": "Snap Store, nəşriyyatçı tərəfindən təsdiqlənib",
+  "adult": "Yetkinlər üçün",
+  "game_adult_desc": "Yalnız yetkinlər üçün olan oyunlar və proqramlar.",
+  "media_adult_desc": "Yalnız yetkinlər üçün olan media proqramları.",
+  "options_tab": "Seçimlər",
+  "adult_content_toggle": "Yetkinlər üçün məzmunu aktivləşdir (18+)",
+  "adult_content_toggle_desc": "Yalnız yetkinlər üçün olan altkateqoriyaları və proqramları göstər. Yetkinlər üçün məzmun standart olaraq gizlidir.",
+  "adult_content_confirm_title": "Yetkinlər üçün məzmun aktivləşdirilsin?",
+  "adult_content_confirm_message": "Yetkinlər üçün məzmun yalnız böyüklər üçün nəzərdə tutulmuş proqramları əhatə edir; bunlarda açıq cinsi material və ya digər yetkin mövzular ola bilər. Yalnız 18 və ya daha böyük yaşdasınızsa və bu məzmunu görmək istəyirsinizsə, davam edin.",
+  "adult_content_confirm_enable": "Yetkinlər üçün məzmunu aktivləşdir",
+  "adult_content_confirm_cancel": "Ləğv et",
+  "adult_content_warning_title": "Yetkin Məzmun Xəbərdarlığı",
+  "adult_content_warning_message": "Aşağıdakı kateqoriya yalnız yetkinlər üçün (18+) nəzərdə tutulmuş proqramları ehtiva edir. O, açıq cinsi material və ya digər yetkin məzmun içərə bilər. Diqqətli olun.",
+  "adult_content_warning_continue": "Davam et",
+  "adult_content_warning_back": "Geri qayıt"
 }

@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "Qo'shimcha kirish so'ralmadi",
   "app_page_privacy_no_extra_detail": "Bu ilova fayllaringiz, qurilmalaringiz va internetdan ajratilgan holda qoladi.",
   "badge_tooltip_flatpark_verified": "FlatPark, dasturchi tomonidan tasdiqlangan",
-  "badge_tooltip_snap_verified": "Snap Store, tasdiqlangan nashriyotchi"
+  "badge_tooltip_snap_verified": "Snap Store, tasdiqlangan nashriyotchi",
+  "adult": "Kattalar",
+  "game_adult_desc": "Faqat kattalar uchun mo‘ljallangan o‘yin va ilovalar.",
+  "media_adult_desc": "Faqat kattalar uchun mo‘ljallangan media ilovalari.",
+  "options_tab": "Sozlamalar",
+  "adult_content_toggle": "Kattalar uchun kontentni yoqish (18+)",
+  "adult_content_toggle_desc": "Faqat kattalar uchun mo‘ljallangan quyi toifalar va ilovalarni ko‘rsatish. Bunday kontent odatda yashirin holatda.",
+  "adult_content_confirm_title": "Kattalar uchun kontent yoqilsinmi?",
+  "adult_content_confirm_message": "Kattalar uchun kontent faqat kattalar uchun mo‘ljallangan ilovalarni o‘z ichiga oladi; ular jinsiy jihatdan ochiq material yoki boshqa yetuk mavzularni o‘z ichiga olishi mumkin. Faqat 18 yoshdan oshgan bo‘lsangiz va bu kontentni ko‘rishni xohlasangiz, davom eting.",
+  "adult_content_confirm_enable": "Kattalar uchun kontentni yoqish",
+  "adult_content_confirm_cancel": "Bekor qilish",
+  "adult_content_warning_title": "Kattalar kontenti haqida ogohlantirish",
+  "adult_content_warning_message": "Bu toifa faqat kattalar uchun mo‘ljallangan (18+) ilovalarni o‘z ichiga oladi. Unda jinsiy jihatdan ochiq material yoki boshqa yetuk kontent bo‘lishi mumkin. Ehtiyot bo‘ling.",
+  "adult_content_warning_continue": "Davom etish",
+  "adult_content_warning_back": "Orqaga qaytish"
 }

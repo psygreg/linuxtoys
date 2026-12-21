@@ -14,6 +14,7 @@ import threading
 from collections.abc import Iterable, Mapping
 
 from . import (
+    adult_content,
     appstream_cache,
     appstream_parser,
     aur_cache,
@@ -141,7 +142,7 @@ def available_category_options(category_cache=None, translations=None) -> list[d
 
     for raw_path, items in (scripts_by_category or {}).items():
         relative = _relative_category(raw_path)
-        if relative:
+        if relative and not adult_content.is_adult_category_key(relative):
             category_paths.add(relative)
         for item in items or ():
             if not item.get("is_subcategory"):
@@ -173,7 +174,7 @@ def available_category_options(category_cache=None, translations=None) -> list[d
         ):
             continue
         key = _relative_category(category.get("path"))
-        if not key:
+        if not key or adult_content.is_adult_category_key(key):
             continue
         node = {
             "key": key,

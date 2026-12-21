@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "Không yêu cầu quyền truy cập bổ sung",
   "app_page_privacy_no_extra_detail": "Ứng dụng này vẫn tách biệt với tệp, thiết bị và Internet của bạn.",
   "badge_tooltip_flatpark_verified": "FlatPark, đã được nhà phát triển xác minh",
-  "badge_tooltip_snap_verified": "Snap Store, nhà phát hành đã xác minh"
+  "badge_tooltip_snap_verified": "Snap Store, nhà phát hành đã xác minh",
+  "adult": "Người lớn",
+  "game_adult_desc": "Trò chơi và ứng dụng dành cho người lớn.",
+  "media_adult_desc": "Ứng dụng đa phương tiện dành cho người lớn.",
+  "options_tab": "Tùy chọn",
+  "adult_content_toggle": "Bật nội dung người lớn (18+)",
+  "adult_content_toggle_desc": "Hiển thị các danh mục con và ứng dụng chỉ dành cho người lớn. Nội dung người lớn được ẩn theo mặc định.",
+  "adult_content_confirm_title": "Bật nội dung người lớn?",
+  "adult_content_confirm_message": "Nội dung người lớn bao gồm các ứng dụng chỉ dành cho người lớn, có thể chứa tài liệu tình dục rõ ràng hoặc các chủ đề nhạy cảm khác. Chỉ tiếp tục nếu bạn từ 18 tuổi trở lên và muốn xem nội dung này.",
+  "adult_content_confirm_enable": "Bật nội dung người lớn",
+  "adult_content_confirm_cancel": "Hủy",
+  "adult_content_warning_title": "Cảnh báo nội dung người lớn",
+  "adult_content_warning_message": "Danh mục này chứa các ứng dụng chỉ dành cho người lớn (18+). Nội dung có thể bao gồm tài liệu tình dục rõ ràng hoặc nội dung nhạy cảm khác. Vui lòng cân nhắc trước khi xem.",
+  "adult_content_warning_continue": "Tiếp tục",
+  "adult_content_warning_back": "Quay lại"
 }

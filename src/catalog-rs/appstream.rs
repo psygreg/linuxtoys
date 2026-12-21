@@ -174,6 +174,107 @@ fn category_index_maps(paths: &[String]) -> (std::collections::HashSet<String>, 
     (exact, by)
 }
 
+// libappstream's OARS level -> minimum-age table. Columns are none, mild,
+// moderate and intense; unknown ids and levels contribute no age.
+fn oars_attribute_age_rs(attribute: &str, level: &str) -> u64 {
+    let ages: [u64; 4] = match attribute.trim().to_ascii_lowercase().as_str() {
+        "violence-cartoon" => [0, 3, 4, 6],
+        "violence-fantasy" => [0, 3, 7, 8],
+        "violence-realistic" => [0, 4, 9, 14],
+        "violence-bloodshed" => [0, 9, 11, 18],
+        "violence-sexual" => [0, 18, 18, 18],
+        "violence-desecration" => [0, 13, 15, 18],
+        "violence-slavery" => [0, 13, 15, 18],
+        "violence-worship" => [0, 13, 15, 18],
+        "drugs-alcohol" => [0, 11, 13, 16],
+        "drugs-narcotics" => [0, 12, 14, 17],
+        "drugs-tobacco" => [0, 10, 13, 13],
+        "sex-nudity" => [0, 12, 14, 14],
+        "sex-themes" => [0, 13, 14, 15],
+        "sex-homosexuality" => [0, 13, 14, 15],
+        "sex-prostitution" => [0, 12, 14, 18],
+        "sex-adultery" => [0, 8, 10, 18],
+        "sex-appearance" => [0, 10, 10, 15],
+        "language-profanity" => [0, 8, 11, 14],
+        "language-humor" => [0, 3, 8, 14],
+        "language-discrimination" => [0, 9, 10, 11],
+        "money-advertising" => [0, 7, 8, 10],
+        "money-gambling" => [0, 7, 10, 18],
+        "money-purchasing" => [0, 12, 14, 15],
+        "social-chat" => [0, 4, 10, 13],
+        "social-audio" => [0, 15, 15, 15],
+        "social-contacts" => [0, 12, 12, 12],
+        "social-info" => [0, 0, 13, 13],
+        "social-location" => [0, 13, 13, 13],
+        _ => return 0,
+    };
+    match level.trim().to_ascii_lowercase().as_str() {
+        "none" => ages[0],
+        "mild" => ages[1],
+        "moderate" => ages[2],
+        "intense" => ages[3],
+        _ => 0,
+    }
+}
+
+fn category_path_is_adult_rs(path: &str) -> bool {
+    let normalized = path.replace('\\', "/");
+    let segments: Vec<&str> = normalized.trim_matches('/').split('/').collect();
+    segments.windows(2).any(|pair| {
+        (pair[0].eq_ignore_ascii_case("game") && pair[1].eq_ignore_ascii_case("adult"))
+            || (pair[0].eq_ignore_ascii_case("media") && pair[1].eq_ignore_ascii_case("adult"))
+    })
+}
+
+fn component_has_adult_category_rs(component: &serde_json::Map<String, Value>) -> bool {
+    component.get("categories").and_then(Value::as_array).is_some_and(|categories| {
+        categories.iter().filter_map(Value::as_str).any(|category| {
+            let category = category.trim();
+            category.eq_ignore_ascii_case("adult") || category.eq_ignore_ascii_case("nsfw")
+        })
+    })
+}
+
+fn component_content_rating_age_rs(component: &serde_json::Map<String, Value>) -> u64 {
+    component.get("content_rating_age").and_then(Value::as_u64)
+        .or_else(|| component.get("content_rating_age").and_then(Value::as_f64).map(|age| age as u64))
+        .unwrap_or(0).min(99)
+}
+
+fn component_is_adult_rs(component: &serde_json::Map<String, Value>) -> bool {
+    component.get("is_adult").and_then(Value::as_bool).unwrap_or(false)
+        || component_content_rating_age_rs(component) >= 18
+        || component_has_adult_category_rs(component)
+        || component.get("_source_alternatives").and_then(Value::as_array).is_some_and(|alternatives| {
+            alternatives.iter().any(|alternative| {
+                alternative.as_object().is_some_and(component_is_adult_rs)
+            })
+        })
+}
+
+// Gaming wins over the generic adult-media route, whether it came from the
+// resolved category path or from the component's AppStream Game category.
+fn component_category_is_gaming_rs(component: &serde_json::Map<String, Value>, category: &str) -> bool {
+    let normalized = category.replace('\\', "/");
+    let root = normalized.trim_matches('/').split('/').next().unwrap_or("");
+    root.eq_ignore_ascii_case("game")
+        || component.get("nix_category").and_then(Value::as_str).is_some_and(|item| {
+            let normalized = item.replace('\\', "/");
+            normalized.trim_matches('/').split('/').next().is_some_and(|root| {
+                root.eq_ignore_ascii_case("game")
+            })
+        })
+        || component.get("categories").and_then(Value::as_array).is_some_and(|categories| {
+            categories.iter().filter_map(Value::as_str)
+                .any(|item| item.trim().eq_ignore_ascii_case("game"))
+        })
+        || component.get("_source_alternatives").and_then(Value::as_array).is_some_and(|alternatives| {
+            alternatives.iter().any(|alternative| {
+                alternative.as_object().is_some_and(|item| component_category_is_gaming_rs(item, ""))
+            })
+        })
+}
+
 fn resolve_category_rs(cats:&Value, paths:&[String], cfg:&Value)->Option<String>{
     let set:std::collections::HashSet<&str>=cats.as_array()?.iter().filter_map(Value::as_str).collect();
     let (exact, by)=category_index_maps(paths);
@@ -282,11 +383,11 @@ fn clean_screens(v:Option<&Value>)->Value{let mut out=Vec::new();if let Some(a)=
 fn adapt_appstream_maps_values(components:Vec<serde_json::Map<String,Value>>, category_paths:Vec<String>, category_config_json:&str, lang:&str, curated_ids:Vec<String>, curated_packages:Vec<String>, curated_names:Vec<String>, overlays_json:&str, native_badge:&str)->Vec<Value>{
     let cfg:Value=serde_json::from_str(category_config_json).unwrap_or(Value::Null);let overlays:Value=serde_json::from_str(overlays_json).unwrap_or_else(|_|serde_json::json!({}));let ov=overlays.as_object();let ids:std::collections::HashSet<String>=curated_ids.into_iter().map(|s|s.to_lowercase()).collect();let pkgs:std::collections::HashSet<String>=curated_packages.into_iter().map(|s|s.to_lowercase()).collect();let names:std::collections::HashSet<String>=curated_names.into_iter().map(|s|s.to_lowercase()).collect();let mut out=Vec::new();
     for m in components {let brew=m.get("source").and_then(Value::as_str)==Some("homebrew");let nix=m.get("source").and_then(Value::as_str)==Some("nix");let id=m.get("id").and_then(Value::as_str).unwrap_or("");if id.is_empty()||(!brew&&ids.contains(&id.to_lowercase())){continue}if !brew&&m.get("name").and_then(Value::as_str).is_some_and(|n|names.contains(&n.to_lowercase())){continue}if !brew&&m.get("packages").and_then(Value::as_array).is_some_and(|a|a.iter().filter_map(Value::as_str).any(|p|pkgs.contains(&p.to_lowercase()))){continue}
-        let Some(category)=resolve_component_category_rs(&m,&category_paths,&cfg) else{continue};let packages:Vec<String>=m.get("packages").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();if packages.is_empty(){continue}
+        let resolved_category=resolve_component_category_rs(&m,&category_paths,&cfg);let adult=component_is_adult_rs(&m)||resolved_category.as_deref().is_some_and(category_path_is_adult_rs);if !adult&&resolved_category.is_none(){continue}let category=if adult{if component_category_is_gaming_rs(&m,resolved_category.as_deref().unwrap_or("")){"game/adult".to_string()}else{"media/adult".to_string()}}else{resolved_category.unwrap()};let content_rating_age=component_content_rating_age_rs(&m);let packages:Vec<String>=m.get("packages").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();if packages.is_empty(){continue}
         let (name,_)=localized(&m,"localized_names",lang,m.get("name").cloned().unwrap_or(Value::String(String::new())));let(summary,_)=localized(&m,"localized_summaries",lang,m.get("summary").cloned().unwrap_or(Value::String(String::new())));let(dev,_)=localized(&m,"localized_developers",lang,m.get("developer").cloned().unwrap_or(Value::String(String::new())));let(blocks,bloc)=localized(&m,"localized_descriptions",lang,m.get("description_blocks").cloned().unwrap_or_else(||Value::Array(vec![])));let shots=clean_screens(m.get("screenshots"));let source=m.get("source").and_then(Value::as_str).unwrap_or("native");let flat=source=="flatpak";let snap=source=="snap";let origin=m.get("origin").and_then(Value::as_str).unwrap_or("");let scope=m.get("flatpak_scope").and_then(Value::as_str).unwrap_or("");let long=flatten_blocks(&blocks);
         let mut e=serde_json::Map::new();macro_rules! s { ($k:expr, $v:expr) => {{ let _ = e.insert($k.into(), Value::String($v.to_string())); }} }
         s!("id",id);e.insert("name".into(),name);s!("appstream_canonical_name",m.get("name").and_then(Value::as_str).unwrap_or(id));e.insert("description".into(),summary);s!("description_tag","");e.insert("description_localized".into(),Value::Bool(has_localized(&m,"localized_summaries",lang)));s!("long_description",long);e.insert("long_description_blocks".into(),blocks);s!("long_description_locale",bloc);s!("long_description_tag","");s!("long_description_format",m.get("metadata_description_format").and_then(Value::as_str).filter(|value|!value.is_empty()).unwrap_or(if snap{"markdown"}else{"appstream"}));e.insert("screenshots".into(),shots.clone());
-        for(k,src)in [("homepage_url","homepage"),("donate","donation"),("donate_url","donation"),("license","license")]{s!(k,m.get(src).and_then(Value::as_str).unwrap_or(""));}e.insert("developer".into(),dev);let icon_value=if brew{"brewpkg.webp"}else if nix{let candidate=m.get("icon").and_then(Value::as_str).unwrap_or("");if source_icon_rank_rs(candidate)>1{candidate}else{"nix.svg"}}else{m.get("icon").and_then(Value::as_str).unwrap_or("application-x-executable")};s!("icon",icon_value);s!("category",category);s!("type",if flat{"flathub"}else if snap{"snap"}else if brew{"homebrew"}else if nix{"nix"}else if source=="appimage"{"appimage"}else{"native"});e.insert("package-name".into(),if flat||snap||brew||nix||source=="appimage"{Value::String(packages.first().cloned().unwrap_or_else(||id.into()))}else{Value::Array(packages.iter().cloned().map(Value::String).collect())});s!("repo",if origin.is_empty(){"appstream"}else{origin});for(k,v)in [("revert","yes"),("reboot","no")]{s!(k,v)}for k in ["is_script","is_repo_entry","is_appstream_entry"]{e.insert(k.into(),Value::Bool(true));}e.insert("is_subcategory".into(),Value::Bool(false));s!("appstream_id",id);s!("appstream_launchable",m.get("launchable").and_then(Value::as_str).unwrap_or(""));s!("appstream_source",source);s!("appstream_origin",origin);for k in ["flatpak_remote","flatpak_remote_title","flatpak_remote_url","flatpak_scope","flatpak_installation","flatpak_ref","flatpak_arch","flatpak_branch"]{s!(k,m.get(k).and_then(Value::as_str).unwrap_or(""));}for k in ["snap_name","snap_id","snap_channel","snap_confinement"]{s!(k,m.get(k).and_then(Value::as_str).unwrap_or(""));}e.insert("overrides".into(),if flat&&scope=="system"{serde_json::json!({"skip-user":true})}else{serde_json::json!({})});for k in ["review_rating","review_count"]{e.insert(k.into(),m.get(k).cloned().unwrap_or(Value::Null));}s!("appstream_version",m.get("version").and_then(Value::as_str).unwrap_or(""));s!("repo_app_id",id);e.insert("is_new".into(),Value::Bool(false));let flat_verified=flat&&m.get("verified").and_then(Value::as_bool).unwrap_or(false);let flatpark_approved=flat&&origin.eq_ignore_ascii_case("flatpark")&&m.get("flatpark_approved").and_then(Value::as_bool).unwrap_or(false);let snap_verified=snap&&m.get("snap_verified").and_then(Value::as_bool).unwrap_or(false);e.insert("is_verified".into(),Value::Bool(flatpak_is_verified_rs(origin,flat_verified)));e.insert("flatpark_approved".into(),Value::Bool(flatpark_approved));e.insert("snap_verified".into(),Value::Bool(snap_verified));s!("native_distro_badge",if flat||snap||brew||nix||source=="appimage"{""}else{native_badge});s!("appstream_badge",if flat{flatpak_badge_rs(origin,flat_verified,flatpark_approved)}else if snap{snap_badge_rs(snap_verified)}else if brew{"brew.png"}else if nix{"nix.svg"}else if source=="appimage"{"appimages.webp"}else{""});e.insert("has_app_page".into(),Value::Bool(brew||nix||source=="appimage"||!long.is_empty()||shots.as_array().is_some_and(|a|!a.is_empty())));s!("path",format!("appstream://{source}/{id}"));
+        for(k,src)in [("homepage_url","homepage"),("donate","donation"),("donate_url","donation"),("license","license")]{s!(k,m.get(src).and_then(Value::as_str).unwrap_or(""));}e.insert("developer".into(),dev);let icon_value=if brew{"brewpkg.webp"}else if nix{let candidate=m.get("icon").and_then(Value::as_str).unwrap_or("");if source_icon_rank_rs(candidate)>1{candidate}else{"nix.svg"}}else{m.get("icon").and_then(Value::as_str).unwrap_or("application-x-executable")};s!("icon",icon_value);s!("category",category);e.insert("is_adult".into(),Value::Bool(adult));e.insert("content_rating_age".into(),Value::Number(content_rating_age.into()));s!("type",if flat{"flathub"}else if snap{"snap"}else if brew{"homebrew"}else if nix{"nix"}else if source=="appimage"{"appimage"}else{"native"});e.insert("package-name".into(),if flat||snap||brew||nix||source=="appimage"{Value::String(packages.first().cloned().unwrap_or_else(||id.into()))}else{Value::Array(packages.iter().cloned().map(Value::String).collect())});s!("repo",if origin.is_empty(){"appstream"}else{origin});for(k,v)in [("revert","yes"),("reboot","no")]{s!(k,v)}for k in ["is_script","is_repo_entry","is_appstream_entry"]{e.insert(k.into(),Value::Bool(true));}e.insert("is_subcategory".into(),Value::Bool(false));s!("appstream_id",id);s!("appstream_launchable",m.get("launchable").and_then(Value::as_str).unwrap_or(""));s!("appstream_source",source);s!("appstream_origin",origin);for k in ["flatpak_remote","flatpak_remote_title","flatpak_remote_url","flatpak_scope","flatpak_installation","flatpak_ref","flatpak_arch","flatpak_branch"]{s!(k,m.get(k).and_then(Value::as_str).unwrap_or(""));}for k in ["snap_name","snap_id","snap_channel","snap_confinement"]{s!(k,m.get(k).and_then(Value::as_str).unwrap_or(""));}e.insert("overrides".into(),if flat&&scope=="system"{serde_json::json!({"skip-user":true})}else{serde_json::json!({})});for k in ["review_rating","review_count"]{e.insert(k.into(),m.get(k).cloned().unwrap_or(Value::Null));}s!("appstream_version",m.get("version").and_then(Value::as_str).unwrap_or(""));s!("repo_app_id",id);e.insert("is_new".into(),Value::Bool(false));let flat_verified=flat&&m.get("verified").and_then(Value::as_bool).unwrap_or(false);let flatpark_approved=flat&&origin.eq_ignore_ascii_case("flatpark")&&m.get("flatpark_approved").and_then(Value::as_bool).unwrap_or(false);let snap_verified=snap&&m.get("snap_verified").and_then(Value::as_bool).unwrap_or(false);e.insert("is_verified".into(),Value::Bool(flatpak_is_verified_rs(origin,flat_verified)));e.insert("flatpark_approved".into(),Value::Bool(flatpark_approved));e.insert("snap_verified".into(),Value::Bool(snap_verified));s!("native_distro_badge",if flat||snap||brew||nix||source=="appimage"{""}else{native_badge});s!("appstream_badge",if flat{flatpak_badge_rs(origin,flat_verified,flatpark_approved)}else if snap{snap_badge_rs(snap_verified)}else if brew{"brew.png"}else if nix{"nix.svg"}else if source=="appimage"{"appimages.webp"}else{""});e.insert("has_app_page".into(),Value::Bool(brew||nix||source=="appimage"||!long.is_empty()||shots.as_array().is_some_and(|a|!a.is_empty())));s!("path",format!("appstream://{source}/{id}"));
         if source=="appimage" {
             e.insert("appimage_links".into(),m.get("appimage_links").cloned().unwrap_or(Value::Array(vec![])));
             e.insert("appimage_needs_resolution".into(),Value::Bool(true));
@@ -294,7 +395,24 @@ fn adapt_appstream_maps_values(components:Vec<serde_json::Map<String,Value>>, ca
         if brew { e.insert("homebrew_install_count".into(), m.get("homebrew_install_count").cloned().unwrap_or(Value::Number(0.into()))); s!("homebrew_name",packages.first().map(String::as_str).unwrap_or("")); s!("registry_name",id); }
         if nix { s!("nix_name",m.get("nix_name").and_then(Value::as_str).unwrap_or(packages.first().map(String::as_str).unwrap_or(""))); s!("nix_pname",m.get("nix_pname").and_then(Value::as_str).unwrap_or("")); s!("nix_version",m.get("nix_version").and_then(Value::as_str).unwrap_or("")); s!("nix_scope",m.get("nix_scope").and_then(Value::as_str).unwrap_or("home-manager")); s!("registry_name",id); }
         if let Some(overlay)=ov.and_then(|o|o.get(&normalize_id(id))).and_then(Value::as_object){for(k,v)in overlay{e.insert(k.clone(),v.clone());}if overlay.get("purchase_options").is_some()||overlay.get("subscription_options").is_some(){e.insert("has_app_page".into(),Value::Bool(true));}}
-        if let Some(alts)=m.get("_source_alternatives").and_then(Value::as_array){let mut opts=vec![Value::Object(e.clone())];for a in alts{if let Value::Object(am)=a{let nested=adapt_appstream_maps_values(vec![am.clone()],category_paths.clone(),category_config_json,lang,vec![],vec![],vec![],overlays_json,native_badge);if let Some(n)=nested.into_iter().next(){opts.push(n);}}}if opts.len()>1{e.insert("source_options".into(),Value::Array(opts));s!("recommended_source",m.get("_source_recommended").and_then(Value::as_str).unwrap_or(source));}}
+        if let Some(alts)=m.get("_source_alternatives").and_then(Value::as_array){
+            let mut opts=vec![Value::Object(e.clone())];
+            for a in alts{if let Value::Object(am)=a{
+                let nested=adapt_appstream_maps_values(vec![am.clone()],category_paths.clone(),category_config_json,lang,vec![],vec![],vec![],overlays_json,native_badge);
+                if let Some(mut n)=nested.into_iter().next(){
+                    if adult{if let Some(no)=n.as_object_mut(){
+                        no.insert("is_adult".into(),Value::Bool(true));
+                        let option_age=no.get("content_rating_age").and_then(Value::as_u64).unwrap_or(0).max(content_rating_age);
+                        no.insert("content_rating_age".into(),Value::Number(option_age.into()));
+                        if no.get("category").and_then(Value::as_str).map_or(true,|path|!category_path_is_adult_rs(path)){
+                            no.insert("category".into(),Value::String(category.clone()));
+                        }
+                    }}
+                    opts.push(n);
+                }
+            }}
+            if opts.len()>1{e.insert("source_options".into(),Value::Array(opts));s!("recommended_source",m.get("_source_recommended").and_then(Value::as_str).unwrap_or(source));}
+        }
         out.push(Value::Object(e));
     }
     out.sort_by_key(|x|x.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase());out
@@ -932,10 +1050,36 @@ fn copy_source_metadata_rs(selected:&mut serde_json::Map<String,Value>,donor:&se
             if donor.get(field).map(|value|!value.is_null()).unwrap_or(false){copy_string(selected,field,"");}
         }
     }
+    propagate_adult_metadata_rs(selected, donor);
+}
+fn propagate_adult_metadata_rs(selected:&mut serde_json::Map<String,Value>,donor:&serde_json::Map<String,Value>){
+    // A stricter rating from any provider of the same application follows the
+    // merged card, even when that provider is not the selected source.
+    let selected_age = component_content_rating_age_rs(selected);
+    let donor_age = component_content_rating_age_rs(donor);
+    if donor_age > selected_age {
+        selected.insert("content_rating_age".into(), Value::Number(donor_age.into()));
+    }
+    if component_has_adult_category_rs(donor) && !component_has_adult_category_rs(selected) {
+        let mut categories = selected.get("categories").and_then(Value::as_array).cloned().unwrap_or_default();
+        categories.push(Value::String("Adult".into()));
+        selected.insert("categories".into(), Value::Array(categories));
+    }
+    if donor.get("is_adult").and_then(Value::as_bool).unwrap_or(false) {
+        selected.insert("is_adult".into(), Value::Bool(true));
+    }
+    if let Some(alternatives)=donor.get("_source_alternatives").and_then(Value::as_array){
+        for alternative in alternatives.iter().filter_map(Value::as_object){
+            propagate_adult_metadata_rs(selected,alternative);
+        }
+    }
 }
 fn source_metadata_enriched_rs(selected:&serde_json::Map<String,Value>,group:&[serde_json::Map<String,Value>])->serde_json::Map<String,Value>{
     let mut enriched=selected.clone();
     if let Some(donor)=best_metadata_source_rs(selected,group){copy_source_metadata_rs(&mut enriched,donor);}
+    // Every provider in the merged application group contributes adult flags,
+    // regardless of which provider won metadata selection.
+    for member in group{propagate_adult_metadata_rs(&mut enriched,member);}
     enriched
 }
 fn standard_name_aliases_rs(item:&serde_json::Map<String,Value>)->Vec<String>{
@@ -1294,6 +1438,19 @@ impl XmlNode {
     fn all_text(&self) -> String { let mut out=String::new(); for p in &self.parts { match p {XmlPart::Text(t)=>out.push_str(t),XmlPart::Child(n)=>out.push_str(&n.all_text())} } out }
 }
 
+// OARS content ratings may appear in several `<content_rating>` sections;
+// the strictest declared age wins.
+fn flatpak_content_rating_age_rs(component: &XmlNode) -> u64 {
+    let mut age = 0u64;
+    for rating in component.children_named("content_rating") {
+        for attribute in rating.children_named("content_attribute") {
+            let id = attribute.attrs.get("id").map(String::as_str).unwrap_or("");
+            age = age.max(oars_attribute_age_rs(id, &attribute.text_trimmed()));
+        }
+    }
+    age.min(99)
+}
+
 fn xml_local_name(bytes: &[u8]) -> String {
     let s = String::from_utf8_lossy(bytes);
     s.rsplit(':').next().unwrap_or(&s).to_string()
@@ -1481,10 +1638,11 @@ fn normalize_flatpak_component_rs(component:&XmlNode, source:&serde_json::Map<St
     let flatpark_approved=remote.eq_ignore_ascii_case("flatpark")&&source.get("flatpark_approved_ids").and_then(Value::as_array).is_some_and(|ids|ids.iter().filter_map(Value::as_str).map(normalize_id).any(|approved|approved==normalized_app_id||approved==normalized_component_id));
     let verified=component.child("custom").into_iter().flat_map(|n|n.children_named("value")).find(|n|n.attrs.get("key").map(String::as_str)==Some("flathub::verification::verified")).is_some_and(|n|n.text_trimmed().eq_ignore_ascii_case("true"));
     let version=component.child("releases").and_then(|r|r.child("release")).and_then(|r|r.attrs.get("version")).cloned().unwrap_or_default();
+    let content_rating_age=flatpak_content_rating_age_rs(component);
     let localized_names=localized_text_values_rs(component,"name");let localized_summaries=localized_text_values_rs(component,"summary");let localized_desc=localized_description_values_rs(component);let localized_devs={let a=localized_text_values_rs(component,"developer_name");if !a.is_empty(){a}else{component.child("developer").map(|d|localized_text_values_rs(d,"name")).unwrap_or_default()}};
     let raw_hash={use sha2::{Digest,Sha256};let mut h=Sha256::new();h.update(format!("{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",scope,installation,remote,source.get("arch").and_then(Value::as_str).unwrap_or(""),media,dir,source.get("remote_title").and_then(Value::as_str).unwrap_or(""),source.get("remote_url").and_then(Value::as_str).unwrap_or(""),flatpark_approved));let mut stable=String::new();stable_xml_repr(component,&mut stable);h.update(stable.as_bytes());format!("{:x}",h.finalize())};
     let mut m=serde_json::Map::new();macro_rules! ins{($k:expr,$v:expr)=>{m.insert($k.into(),$v);}}
-    ins!("identity",Value::String(format!("flatpak:{scope}:{installation}:{remote}:{id}")));ins!("_metadata_hash",Value::String(raw_hash));ins!("id",Value::String(id.clone()));ins!("name",Value::String(name));ins!("summary",Value::String(summary));ins!("description_blocks",default_description_rs(component));ins!("localized_names",Value::Object(localized_names));ins!("localized_summaries",Value::Object(localized_summaries));ins!("localized_descriptions",Value::Object(localized_desc));ins!("localized_developers",Value::Object(localized_devs));ins!("packages",Value::Array(vec![Value::String(app_id)]));ins!("categories",Value::Array(categories));ins!("launchable",Value::String(launchable_rs(component,&id)));ins!("icon",Value::String(flatpak_icon_rs(component,dir,&id)));ins!("screenshots",Value::Array(screenshots));ins!("homepage",Value::String(url_of("homepage")));ins!("donation",Value::String(url_of("donation")));ins!("license",Value::String(default_localized_text_rs(component,"project_license")));ins!("developer",Value::String(developer));ins!("verified",Value::Bool(verified));ins!("flatpark_approved",Value::Bool(flatpark_approved));ins!("origin",Value::String(remote.into()));ins!("source",Value::String("flatpak".into()));ins!("version",Value::String(version));ins!("flatpak_remote",Value::String(remote.into()));ins!("flatpak_remote_title",Value::String(remote_title.into()));ins!("flatpak_remote_url",Value::String(remote_url.into()));ins!("flatpak_scope",Value::String(scope.into()));ins!("flatpak_installation",Value::String(installation.into()));let bundle=flatpak_bundle_ref_rs(component);if !bundle.is_empty(){let parts:Vec<String>=bundle.split('/').map(str::to_string).collect();ins!("flatpak_ref",Value::String(bundle));if parts.len()>2{ins!("flatpak_arch",Value::String(parts[2].clone()));}if parts.len()>3{ins!("flatpak_branch",Value::String(parts[3].clone()));}}Some(m)
+    ins!("identity",Value::String(format!("flatpak:{scope}:{installation}:{remote}:{id}")));ins!("_metadata_hash",Value::String(raw_hash));ins!("content_rating_age",Value::Number(content_rating_age.into()));ins!("id",Value::String(id.clone()));ins!("name",Value::String(name));ins!("summary",Value::String(summary));ins!("description_blocks",default_description_rs(component));ins!("localized_names",Value::Object(localized_names));ins!("localized_summaries",Value::Object(localized_summaries));ins!("localized_descriptions",Value::Object(localized_desc));ins!("localized_developers",Value::Object(localized_devs));ins!("packages",Value::Array(vec![Value::String(app_id)]));ins!("categories",Value::Array(categories));ins!("launchable",Value::String(launchable_rs(component,&id)));ins!("icon",Value::String(flatpak_icon_rs(component,dir,&id)));ins!("screenshots",Value::Array(screenshots));ins!("homepage",Value::String(url_of("homepage")));ins!("donation",Value::String(url_of("donation")));ins!("license",Value::String(default_localized_text_rs(component,"project_license")));ins!("developer",Value::String(developer));ins!("verified",Value::Bool(verified));ins!("flatpark_approved",Value::Bool(flatpark_approved));ins!("origin",Value::String(remote.into()));ins!("source",Value::String("flatpak".into()));ins!("version",Value::String(version));ins!("flatpak_remote",Value::String(remote.into()));ins!("flatpak_remote_title",Value::String(remote_title.into()));ins!("flatpak_remote_url",Value::String(remote_url.into()));ins!("flatpak_scope",Value::String(scope.into()));ins!("flatpak_installation",Value::String(installation.into()));let bundle=flatpak_bundle_ref_rs(component);if !bundle.is_empty(){let parts:Vec<String>=bundle.split('/').map(str::to_string).collect();ins!("flatpak_ref",Value::String(bundle));if parts.len()>2{ins!("flatpak_arch",Value::String(parts[2].clone()));}if parts.len()>3{ins!("flatpak_branch",Value::String(parts[3].clone()));}}Some(m)
 }
 
 
@@ -1531,11 +1689,13 @@ fn normalize_native_payload_rs(mut m: serde_json::Map<String, Value>) -> Option<
     let developer = m.get("developer").and_then(Value::as_str).unwrap_or("").trim().to_string();
     let origin = m.get("origin").and_then(Value::as_str).unwrap_or("").trim().to_string();
     let version = m.get("version").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let content_rating_age = m.get("content_rating_age").and_then(Value::as_u64).unwrap_or(0).min(99);
 
     let fingerprint = {
         use sha2::{Digest, Sha256};
         let payload = serde_json::json!({
             "categories": categories.clone(),
+            "content_rating_age": content_rating_age,
             "description": description.clone(),
             "developer": developer.clone(),
             "donation": donation.clone(),
@@ -1565,6 +1725,7 @@ fn normalize_native_payload_rs(mut m: serde_json::Map<String, Value>) -> Option<
     out.insert("description_blocks".into(), description_blocks_from_markup_rs(&description));
     out.insert("packages".into(), Value::Array(packages));
     out.insert("categories".into(), Value::Array(categories));
+    out.insert("content_rating_age".into(), Value::Number(content_rating_age.into()));
     out.insert("launchable".into(), Value::String(launchable));
     out.insert("icon".into(), Value::String(icon));
     out.insert("screenshots".into(), screenshots);
@@ -2883,7 +3044,7 @@ impl AppStreamCatalog {
     }
 }
 
-const RUNTIME_CACHE_SCHEMA: u32 = 22;
+const RUNTIME_CACHE_SCHEMA: u32 = 23;
 
 fn source_descriptor_from_map(
     object: &serde_json::Map<String, Value>,
@@ -5185,5 +5346,205 @@ mod homebrew_binary_tests {
         fs::write(&path, b"[]").unwrap();
         assert!(load_homebrew_formulae(source, "x86_64").is_err());
         fs::remove_dir_all(directory).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod age_rating_tests {
+    use super::*;
+
+    fn paths() -> Vec<String> {
+        vec!["game".into(), "media".into()]
+    }
+
+    fn config() -> String {
+        serde_json::json!({
+            "main": {"Game": ["game"], "AudioVideo": ["media"]},
+            "main_priority": ["Game", "AudioVideo"],
+            "standalone_priority": [],
+            "generic_main_categories": []
+        })
+        .to_string()
+    }
+
+    fn component(categories: &[&str], age: u64) -> serde_json::Map<String, Value> {
+        serde_json::json!({
+            "id": "org.example.App",
+            "name": "App",
+            "summary": "Summary",
+            "packages": ["app"],
+            "source": "native",
+            "categories": categories,
+            "content_rating_age": age,
+        })
+        .as_object()
+        .unwrap()
+        .clone()
+    }
+
+    fn adapt(input: serde_json::Map<String, Value>) -> Value {
+        adapt_appstream_maps_values(
+            vec![input], paths(), &config(), "en",
+            vec![], vec![], vec![], "{}", "",
+        )
+        .into_iter()
+        .next()
+        .unwrap()
+    }
+
+    #[test]
+    fn oars_attribute_age_follows_the_csm_table() {
+        assert_eq!(oars_attribute_age_rs("violence-bloodshed", "intense"), 18);
+        assert_eq!(oars_attribute_age_rs("violence-bloodshed", "mild"), 9);
+        assert_eq!(oars_attribute_age_rs("sex-prostitution", "intense"), 18);
+        assert_eq!(oars_attribute_age_rs("sex-prostitution", "moderate"), 14);
+        assert_eq!(oars_attribute_age_rs("VIOLENCE-BLOODSHED", "INTENSE"), 18);
+        assert_eq!(oars_attribute_age_rs("violence-bloodshed", "none"), 0);
+        assert_eq!(oars_attribute_age_rs("unknown-attribute", "intense"), 0);
+        assert_eq!(oars_attribute_age_rs("violence-bloodshed", "wild"), 0);
+    }
+
+    #[test]
+    fn flatpak_content_ratings_compute_the_maximum_age() {
+        let xml = br#"<components>
+            <component><id>org.example.Adult</id><name>Adult</name><summary>Adult game</summary>
+                <categories><category>Game</category></categories>
+                <content_rating type="oars-1.1">
+                    <content_attribute id="violence-bloodshed">intense</content_attribute>
+                    <content_attribute id="money-gambling">INTENSE</content_attribute>
+                </content_rating>
+            </component>
+            <component><id>org.example.Kid</id><name>Kid</name><summary>Kid friendly</summary>
+                <categories><category>Game</category></categories>
+                <content_rating type="oars-1.1">
+                    <content_attribute id="social-info">mild</content_attribute>
+                    <content_attribute id="money-gambling">none</content_attribute>
+                </content_rating>
+            </component>
+        </components>"#;
+        let root = parse_xml_tree(xml).unwrap();
+        let mut components = root.children_named("component");
+        let adult = components.next().unwrap();
+        let kid = components.next().unwrap();
+        assert_eq!(flatpak_content_rating_age_rs(adult), 18);
+        assert_eq!(flatpak_content_rating_age_rs(kid), 0);
+
+        let source = serde_json::json!({
+            "scope": "user", "installation": "user", "remote": "flathub",
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        let empty = std::collections::HashSet::new();
+        let adult = normalize_flatpak_component_rs(adult, &source, &empty, 0).unwrap();
+        let kid = normalize_flatpak_component_rs(kid, &source, &empty, 0).unwrap();
+        assert_eq!(adult.get("content_rating_age").and_then(Value::as_u64), Some(18));
+        assert_eq!(kid.get("content_rating_age").and_then(Value::as_u64), Some(0));
+        assert_ne!(adult["_metadata_hash"], kid["_metadata_hash"]);
+    }
+
+    #[test]
+    fn native_normalization_keeps_and_fingerprints_the_age() {
+        let base = serde_json::json!({
+            "id": "org.example.App", "name": "App", "summary": "Summary",
+            "packages": ["app"], "categories": ["Game"], "content_rating_age": 18,
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        let normal = normalize_native_payload_rs(base.clone()).unwrap();
+        assert_eq!(normal.get("content_rating_age").and_then(Value::as_u64), Some(18));
+
+        let mut clamped = base.clone();
+        clamped.insert("content_rating_age".into(), Value::Number(150.into()));
+        let clamped = normalize_native_payload_rs(clamped).unwrap();
+        assert_eq!(clamped.get("content_rating_age").and_then(Value::as_u64), Some(99));
+        assert_ne!(normal["_metadata_hash"], clamped["_metadata_hash"]);
+
+        let mut missing = base;
+        missing.remove("content_rating_age");
+        let missing = normalize_native_payload_rs(missing).unwrap();
+        assert_eq!(missing.get("content_rating_age").and_then(Value::as_u64), Some(0));
+    }
+
+    #[test]
+    fn adult_entries_route_games_and_media_separately() {
+        let game = adapt(component(&["Game", "Adult"], 0));
+        assert_eq!(game.get("category").and_then(Value::as_str), Some("game/adult"));
+        assert_eq!(game.get("is_adult").and_then(Value::as_bool), Some(true));
+
+        let media = adapt(component(&["AudioVideo", "NSFW"], 0));
+        assert_eq!(media.get("category").and_then(Value::as_str), Some("media/adult"));
+        assert_eq!(media.get("is_adult").and_then(Value::as_bool), Some(true));
+
+        let rated = adapt(component(&["AudioVideo"], 18));
+        assert_eq!(rated.get("category").and_then(Value::as_str), Some("media/adult"));
+        assert_eq!(rated.get("content_rating_age").and_then(Value::as_u64), Some(18));
+
+        let ordinary = adapt(component(&["Game"], 9));
+        assert_eq!(ordinary.get("category").and_then(Value::as_str), Some("game"));
+        assert_eq!(ordinary.get("is_adult").and_then(Value::as_bool), Some(false));
+
+        let mut nix_game = component(&["Adult"], 18);
+        nix_game.remove("categories");
+        nix_game.insert("source".into(), Value::String("nix".into()));
+        nix_game.insert("nix_category".into(), Value::String("game/adventure".into()));
+        let nix_rated = adapt(nix_game);
+        assert_eq!(nix_rated.get("category").and_then(Value::as_str), Some("game/adult"));
+
+        assert!(category_path_is_adult_rs("/game/adult/racing"));
+        assert!(category_path_is_adult_rs("\\Media\\Adult\\"));
+        assert!(!category_path_is_adult_rs("/games/adventure"));
+        assert!(!category_path_is_adult_rs("media"));
+    }
+
+    #[test]
+    fn donors_propagate_age_and_adult_markers() {
+        let mut selected = component(&["Game"], 10);
+        let donor = component(&["NSFW"], 18);
+        copy_source_metadata_rs(&mut selected, &donor);
+        assert_eq!(selected.get("content_rating_age").and_then(Value::as_u64), Some(18));
+        assert!(selected.get("categories").and_then(Value::as_array).is_some_and(|categories| {
+            categories.iter().filter_map(Value::as_str)
+                .any(|value| value.eq_ignore_ascii_case("adult"))
+        }));
+        assert!(component_is_adult_rs(&selected));
+
+        let mut younger = component(&["Game"], 18);
+        copy_source_metadata_rs(&mut younger, &component(&["Utility"], 9));
+        assert_eq!(younger.get("content_rating_age").and_then(Value::as_u64), Some(18));
+
+        let mut tagged = component(&["NSFW"], 0);
+        copy_source_metadata_rs(&mut tagged, &component(&["adult"], 0));
+        assert_eq!(tagged.get("categories").and_then(Value::as_array).map(Vec::len), Some(1));
+
+        let mut plain = component(&["Game"], 0);
+        let mut flagged = component(&["Game"], 0);
+        flagged.insert("is_adult".into(), Value::Bool(true));
+        copy_source_metadata_rs(&mut plain, &flagged);
+        assert_eq!(plain.get("is_adult").and_then(Value::as_bool), Some(true));
+    }
+
+    #[test]
+    fn an_adult_alternative_routes_the_primary_entry_to_adult() {
+        let mut selected = component(&["Game"], 0);
+        selected.insert(
+            "_source_alternatives".into(),
+            serde_json::json!([{
+                "id": "snap:app", "name": "App", "summary": "Summary",
+                "packages": ["app"], "source": "snap",
+                "categories": ["Game", "Adult"],
+            }]),
+        );
+        let entry = adapt(selected);
+        assert_eq!(entry.get("category").and_then(Value::as_str), Some("game/adult"));
+        assert_eq!(entry.get("is_adult").and_then(Value::as_bool), Some(true));
+        let options = entry.get("source_options").and_then(Value::as_array).unwrap();
+        assert_eq!(options.len(), 2);
+        assert!(options.iter().all(|option| {
+            option.get("is_adult").and_then(Value::as_bool) == Some(true)
+                && option.get("category").and_then(Value::as_str)
+                    .is_some_and(category_path_is_adult_rs)
+        }), "{options:?}");
     }
 }

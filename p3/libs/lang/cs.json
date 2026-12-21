@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "Nejsou vyžádány žádné další přístupy",
   "app_page_privacy_no_extra_detail": "Tato aplikace zůstává oddělena od vašich souborů, zařízení a internetu.",
   "badge_tooltip_flatpark_verified": "FlatPark, ověřeno vývojářem",
-  "badge_tooltip_snap_verified": "Snap Store, ověřený vydavatel"
+  "badge_tooltip_snap_verified": "Snap Store, ověřený vydavatel",
+  "adult": "Pro dospělé",
+  "game_adult_desc": "Hry a aplikace pouze pro dospělé.",
+  "media_adult_desc": "Mediální aplikace pouze pro dospělé.",
+  "options_tab": "Možnosti",
+  "adult_content_toggle": "Povolit obsah pro dospělé (18+)",
+  "adult_content_toggle_desc": "Zobrazit podkategorie a aplikace pouze pro dospělé. Obsah pro dospělé je ve výchozím nastavení skrytý.",
+  "adult_content_confirm_title": "Povolit obsah pro dospělé?",
+  "adult_content_confirm_message": "Obsah pro dospělé zahrnuje aplikace určené pouze pro dospělé, které mohou obsahovat sexuálně explicitní materiál nebo jiná dospělá témata. Pokračujte pouze tehdy, pokud je vám 18 let nebo více a chcete tento obsah zobrazit.",
+  "adult_content_confirm_enable": "Povolit obsah pro dospělé",
+  "adult_content_confirm_cancel": "Zrušit",
+  "adult_content_warning_title": "Varování: obsah pro dospělé",
+  "adult_content_warning_message": "Následující kategorie obsahuje aplikace určené pouze pro dospělé (18+). Může zahrnovat sexuálně explicitní materiál nebo jiný dospělý obsah. Doporučujeme opatrnost.",
+  "adult_content_warning_continue": "Pokračovat",
+  "adult_content_warning_back": "Zpět"
 }

@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "Geen extra toegang gevraagd",
   "app_page_privacy_no_extra_detail": "Deze app blijft gescheiden van je bestanden, apparaten en het internet.",
   "badge_tooltip_flatpark_verified": "FlatPark, door de ontwikkelaar geverifieerd",
-  "badge_tooltip_snap_verified": "Snap Store, geverifieerde uitgever"
+  "badge_tooltip_snap_verified": "Snap Store, geverifieerde uitgever",
+  "adult": "Volwassenen",
+  "game_adult_desc": "Games en applicaties alleen voor volwassenen.",
+  "media_adult_desc": "Media-applicaties alleen voor volwassenen.",
+  "options_tab": "Opties",
+  "adult_content_toggle": "Inhoud voor volwassenen inschakelen (18+)",
+  "adult_content_toggle_desc": "Subcategorieën en applicaties alleen voor volwassenen tonen. Inhoud voor volwassenen is standaard verborgen.",
+  "adult_content_confirm_title": "Inhoud voor volwassenen inschakelen?",
+  "adult_content_confirm_message": "Inhoud voor volwassenen omvat applicaties die uitsluitend voor volwassenen zijn bedoeld en die seksueel expliciet materiaal of andere volwassen thema's kunnen bevatten. Ga alleen verder als je 18 jaar of ouder bent en deze inhoud wilt zien.",
+  "adult_content_confirm_enable": "Inhoud voor volwassenen inschakelen",
+  "adult_content_confirm_cancel": "Annuleren",
+  "adult_content_warning_title": "Waarschuwing voor inhoud voor volwassenen",
+  "adult_content_warning_message": "De volgende categorie bevat applicaties die uitsluitend voor volwassenen (18+) zijn bedoeld. Deze kan seksueel expliciet materiaal of andere volwassen inhoud bevatten. Wees voorzichtig bij het bekijken.",
+  "adult_content_warning_continue": "Doorgaan",
+  "adult_content_warning_back": "Terug"
 }

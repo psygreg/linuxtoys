@@ -2,7 +2,7 @@ from .gtk_common import Gtk, GdkPixbuf, GLib
 import os
 import threading
 import random
-from . import get_app_resource_path, get_icon_path, compat
+from . import get_app_resource_path, get_icon_path, compat, adult_content, gtk_dialogs
 from .updater import __version__
 from .lang_utils import escape_for_markup
 
@@ -142,6 +142,88 @@ class AboutDialog:
         notebook.append_page(aba_licenca, Gtk.Label(label=self.translations.get('license_tab', 'License')))
         
         # ---------------------------
+        # Options tab (adult content preference)
+        aba_opcoes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        aba_opcoes.set_border_width(16)
+        aba_opcoes.set_margin_top(12)
+        aba_opcoes.set_margin_bottom(12)
+
+        adult_check = Gtk.CheckButton(
+            label=self.translations.get(
+                "adult_content_toggle", "Enable adult content (18+)"
+            )
+        )
+        adult_check.set_active(bool(adult_content.is_adult_content_enabled()))
+
+        adult_description = Gtk.Label(
+            label=self.translations.get(
+                "adult_content_toggle_desc",
+                "Show adult-only subcategories and applications. Adult content is hidden by default.",
+            )
+        )
+        adult_description.set_line_wrap(True)
+        adult_description.set_xalign(0.0)
+
+        # Keep the checkbox and a re-entrancy guard on the dialog so the
+        # programmatic revert below does not reopen the confirmation dialog.
+        dialog.adult_content_check = adult_check
+        dialog.adult_content_guard = False
+
+        def on_adult_content_toggled(check_button):
+            if dialog.adult_content_guard:
+                return
+
+            if check_button.get_active():
+                response = gtk_dialogs.run_message_dialog(
+                    self.parent_window,
+                    title=self.translations.get(
+                        "adult_content_confirm_title", "Enable Adult Content?"
+                    ),
+                    secondary_text=self.translations.get(
+                        "adult_content_confirm_message",
+                        "Adult content includes applications intended for adults only, which may contain sexually explicit material or other mature themes. Only continue if you are 18 or older and wish to see this content.",
+                    ),
+                    message_type=Gtk.MessageType.WARNING,
+                    buttons=[
+                        (
+                            self.translations.get(
+                                "adult_content_confirm_cancel", "Cancel"
+                            ),
+                            Gtk.ResponseType.CANCEL,
+                        ),
+                        (
+                            self.translations.get(
+                                "adult_content_confirm_enable", "Enable Adult Content"
+                            ),
+                            Gtk.ResponseType.OK,
+                        ),
+                    ],
+                    default_response=Gtk.ResponseType.CANCEL,
+                )
+                if response != Gtk.ResponseType.OK:
+                    dialog.adult_content_guard = True
+                    try:
+                        check_button.set_active(False)
+                    finally:
+                        dialog.adult_content_guard = False
+                    return
+                adult_content.set_adult_content_enabled(True)
+            else:
+                adult_content.set_adult_content_enabled(False)
+
+            callback = getattr(
+                self.parent_window, "on_adult_content_preference_changed", None
+            )
+            if callable(callback):
+                callback()
+
+        adult_check.connect("toggled", on_adult_content_toggled)
+        aba_opcoes.pack_start(adult_check, False, False, 0)
+        aba_opcoes.pack_start(adult_description, False, False, 0)
+        notebook.append_page(
+            aba_opcoes, Gtk.Label(label=self.translations.get("options_tab", "Options"))
+        )
+
         dialog.show_all()
         
         # Load contributors in background

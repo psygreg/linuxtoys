@@ -918,5 +918,19 @@
   "app_page_privacy_user_accounts_detail": "اکاؤنٹ کی تفصیلات دیکھ سکتی ہے یا آپ کا سائن اِن طریقہ بدل سکتی ہے۔",
   "app_page_privacy_user_accounts_title": "صارف اکاؤنٹس",
   "badge_tooltip_flatpark_verified": "FlatPark، ڈویلپر کی جانب سے تصدیق شدہ",
-  "badge_tooltip_snap_verified": "Snap Store، تصدیق شدہ پبلشر"
+  "badge_tooltip_snap_verified": "Snap Store، تصدیق شدہ پبلشر",
+  "adult": "بالغ",
+  "game_adult_desc": "بالغوں کے لیے بنائے گئے گیمز اور ایپلیکیشنز۔",
+  "media_adult_desc": "بالغوں کے لیے بنائے گئے میڈیا ایپلیکیشنز۔",
+  "options_tab": "اختیارات",
+  "adult_content_toggle": "بالغانہ مواد فعال کریں (18+)",
+  "adult_content_toggle_desc": "صرف بالغوں کے لیے مخصوص ذیلی زمرے اور ایپلیکیشنز دکھائیں۔ بالغانہ مواد بطورِ طے شدہ چھپا رہتا ہے۔",
+  "adult_content_confirm_title": "بالغانہ مواد فعال کریں؟",
+  "adult_content_confirm_message": "بالغانہ مواد میں صرف بالغوں کے لیے بنائی گئی ایپلیکیشنز شامل ہیں، جن میں جنسی لحاظ سے کھلا مواد یا دوسرے حساس موضوعات ہو سکتے ہیں۔ صرف اسی صورت جاری رکھیں جب آپ کی عمر 18 سال سے زیادہ ہو اور آپ یہ مواد دیکھنا چاہتے ہیں۔",
+  "adult_content_confirm_enable": "بالغانہ مواد فعال کریں",
+  "adult_content_confirm_cancel": "منسوخ کریں",
+  "adult_content_warning_title": "بالغانہ مواد کی تنبیہ",
+  "adult_content_warning_message": "اس زمرے میں صرف بالغوں کے لیے بنائی گئی (18+) ایپلیکیشنز شامل ہیں۔ اس میں جنسی لحاظ سے کھلا مواد یا دوسرا حساس مواد ہو سکتا ہے۔ دیکھنے والے احتیاط برتیں۔",
+  "adult_content_warning_continue": "جاری رکھیں",
+  "adult_content_warning_back": "واپس جائیں"
 }

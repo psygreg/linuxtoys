@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "Lisajuurdepääsu ei taotleta",
   "app_page_privacy_no_extra_detail": "See rakendus jääb eraldatuks teie failidest, seadmetest ja internetist.",
   "badge_tooltip_flatpark_verified": "FlatPark, arendaja kinnitatud",
-  "badge_tooltip_snap_verified": "Snap Store, kinnitatud avaldaja"
+  "badge_tooltip_snap_verified": "Snap Store, kinnitatud avaldaja",
+  "adult": "Täiskasvanutele",
+  "game_adult_desc": "Ainult täiskasvanutele mõeldud mängud ja rakendused.",
+  "media_adult_desc": "Ainult täiskasvanutele mõeldud meediaarakendused.",
+  "options_tab": "Suvandid",
+  "adult_content_toggle": "Luba täiskasvanute sisu (18+)",
+  "adult_content_toggle_desc": "Näita ainult täiskasvanutele mõeldud alamkategooriaid ja rakendusi. Täiskasvanute sisu on vaikimisi peidetud.",
+  "adult_content_confirm_title": "Kas lubada täiskasvanute sisu?",
+  "adult_content_confirm_message": "Täiskasvanute sisu hõlmab ainult täiskasvanutele mõeldud rakendusi, mis võivad sisaldada seksuaalselt otsest materjali või muid küpseid teemasid. Jätka ainult siis, kui oled vähemalt 18-aastane ja soovid seda sisu vaadata.",
+  "adult_content_confirm_enable": "Luba täiskasvanute sisu",
+  "adult_content_confirm_cancel": "Tühista",
+  "adult_content_warning_title": "Hoiatus: täiskasvanute sisu",
+  "adult_content_warning_message": "Järgmine kategooria sisaldab ainult täiskasvanutele (18+) mõeldud rakendusi. See võib sisaldada seksuaalselt otsest materjali või muud küpset sisu. Soovitame ettevaatust.",
+  "adult_content_warning_continue": "Jätka",
+  "adult_content_warning_back": "Tagasi"
 }

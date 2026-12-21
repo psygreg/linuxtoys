@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "Ei ylimääräisiä käyttöoikeuksia pyydetty",
   "app_page_privacy_no_extra_detail": "Tämä sovellus pysyy erillään tiedostoistasi, laitteistasi ja internetistä.",
   "badge_tooltip_flatpark_verified": "FlatPark, kehittäjän vahvistama",
-  "badge_tooltip_snap_verified": "Snap Store, vahvistettu julkaisija"
+  "badge_tooltip_snap_verified": "Snap Store, vahvistettu julkaisija",
+  "adult": "Aikuisten",
+  "game_adult_desc": "Vain aikuisille tarkoitetut pelit ja sovellukset.",
+  "media_adult_desc": "Vain aikuisille tarkoitetut mediasovellukset.",
+  "options_tab": "Valinnat",
+  "adult_content_toggle": "Ota aikuissisältö käyttöön (18+)",
+  "adult_content_toggle_desc": "Näytä vain aikuisille tarkoitetut alaluokat ja sovellukset. Aikuissisältö on piilotettu oletuksena.",
+  "adult_content_confirm_title": "Otetaanko aikuissisältö käyttöön?",
+  "adult_content_confirm_message": "Aikuissisältöön kuuluu sovelluksia, jotka on tarkoitettu vain aikuisille ja jotka voivat sisältää seksuaalisesti eksplisiittistä materiaalia tai muita aikuisille suunnattuja aiheita. Jatka vain, jos olet vähintään 18-vuotias ja haluat nähdä tämän sisällön.",
+  "adult_content_confirm_enable": "Ota aikuissisältö käyttöön",
+  "adult_content_confirm_cancel": "Peruuta",
+  "adult_content_warning_title": "Aikuissisältövaroitus",
+  "adult_content_warning_message": "Seuraava luokka sisältää vain aikuisille (18+) tarkoitettuja sovelluksia. Se voi sisältää seksuaalisesti eksplisiittistä materiaalia tai muuta aikuisille suunnattua sisältöä. Varovaisuutta suositellaan.",
+  "adult_content_warning_continue": "Jatka",
+  "adult_content_warning_back": "Takaisin"
 }

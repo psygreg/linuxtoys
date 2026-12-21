@@ -918,5 +918,19 @@
   "app_page_privacy_user_accounts_detail": "アカウントの詳細を表示したり、サインイン方法を変更したりできます。",
   "app_page_privacy_user_accounts_title": "ユーザーアカウント",
   "badge_tooltip_flatpark_verified": "FlatPark、開発者確認済み",
-  "badge_tooltip_snap_verified": "Snap Store、検証済みのパブリッシャー"
+  "badge_tooltip_snap_verified": "Snap Store、検証済みのパブリッシャー",
+  "adult": "アダルト",
+  "game_adult_desc": "成人向けのゲームとアプリケーション。",
+  "media_adult_desc": "成人向けのメディアアプリケーション。",
+  "options_tab": "オプション",
+  "adult_content_toggle": "アダルトコンテンツを有効にする (18+)",
+  "adult_content_toggle_desc": "アダルト限定のサブカテゴリとアプリケーションを表示します。アダルトコンテンツは既定では非表示です。",
+  "adult_content_confirm_title": "アダルトコンテンツを有効にしますか？",
+  "adult_content_confirm_message": "アダルトコンテンツには、性的に露骨な内容やその他の成熟したテーマを含む可能性のある、成人向けのアプリケーションが含まれます。18歳以上で、これらのコンテンツを表示することに同意する場合のみ続行してください。",
+  "adult_content_confirm_enable": "アダルトコンテンツを有効にする",
+  "adult_content_confirm_cancel": "キャンセル",
+  "adult_content_warning_title": "アダルトコンテンツの警告",
+  "adult_content_warning_message": "以下のカテゴリには、成人向け（18+）のアプリケーションが含まれています。性的に露骨な内容やその他の成熟したコンテンツが含まれる場合があります。閲覧にはご注意ください。",
+  "adult_content_warning_continue": "続行",
+  "adult_content_warning_back": "戻る"
 }

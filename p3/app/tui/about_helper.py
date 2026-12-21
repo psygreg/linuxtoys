@@ -1,18 +1,19 @@
 from pathlib import Path
 
 from rich.text import Text
-from textual import work
+from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Vertical, VerticalScroll
 from textual.widget import Widget
 from textual.widgets import (
+    Checkbox,
     Rule,
     Static,
     TabbedContent,
     TabPane,
 )
 
-from app import get_app_resource_path
+from app import adult_content, get_app_resource_path
 from app.compat import get_system_compat_keys
 from app.updater import __version__
 
@@ -48,6 +49,9 @@ def load_ansi_art(filename: str) -> Text:
 
 class AboutWidget(Widget):
     def compose(self) -> ComposeResult:
+        self._updating_adult_toggle = getattr(
+            self, "_updating_adult_toggle", False
+        )
         linuxtoys_art = load_ansi_art("linuxtoystui.ansi")
         compat_display = self._get_compat_display_string()
 
@@ -103,6 +107,75 @@ class AboutWidget(Widget):
                         yield Static(
                             content=license_text, classes="license-text"
                         )
+                with TabPane(
+                    translations.get("options_tab", "Options"), id="options"
+                ):
+                    with VerticalScroll(classes="about-scroll"):
+                        yield Checkbox(
+                            translations.get(
+                                "adult_content_toggle",
+                                "Enable adult content (18+)",
+                            ),
+                            id="adult-content-toggle",
+                            value=adult_content.is_adult_content_enabled(),
+                        )
+                        yield Static(
+                            translations.get(
+                                "adult_content_toggle_desc",
+                                "Show adult-only subcategories and applications. "
+                                "Adult content is hidden by default.",
+                            ),
+                            classes="option-description",
+                        )
+
+    @on(Checkbox.Changed, "#adult-content-toggle")
+    def on_adult_content_toggle_changed(self, event: Checkbox.Changed) -> None:
+        if self._updating_adult_toggle:
+            return
+        if event.checkbox.id != "adult-content-toggle":
+            return
+        if event.value == adult_content.is_adult_content_enabled():
+            return
+
+        if not event.value:
+            adult_content.set_adult_content_enabled(False)
+            self._notify_adult_content_preference()
+            return
+
+        from .dialog_screen import AdultContentConsentDialog
+
+        self._updating_adult_toggle = True
+        self.app.push_screen(
+            AdultContentConsentDialog(),
+            callback=self._handle_adult_content_consent,
+        )
+
+    def _handle_adult_content_consent(self, confirmed: bool) -> None:
+        try:
+            if confirmed:
+                adult_content.set_adult_content_enabled(True)
+                self._notify_adult_content_preference()
+            else:
+                toggle = self.query_one("#adult-content-toggle", Checkbox)
+                toggle.value = False
+        finally:
+            self._updating_adult_toggle = False
+
+    def _notify_adult_content_preference(self) -> None:
+        seen: set[int] = set()
+        screens = (
+            getattr(getattr(self, "app", None), "screen", None),
+            getattr(self, "screen", None),
+        )
+        for screen in screens:
+            if screen is None or id(screen) in seen:
+                continue
+            seen.add(id(screen))
+            callback = getattr(
+                screen, "on_adult_content_preference_changed", None
+            )
+            if callable(callback):
+                callback()
 
     def on_mount(self) -> None:
         self.query_one("#contributors-list").mount(

@@ -13,7 +13,7 @@ from typing import Any
 from textual.css.query import NoMatches
 from textual.widgets import Input
 
-from app import aur_cache, homebrew_catalog, nix_catalog, nix_extensions, nix_flakes, nix_generations, nix_hardware, nix_metadata, nix_queue, nix_services, installed_packages
+from app import adult_content, aur_cache, homebrew_catalog, nix_catalog, nix_extensions, nix_flakes, nix_generations, nix_hardware, nix_metadata, nix_queue, nix_services, installed_packages
 from app.disk_space import disk_full_dialog_text, is_out_of_space_error, out_of_space_detail
 from app.compat import get_revert_capability, get_system_compat_keys, TRANSMAP_PATH
 from app.easy_cli import (
@@ -37,6 +37,7 @@ from app.updater.update_helper import (
     recheck_update_available,
 )
 
+from .adult_warning import AdultWarningScreen
 from .appstream_executor import (
     AUR_SECURITY_BLOCKED,
     AUR_SECURITY_OK,
@@ -283,13 +284,41 @@ class ScriptRunnerMixin:
             return
         self.run_uninstall(button, script_info)
 
-    async def _navigate_to_category(self, button: InfoButton) -> None:
+    async def _navigate_to_category(
+        self, button: InfoButton, _skip_adult_warning: bool = False
+    ) -> None:
         """Open a category.
 
         The AUR category asks for consent first, while Homebrew, Nix and
         Other Packages use their own loaders. Any other category is pushed on
-        the navigation stack, rendered and shown in the breadcrumb.
+        the navigation stack, rendered and shown in the breadcrumb. Adult
+        categories require the preference to be on and show a one-time
+        warning before opening.
         """
+        if adult_content.is_adult_category_info(button.info):
+            if not adult_content.is_adult_content_enabled():
+                return
+            if (
+                not _skip_adult_warning
+                and not adult_content.is_adult_warning_acknowledged(button.info)
+            ):
+
+                def _on_warning_dismissed(confirmed: bool) -> None:
+                    if not confirmed:
+                        return
+                    adult_content.acknowledge_adult_warning(button.info)
+                    self.run_worker(
+                        self._navigate_to_category(
+                            button, _skip_adult_warning=True
+                        )
+                    )
+
+                self.app.push_screen(
+                    AdultWarningScreen(button.info, translations),
+                    callback=_on_warning_dismissed,
+                )
+                return
+
         if button.info.get("is_aur_category"):
             await self._activate_aur_category(button)
             return

@@ -918,5 +918,19 @@
   "app_page_privacy_user_accounts_detail": "Може переглядати дані облікового запису або змінювати спосіб входу.",
   "app_page_privacy_user_accounts_title": "Облікові записи",
   "badge_tooltip_flatpark_verified": "FlatPark, підтверджено розробником",
-  "badge_tooltip_snap_verified": "Snap Store, підтверджений видавець"
+  "badge_tooltip_snap_verified": "Snap Store, підтверджений видавець",
+  "adult": "Дорослі",
+  "game_adult_desc": "Ігри та застосунки, призначені для дорослих.",
+  "media_adult_desc": "Медіазастосунки, призначені для дорослих.",
+  "options_tab": "Параметри",
+  "adult_content_toggle": "Увімкнути вміст для дорослих (18+)",
+  "adult_content_toggle_desc": "Показувати лише дорослі підкатегорії та застосунки. Вміст для дорослих типово приховано.",
+  "adult_content_confirm_title": "Увімкнути вміст для дорослих?",
+  "adult_content_confirm_message": "Вміст для дорослих охоплює застосунки, призначені лише для дорослих, які можуть містити матеріали сексуального характеру або інші теми для дорослих. Продовжуйте лише якщо вам виповнилося 18 років і ви бажаєте бачити цей вміст.",
+  "adult_content_confirm_enable": "Увімкнути вміст для дорослих",
+  "adult_content_confirm_cancel": "Скасувати",
+  "adult_content_warning_title": "Попередження: вміст для дорослих",
+  "adult_content_warning_message": "Ця категорія містить застосунки, призначені лише для дорослих (18+). Вона може містити матеріали сексуального характеру або інший вміст для дорослих. Будьте обережні.",
+  "adult_content_warning_continue": "Продовжити",
+  "adult_content_warning_back": "Назад"
 }

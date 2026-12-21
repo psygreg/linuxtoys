@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "ተጨማሪ መዳረሻ አልተጠየቀም",
   "app_page_privacy_no_extra_detail": "ይህ መተግበሪያ ከፋይሎችዎ፣ ከመሳሪያዎችዎ እና ከበይነመረብ ተለይቶ ይቆያል።",
   "badge_tooltip_flatpark_verified": "FlatPark፣ በገንቢው የተረጋገጠ",
-  "badge_tooltip_snap_verified": "Snap Store፣ በአታሚው የተረጋገጠ"
+  "badge_tooltip_snap_verified": "Snap Store፣ በአታሚው የተረጋገጠ",
+  "adult": "ለአዋቂዎች",
+  "game_adult_desc": "ለአዋቂዎች ብቻ የሆኑ ጨዋታዎች እና መተግበሪያዎች።",
+  "media_adult_desc": "ለአዋቂዎች ብቻ የሆኑ የሚዲያ መተግበሪያዎች።",
+  "options_tab": "አማራጮች",
+  "adult_content_toggle": "የአዋቂዎችን ይዘት አንቃ (18+)",
+  "adult_content_toggle_desc": "ለአዋቂዎች ብቻ የሆኑ ንዑስ ምድቦችን እና መተግበሪያዎችን አሳይ። የአዋቂዎች ይዘት በነባሪነት የተደበቀ ነው።",
+  "adult_content_confirm_title": "የአዋቂዎችን ይዘት እናንቃ?",
+  "adult_content_confirm_message": "የአዋቂዎች ይዘት ለአዋቂዎች ብቻ የታሰቡ መተግበሪያዎችን ያካትታል፤ እነዚህም በግልጽ የጾታ ይዘት ወይም ሌሎች የበሰሉ ጭብጦች ሊኖራቸው ይችላል። እርስዎ 18 ዓመት ወይም ከዚያ በላይ ከሆኑ እና ይህን ይዘት ማየት ከፈለጉ ብቻ ይቀጥሉ።",
+  "adult_content_confirm_enable": "የአዋቂዎችን ይዘት አንቃ",
+  "adult_content_confirm_cancel": "ሰርዝ",
+  "adult_content_warning_title": "የአዋቂዎች ይዘት ማስጠንቀቂያ",
+  "adult_content_warning_message": "የሚከተለው ምድብ ለአዋቂዎች ብቻ (18+) የታሰቡ መተግበሪያዎችን ይዟል። በግልጽ የጾታ ይዘት ወይም ሌላ የበሰለ ይዘት ሊኖር ይችላል። ተመልካቹ ይጠንቀቅ።",
+  "adult_content_warning_continue": "ቀጥል",
+  "adult_content_warning_back": "ተመለስ"
 }

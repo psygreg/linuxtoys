@@ -918,5 +918,19 @@
   "app_page_privacy_user_accounts_detail": "Può visualizzare i dettagli dell'account o modificare la modalità di accesso.",
   "app_page_privacy_user_accounts_title": "Account utente",
   "badge_tooltip_flatpark_verified": "FlatPark, verificato dallo sviluppatore",
-  "badge_tooltip_snap_verified": "Snap Store, editore verificato"
+  "badge_tooltip_snap_verified": "Snap Store, editore verificato",
+  "adult": "Adulti",
+  "game_adult_desc": "Giochi e applicazioni riservati agli adulti.",
+  "media_adult_desc": "Applicazioni multimediali riservate agli adulti.",
+  "options_tab": "Opzioni",
+  "adult_content_toggle": "Abilita contenuti per adulti (18+)",
+  "adult_content_toggle_desc": "Mostra sottocategorie e applicazioni riservate agli adulti. I contenuti per adulti sono nascosti per impostazione predefinita.",
+  "adult_content_confirm_title": "Abilitare i contenuti per adulti?",
+  "adult_content_confirm_message": "I contenuti per adulti includono applicazioni destinate esclusivamente agli adulti, che possono contenere materiale sessualmente esplicito o altri temi maturi. Continua solo se hai almeno 18 anni e desideri vedere questi contenuti.",
+  "adult_content_confirm_enable": "Abilita contenuti per adulti",
+  "adult_content_confirm_cancel": "Annulla",
+  "adult_content_warning_title": "Avviso sui contenuti per adulti",
+  "adult_content_warning_message": "La seguente categoria contiene applicazioni destinate esclusivamente agli adulti (18+). Può includere materiale sessualmente esplicito o altri contenuti maturi. Si consiglia la massima cautela.",
+  "adult_content_warning_continue": "Continua",
+  "adult_content_warning_back": "Indietro"
 }

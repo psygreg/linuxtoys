@@ -918,5 +918,19 @@
   "app_page_privacy_user_accounts_detail": "ສາມາດເບິ່ງລາຍລະອຽດບັນຊີ ຫຼື ປ່ຽນວິທີເຂົ້າສູ່ລະບົບຂອງທ່ານໄດ້.",
   "app_page_privacy_user_accounts_title": "ບັນຊີຜູ້ໃຊ້",
   "badge_tooltip_flatpark_verified": "FlatPark, ຢືນຢັນໂດຍນັກພັດທະນາ",
-  "badge_tooltip_snap_verified": "Snap Store, ຜູ້ເຜີຍແຜ່ທີ່ໄດ້ຮັບການຢືນຢັນ"
+  "badge_tooltip_snap_verified": "Snap Store, ຜູ້ເຜີຍແຜ່ທີ່ໄດ້ຮັບການຢືນຢັນ",
+  "adult": "ຜູ້ໃຫຍ່",
+  "game_adult_desc": "ເກມ ແລະ ແອັບພລິເຄຊັນສຳລັບຜູ້ໃຫຍ່ເທົ່ານັ້ນ.",
+  "media_adult_desc": "ແອັບພລິເຄຊັນສື່ສຳລັບຜູ້ໃຫຍ່ເທົ່ານັ້ນ.",
+  "options_tab": "ທາງເລືອກ",
+  "adult_content_toggle": "ເປີດໃຊ້ເນື້ອຫາສຳລັບຜູ້ໃຫຍ່ (18+)",
+  "adult_content_toggle_desc": "ສະແດງໝວດຍ່ອຍ ແລະ ແອັບພລິເຄຊັນສຳລັບຜູ້ໃຫຍ່ເທົ່ານັ້ນ. ເນື້ອຫາສຳລັບຜູ້ໃຫຍ່ຈະຖືກເຊື່ອງໄວ້ຕັ້ງຕົ້ນ.",
+  "adult_content_confirm_title": "ເປີດໃຊ້ເນື້ອຫາສຳລັບຜູ້ໃຫຍ່?",
+  "adult_content_confirm_message": "ເນື້ອຫາສຳລັບຜູ້ໃຫຍ່ລວມເຖິງແອັບພລິເຄຊັນທີ່ມີຈຸດປະສົງສຳລັບຜູ້ໃຫຍ່ເທົ່ານັ້ນ ຊຶ່ງອາດມີເນື້ອຫາທາງເພດທີ່ເປີດເຜີຍ ຫຼື ຫົວຂໍ້ທີ່ເປັນຜູ້ໃຫຍ່ອື່ນໆ. ໃຫ້ສືບຕໍ່ກໍລະນີທີ່ທ່ານອາຍຸ 18 ປີຂຶ້ນໄປ ແລະ ຕ້ອງການເບິ່ງເນື້ອຫານີ້ເທົ່ານັ້ນ.",
+  "adult_content_confirm_enable": "ເປີດໃຊ້ເນື້ອຫາສຳລັບຜູ້ໃຫຍ່",
+  "adult_content_confirm_cancel": "ຍົກເລີກ",
+  "adult_content_warning_title": "ຄຳເຕືອນເນື້ອຫາສຳລັບຜູ້ໃຫຍ່",
+  "adult_content_warning_message": "ໝວດຕໍ່ໄປນີ້ມີແອັບພລິເຄຊັນທີ່ມີຈຸດປະສົງສຳລັບຜູ້ໃຫຍ່ (18+) ເທົ່ານັ້ນ. ອາດມີເນື້ອຫາທາງເພດທີ່ເປີດເຜີຍ ຫຼື ເນື້ອຫາທີ່ເປັນຜູ້ໃຫຍ່ອື່ນໆ. ຄວນລະວັງໃນການເບິ່ງ.",
+  "adult_content_warning_continue": "ສືບຕໍ່",
+  "adult_content_warning_back": "ກັບຄືນ"
 }

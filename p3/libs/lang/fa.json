@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "درخواست دسترسی اضافی نشده است",
   "app_page_privacy_no_extra_detail": "این برنامه از فایلها، دستگاهها و اینترنت شما جدا باقی میماند.",
   "badge_tooltip_flatpark_verified": "FlatPark، تأییدشده توسط توسعه‌دهنده",
-  "badge_tooltip_snap_verified": "Snap Store، ناشر تأییدشده"
+  "badge_tooltip_snap_verified": "Snap Store، ناشر تأییدشده",
+  "adult": "افراد بالغ",
+  "game_adult_desc": "بازیها و برنامههای مخصوص افراد بالغ.",
+  "media_adult_desc": "برنامههای رسانهای مخصوص افراد بالغ.",
+  "options_tab": "گزینهها",
+  "adult_content_toggle": "فعالسازی محتوای افراد بالغ (۱۸+)",
+  "adult_content_toggle_desc": "نمایش زیردستهها و برنامههای مخصوص افراد بالغ. محتوای افراد بالغ بهطور پیشفرض پنهان است.",
+  "adult_content_confirm_title": "آیا محتوای افراد بالغ فعال شود؟",
+  "adult_content_confirm_message": "محتوای افراد بالغ شامل برنامههایی است که تنها برای افراد بالغ در نظر گرفته شدهاند و ممکن است حاوی مطالب آشکارا جنسی یا سایر موضوعات مربوط به افراد بالغ باشند. تنها در صورتی ادامه دهید که حداقل ۱۸ سال سن دارید و مایل به دیدن این محتوا هستید.",
+  "adult_content_confirm_enable": "فعالسازی محتوای افراد بالغ",
+  "adult_content_confirm_cancel": "لغو",
+  "adult_content_warning_title": "هشدار محتوای افراد بالغ",
+  "adult_content_warning_message": "این دسته شامل برنامههایی است که تنها برای افراد بالغ (۱۸+) در نظر گرفته شدهاند. ممکن است حاوی مطالب آشکارا جنسی یا سایر محتواهای مربوط به افراد بالغ باشد. احتیاط در مشاهده توصیه میشود.",
+  "adult_content_warning_continue": "ادامه",
+  "adult_content_warning_back": "بازگشت"
 }

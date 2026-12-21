@@ -4,7 +4,7 @@ import random
 import threading
 
 from .gtk_common import Gdk, GLib, Gtk
-from . import parser, popularity, category_affinity, installed_packages, _catalog_rs
+from . import adult_content, parser, popularity, category_affinity, installed_packages, _catalog_rs
 from .featured_big_card import is_big_card_eligible
 from .debug_bridge import (
     featured_debug_enabled,
@@ -153,10 +153,14 @@ class FeaturedCtl:
         for category in categories or ():
             if category.get("is_script"):
                 continue
+            if adult_content.is_adult_category_info(category):
+                continue
             category_path = str(category.get("path", "") or "").strip()
             if not category_path:
                 continue
             category_path = os.path.abspath(category_path)
+            if adult_content.is_adult_category_key(category_path):
+                continue
             category_paths.append(category_path)
 
             structural = category_cache.scripts_by_category.get(category_path, ())
@@ -190,6 +194,8 @@ class FeaturedCtl:
         scripts_root = os.path.abspath(parser.SCRIPTS_DIR)
         valid_paths = set(category_paths)
         for script in appstream_installed or ():
+            if adult_content.is_adult_entry(script):
+                continue
             category = str(script.get("category", "") or "").strip().strip("/")
             if not category:
                 continue
@@ -592,7 +598,10 @@ class FeaturedCtl:
         card_height = capacity["card_height"]
         row_spacing = capacity["row_spacing"]
 
-        eligible_count = len(self._eligible_featured_scripts())
+        eligible_count = len([
+            script for script in self._eligible_featured_scripts()
+            if not adult_content.is_adult_entry(script)
+        ])
         if eligible_count <= 0:
             self._featured_layout_metrics = None
             if debug:
@@ -939,7 +948,10 @@ class FeaturedCtl:
         if not self.all_scripts or count <= 0:
             return []
 
-        eligible = self._eligible_featured_scripts()
+        eligible = [
+            script for script in self._eligible_featured_scripts()
+            if not adult_content.is_adult_entry(script)
+        ]
         if not eligible:
             return []
 
@@ -1048,10 +1060,15 @@ class FeaturedCtl:
 
         excluded = set(exclude_keys or ())
         category = str(category or "").strip().replace("\\", "/").strip("/")
+        include_adult = (
+            adult_content.is_adult_content_enabled()
+            and adult_content.is_adult_category_key(category)
+        )
         eligible = [
             script
             for script in self._eligible_featured_scripts()
-            if self._featured_script_key(script) not in excluded
+            if (include_adult or not adult_content.is_adult_entry(script))
+            and self._featured_script_key(script) not in excluded
         ]
         if not eligible:
             return []

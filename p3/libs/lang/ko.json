@@ -918,5 +918,19 @@
   "app_page_privacy_user_accounts_detail": "계정 정보를 보거나 로그인 방식을 변경할 수 있습니다.",
   "app_page_privacy_user_accounts_title": "사용자 계정",
   "badge_tooltip_flatpark_verified": "FlatPark, 개발자 인증",
-  "badge_tooltip_snap_verified": "Snap Store, 인증된 게시자"
+  "badge_tooltip_snap_verified": "Snap Store, 인증된 게시자",
+  "adult": "성인",
+  "game_adult_desc": "성인 전용 게임 및 애플리케이션입니다.",
+  "media_adult_desc": "성인 전용 미디어 애플리케이션입니다.",
+  "options_tab": "옵션",
+  "adult_content_toggle": "성인 콘텐츠 활성화 (18+)",
+  "adult_content_toggle_desc": "성인 전용 하위 카테고리와 애플리케이션을 표시합니다. 성인 콘텐츠는 기본적으로 숨겨져 있습니다.",
+  "adult_content_confirm_title": "성인 콘텐츠를 활성화할까요?",
+  "adult_content_confirm_message": "성인 콘텐츠에는 성인만을 대상으로 하는 애플리케이션이 포함되며, 성적으로 노골적인 자료나 기타 성숙한 주제가 있을 수 있습니다. 만 18세 이상이고 이 콘텐츠를 보고 싶은 경우에만 계속하세요.",
+  "adult_content_confirm_enable": "성인 콘텐츠 활성화",
+  "adult_content_confirm_cancel": "취소",
+  "adult_content_warning_title": "성인 콘텐츠 경고",
+  "adult_content_warning_message": "다음 카테고리에는 성인 전용(18+) 애플리케이션이 포함되어 있습니다. 성적으로 노골적인 자료나 기타 성숙한 콘텐츠가 있을 수 있으니 감상 시 주의하시기 바랍니다.",
+  "adult_content_warning_continue": "계속",
+  "adult_content_warning_back": "뒤로"
 }

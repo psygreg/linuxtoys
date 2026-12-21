@@ -918,5 +918,19 @@
   "app_page_privacy_no_extra_title": "Nincs további hozzáférés kérve",
   "app_page_privacy_no_extra_detail": "Ez az alkalmazás elkülönül a fájljaitól, eszközeitől és az internettől.",
   "badge_tooltip_flatpark_verified": "FlatPark, fejlesztő által ellenőrzött",
-  "badge_tooltip_snap_verified": "Snap Store, ellenőrzött kiadó"
+  "badge_tooltip_snap_verified": "Snap Store, ellenőrzött kiadó",
+  "adult": "Felnőtteknek",
+  "game_adult_desc": "Csak felnőtteknek szánt játékok és alkalmazások.",
+  "media_adult_desc": "Csak felnőtteknek szánt médiaalkalmazások.",
+  "options_tab": "Opciók",
+  "adult_content_toggle": "Felnőtt tartalom engedélyezése (18+)",
+  "adult_content_toggle_desc": "Csak felnőtteknek szánt alkategóriák és alkalmazások megjelenítése. A felnőtt tartalom alapértelmezés szerint rejtett.",
+  "adult_content_confirm_title": "Felnőtt tartalom engedélyezése?",
+  "adult_content_confirm_message": "A felnőtt tartalom olyan alkalmazásokat tartalmaz, amelyek kizárólag felnőtteknek készültek, és szexuális tartalmat vagy más érett témákat is tartalmazhatnak. Csak akkor folytassa, ha legalább 18 éves, és látni szeretné ezt a tartalmat.",
+  "adult_content_confirm_enable": "Felnőtt tartalom engedélyezése",
+  "adult_content_confirm_cancel": "Mégse",
+  "adult_content_warning_title": "Figyelmeztetés – felnőtt tartalom",
+  "adult_content_warning_message": "A következő kategória kizárólag felnőtteknek (18+) szánt alkalmazásokat tartalmaz. Szexuális tartalmat vagy más felnőtt témájú anyagot is tartalmazhat. Körültekintés ajánlott.",
+  "adult_content_warning_continue": "Folytatás",
+  "adult_content_warning_back": "Vissza"
 }
