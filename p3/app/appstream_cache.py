@@ -1309,6 +1309,7 @@ def _configured_flatpak_remotes():
                 fields = line.split("\t")
                 name = fields[0].strip()
                 title = fields[1].strip() if "title" in columns and len(fields) > 1 else ""
+                title = "" if title == "-" else title
                 offset = 2 if "title" in columns else 1
                 url = fields[offset].strip() if len(fields) > offset else ""
                 homepage = (
@@ -1316,6 +1317,8 @@ def _configured_flatpak_remotes():
                     if "homepage" in columns and len(fields) > offset + 1
                     else ""
                 )
+                url = "" if url == "-" else url
+                homepage = "" if homepage == "-" else homepage
             if not name or name.lower() == "name":
                 continue
             web_url = next(
@@ -1385,19 +1388,53 @@ def _flatpak_eol_app_ids(source):
     return eol_ids
 
 
+def _flatpak_appstream_source_for_remote(remote):
+    """Return the local AppStream source for one remote, if it is cached."""
+    base = remote["root"] / "appstream" / remote["remote"]
+    if not base.is_dir():
+        return None
+    from .architecture import label
+
+    arch = label("flatpak")
+    active = base / arch / "active"
+    if not active.is_dir():
+        return None
+    xml_path = active / "appstream.xml.gz"
+    if not xml_path.is_file():
+        xml_path = active / "appstream.xml"
+    if not xml_path.is_file():
+        return None
+    item = dict(remote)
+    item.update({
+        "arch": arch,
+        "appstream_dir": active,
+        "xml_path": xml_path,
+    })
+    return item
+
+
+def _flatpak_appstream_sources_from_remotes(remotes):
+    sources = []
+    for remote in remotes:
+        source = _flatpak_appstream_source_for_remote(remote)
+        if source is not None:
+            sources.append(source)
+    return sources
+
+
 def _refresh_missing_flatpak_appstream():
     """Refresh AppStream metadata for configured remotes that have none cached.
 
     Flatpak normally refreshes this metadata itself, but a newly added remote can
     exist before its local AppStream database has been populated. Keep this as a
     narrow safeguard: only installations with a configured remote and no local
-    AppStream directory for it are refreshed.
+    AppStream XML for it are refreshed.
     """
     if not _flatpak_supported_host() or not shutil.which("flatpak"):
         return
 
     for remote in _configured_flatpak_remotes():
-        if (remote["root"] / "appstream" / remote["remote"]).is_dir():
+        if _flatpak_appstream_source_for_remote(remote) is not None:
             continue
 
         cmd = [
@@ -1441,26 +1478,9 @@ def _flatpak_appstream_sources():
     if not _flatpak_supported_host():
         return []
 
-    sources = []
-    for remote in _configured_flatpak_remotes():
-        base = remote["root"] / "appstream" / remote["remote"]
-        if not base.is_dir():
-            continue
-        from .architecture import label
-        for arch_dir in base.iterdir():
-            if arch_dir.name != label("flatpak"):
-                continue
-            active = arch_dir / "active"
-            if not active.is_dir():
-                continue
-            xml_path = active / "appstream.xml.gz"
-            if not xml_path.is_file():
-                xml_path = active / "appstream.xml"
-            if xml_path.is_file():
-                item = dict(remote)
-                item.update({"arch": arch_dir.name, "appstream_dir": active, "xml_path": xml_path})
-                sources.append(item)
-    return sources
+    return _flatpak_appstream_sources_from_remotes(
+        _configured_flatpak_remotes()
+    )
 
 
 def _load_flatpak_components(generation, *, starter=False, force=False):
@@ -1706,22 +1726,30 @@ def _flatpak_source_fingerprint():
     if not _flatpak_supported_host():
         return "unsupported"
 
+    remotes = _configured_flatpak_remotes()
+    sources = _flatpak_appstream_sources_from_remotes(remotes)
+    sources_by_remote = {
+        (source["scope"], source["installation"], source["remote"]): source
+        for source in sources
+    }
     states = []
-    for source in _flatpak_appstream_sources():
-        path_state = _path_state(source["xml_path"])
+    for remote in remotes:
+        source = sources_by_remote.get(
+            (remote["scope"], remote["installation"], remote["remote"])
+        )
         states.append((
-            source["scope"],
-            source["installation"],
-            source["remote"],
-            source.get("title", ""),
-            source.get("url", ""),
-            source["arch"],
-            path_state,
+            remote["scope"],
+            remote["installation"],
+            remote["remote"],
+            remote.get("title", ""),
+            remote.get("url", ""),
+            source["arch"] if source is not None else "",
+            _path_state(source["xml_path"]) if source is not None else None,
         ))
 
     payload = {
         "flatpak": bool(shutil.which("flatpak")),
-        "sources": sorted(states, key=repr),
+        "remotes": sorted(states, key=repr),
     }
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
