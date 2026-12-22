@@ -1230,6 +1230,13 @@ class FeaturedCtl:
         )
         return reordered, len(chosen_indices)
 
+    def _settle_featured_grid_height(self, expected_height):
+        """Invalidate a homogenous Gtk.Grid's stale row-span measurement."""
+        grid = self.random_scripts_flowbox
+        grid.set_size_request(-1, expected_height)
+        grid.queue_resize()
+        self.featured_scripts_container.queue_resize()
+
     def _clear_random_scripts(self):
         """Remove every currently displayed featured card."""
         for child in self.random_scripts_flowbox.get_children():
@@ -1781,6 +1788,14 @@ class FeaturedCtl:
         # startup. Only cards attached after that point start hidden, so limit the
         # recursive show traversal to the grid instead of the whole revealer tree.
         self.random_scripts_flowbox.show_all()
+        # A mapped homogeneous Gtk.Grid reuses its previous row-span
+        # measurement while replacing cards, leaving it one row gap taller
+        # until some later allocation invalidates it. Pin the computed plan
+        # height here so the overflow check measures the new layout.
+        expected_grid_height = (
+            rows * card_height + max(0, rows - 1) * row_spacing
+        )
+        self._settle_featured_grid_height(expected_grid_height)
         # Force a preferred-size measurement after attaching all Featured cards.
         self.random_scripts_flowbox.get_preferred_height()
 
@@ -2004,6 +2019,32 @@ class FeaturedCtl:
                     )
                 return False
 
+            # A transient allocation can overstate a freshly rebuilt grid by
+            # the homogeneous row spacing because GTK has not re-measured the
+            # mapped Gtk.Grid at its width yet. Restart that measurement instead
+            # of permanently shaving a row from the Featured plan.
+            grid_layout = self.random_scripts_flowbox
+            layout_metrics = getattr(self, "_featured_layout_metrics", None) or {}
+            expected_grid_height = (
+                rows * int(layout_metrics.get("card_height", 0))
+                + max(0, rows - 1) * int(layout_metrics.get("row_spacing", 0))
+            )
+            if expected_grid_height > 1:
+                grid_height = grid_layout.get_allocated_height()
+                if grid_height > expected_grid_height + 1:
+                    self._featured_overflow_pending = None
+                    self._settle_featured_grid_height(expected_grid_height)
+                    if debug:
+                        log_featured_debug(
+                            "RECONCILE_DEFER",
+                            delay_ms=delay_ms,
+                            reason="grid-layout-pending",
+                            grid_height=grid_height,
+                            expected_grid_height=expected_grid_height,
+                            budget=budget,
+                            snapshot=featured_debug_snapshot(self),
+                        )
+                    return False
             # Two consecutive identical sightings before shaving. A single
             # transient allocation used to shave one row per rotation; requiring
             # confirmation means only settled overflow clamps the plan.

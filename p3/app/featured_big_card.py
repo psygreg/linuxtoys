@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import os
+import tempfile
 import threading
+import uuid
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 from urllib.request import Request, urlopen
@@ -14,18 +16,65 @@ from .atomic_io import atomic_write_bytes
 from .gtk_common import Gdk, GdkPixbuf, GLib, Gtk, Pango, resolve_symbolic_icon
 
 
-SCREENSHOT_CACHE_DIR = Path(
-    os.path.expanduser("~/.cache/linuxtoys/appstream/screenshots")
-)
 _DESCRIPTION_LIMIT = 240
 
 
-def _width_value(value):
+def _screenshot_cache_dir() -> Path:
+    xdg_cache = os.environ.get("XDG_CACHE_HOME")
+    if xdg_cache:
+        return Path(xdg_cache) / "linuxtoys/appstream/screenshots"
+    home = os.environ.get("HOME")
+    if home:
+        return Path(home) / ".cache/linuxtoys/appstream/screenshots"
+    return Path(tempfile.gettempdir()) / "linuxtoys/appstream/screenshots"
+
+
+def _dimension_value(value) -> float:
     try:
-        width = float(value)
-    except (TypeError, ValueError):
+        dimension = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    if not 0.0 <= dimension < float("inf"):
+        return 0.0
+    return dimension
+
+
+_PIXBUF_FORMAT_NAMES = None
+
+
+def _pixbuf_format_names():
+    global _PIXBUF_FORMAT_NAMES
+    if _PIXBUF_FORMAT_NAMES is not None:
+        return _PIXBUF_FORMAT_NAMES
+    try:
+        _PIXBUF_FORMAT_NAMES = {
+            str(fmt.get_name()).lower()
+            for fmt in GdkPixbuf.Pixbuf.get_formats()
+        }
+    except Exception:
         return None
-    return width if width > 0 else None
+    return _PIXBUF_FORMAT_NAMES
+
+
+def _screenshot_format_supported(url: str) -> bool:
+    if not url.startswith(("http://", "https://")):
+        return True
+    suffix = url.split("?", 1)[0].rsplit(".", 1)[-1].lower()
+    format_name = {
+        "jpg": "jpeg",
+        "jpeg": "jpeg",
+        "png": "png",
+        "webp": "webp",
+        "avif": "avif",
+        "jxl": "jxl",
+        "svg": "svg",
+    }.get(suffix)
+    if format_name is None:
+        return True
+    names = _pixbuf_format_names()
+    if names is None:
+        return True
+    return format_name in names
 
 
 def scroll_wheel_step(event) -> int:
@@ -51,16 +100,17 @@ def scroll_wheel_step(event) -> int:
     return 0
 
 
-def extract_screenshot_urls(script_info) -> list[str]:
-    """Return ordered, deduplicated screenshot URLs from an entry."""
+def _extract_screenshot_candidates(script_info) -> list[list[str]]:
+    """Return ordered screenshot groups with fallback candidates."""
     if not isinstance(script_info, dict):
         return []
     screenshots = script_info.get("screenshots")
     if not isinstance(screenshots, (list, tuple)):
         return []
 
-    urls = []
+    groups = []
     seen = set()
+    current_group = []
 
     def add(value):
         if not isinstance(value, str):
@@ -68,34 +118,60 @@ def extract_screenshot_urls(script_info) -> list[str]:
         url = value.strip()
         if url and url not in seen:
             seen.add(url)
-            urls.append(url)
+            current_group.append(url)
 
     for entry in screenshots:
+        current_group = []
+        images = entry.get("images") if isinstance(entry, dict) else None
         if isinstance(entry, str):
             add(entry)
-            continue
-        if not isinstance(entry, dict):
-            continue
+        elif isinstance(images, (list, tuple)):
+            variants = []
+            seen_variants = set()
+            for image in images:
+                if isinstance(image, str):
+                    url, width, height = image.strip(), 0.0, 0.0
+                elif isinstance(image, dict):
+                    raw_url = image.get("url")
+                    if not isinstance(raw_url, str) or not raw_url.strip():
+                        continue
+                    url = raw_url.strip()
+                    width = _dimension_value(image.get("width"))
+                    height = _dimension_value(image.get("height"))
+                else:
+                    continue
+                if not url or url in seen_variants:
+                    continue
+                seen_variants.add(url)
+                variants.append((url, width, height))
+            variants.sort(key=lambda item: (item[1], item[2]))
+            # Match the native viewer: pick the smallest variant at least 1120px
+            # wide, falling back to the widest available variant.
+            supported = [
+                variant
+                for variant in variants
+                if _screenshot_format_supported(variant[0])
+            ]
+            if supported:
+                sized = [variant for variant in supported if variant[1] > 0.0]
+                if sized:
+                    primary = next(
+                        (variant for variant in sized if variant[1] >= 1120.0),
+                        sized[-1],
+                    )
+                else:
+                    primary = supported[0]
+                add(primary[0])
+                for url in (item[0] for item in supported if item[0] != primary[0]):
+                    add(url)
+        if current_group:
+            groups.append(current_group)
+    return groups
 
-        add(entry.get("url"))
-        images = entry.get("images")
-        if not isinstance(images, (list, tuple)):
-            continue
-        variants = []
-        for index, image in enumerate(images):
-            if not isinstance(image, dict):
-                continue
-            url = image.get("url")
-            if not isinstance(url, str) or not url.strip():
-                continue
-            width = _width_value(image.get("width"))
-            distance = abs(width - 800.0) if width is not None else float("inf")
-            variants.append((distance, index, url))
-        if variants:
-            variants.sort(key=lambda item: (item[0], item[1]))
-            add(variants[0][2])
 
-    return urls
+def extract_screenshot_urls(script_info) -> list[str]:
+    """Return the preferred screenshot URL for each entry."""
+    return [group[0] for group in _extract_screenshot_candidates(script_info)]
 
 
 def short_description_for(script_info) -> str:
@@ -154,18 +230,25 @@ def _local_path_for_url(url: str) -> str:
 
 
 def _cache_path_for_url(url: str) -> Path:
-    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()
-    return SCREENSHOT_CACHE_DIR / f"{digest}.img"
+    return _screenshot_cache_dir() / hashlib.sha256(url.encode("utf-8")).hexdigest()
+
+
+def _decode_pixbuf(path):
+    try:
+        return GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), 900, 500, True)
+    except Exception:
+        return None
 
 
 def build_featured_big_card(item_info, height, translations=None):
     """Build a 5x2 Featured card with header, screenshot viewer, and summary."""
     item_info = item_info if isinstance(item_info, dict) else {}
     translations = translations or {}
-    urls = extract_screenshot_urls(item_info)
+    groups = _extract_screenshot_candidates(item_info)
+    urls = [group[0] for group in groups]
     state = {
         "destroyed": False,
-        "urls": urls,
+        "groups": groups,
         "index": 0,
         "request_id": 0,
         "master": None,
@@ -293,8 +376,8 @@ def build_featured_big_card(item_info, height, translations=None):
     counter.set_margin_end(6)
     counter.set_margin_bottom(6)
     counter.get_style_context().add_class("linuxtoys-featured-big-counter")
-    if len(urls) > 1:
-        counter.set_text(f"1/{len(urls)}")
+    if len(groups) > 1:
+        counter.set_text(f"1/{len(groups)}")
     else:
         counter.hide()
     inner_overlay.add_overlay(counter)
@@ -302,7 +385,7 @@ def build_featured_big_card(item_info, height, translations=None):
     viewer.add(frame)
 
     nav_buttons = []
-    if len(urls) > 1:
+    if len(groups) > 1:
         previous = Gtk.Button(label="‹")
         previous.set_halign(Gtk.Align.START)
         previous.set_valign(Gtk.Align.CENTER)
@@ -348,33 +431,19 @@ def build_featured_big_card(item_info, height, translations=None):
     container.pack_start(description, False, False, 0)
 
     def show_slide(index):
-        if state["destroyed"] or not urls:
+        if state["destroyed"] or not groups:
             return
-        state["index"] = index % len(urls)
+        state["index"] = index % len(groups)
         state["request_id"] += 1
-        request_id = state["request_id"]
         state["master"] = None
         state["scaled"] = None
-        if len(urls) > 1:
-            counter.set_text(f"{state['index'] + 1}/{len(urls)}")
+        if len(groups) > 1:
+            counter.set_text(f"{state['index'] + 1}/{len(groups)}")
             counter.show()
         spinner.show()
         spinner.start()
         canvas.queue_draw()
-
-        url = urls[state["index"]]
-        local_path = _local_path_for_url(url)
-        if local_path:
-            _load_pixbuf(local_path, request_id)
-            return
-        if not url.startswith(("http://", "https://")):
-            _finish_failed(request_id)
-            return
-        cache_path = _cache_path_for_url(url)
-        if cache_path.is_file():
-            _load_pixbuf(str(cache_path), request_id)
-            return
-        _fetch_remote(url, cache_path, request_id)
+        _start_candidate(state["index"], 0, state["request_id"])
 
     def _matches(request_id):
         return not state["destroyed"] and request_id == state["request_id"]
@@ -383,22 +452,20 @@ def build_featured_big_card(item_info, height, translations=None):
         spinner.stop()
         spinner.hide()
 
-    def _finish_failed(request_id):
+    def _drop_temp(path):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+    def _clear_slide(request_id):
         if not _matches(request_id):
-            return
+            return False
         _stop_spinner()
         canvas.queue_draw()
+        return False
 
-    def _load_pixbuf(path, request_id):
-        try:
-            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                str(path), 900, 500, True
-            )
-        except Exception:
-            if not state["destroyed"] and request_id == state["request_id"]:
-                _stop_spinner()
-                canvas.queue_draw()
-            return False
+    def _apply_pixbuf(pixbuf, request_id):
         if not _matches(request_id):
             return False
         state["master"] = pixbuf
@@ -407,15 +474,70 @@ def build_featured_big_card(item_info, height, translations=None):
         canvas.queue_draw()
         return False
 
-    def _finish_fetch(path, request_id):
-        return _load_pixbuf(path, request_id)
+    def _advance_candidate(slide_index, candidate_index, request_id):
+        group = groups[slide_index]
+        next_index = candidate_index + 1
+        if next_index >= len(group):
+            return _clear_slide(request_id)
+        return _start_candidate(slide_index, next_index, request_id)
 
-    def _finish_fetch_failed(request_id):
-        if not state["destroyed"]:
-            _finish_failed(request_id)
+    def _start_candidate(slide_index, candidate_index, request_id):
+        if not _matches(request_id) or slide_index != state["index"]:
+            return False
+        urls_in_group = groups[slide_index]
+        if candidate_index >= len(urls_in_group):
+            return _clear_slide(request_id)
+        url = urls_in_group[candidate_index]
+        local_path = _local_path_for_url(url)
+        if local_path:
+            pixbuf = _decode_pixbuf(local_path)
+            if pixbuf is not None:
+                return _apply_pixbuf(pixbuf, request_id)
+            return _advance_candidate(slide_index, candidate_index, request_id)
+        if not url.startswith(("http://", "https://")):
+            return _advance_candidate(slide_index, candidate_index, request_id)
+        cache_path = _cache_path_for_url(url)
+        if cache_path.is_file():
+            pixbuf = _decode_pixbuf(cache_path)
+            if pixbuf is not None:
+                return _apply_pixbuf(pixbuf, request_id)
+            try:
+                cache_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        _fetch_remote(url, cache_path, slide_index, candidate_index, request_id)
         return False
 
-    def _fetch_remote(url, cache_path, request_id):
+    def _finish_fetch(temp_path, cache_path, slide_index, candidate_index, request_id):
+        if not _matches(request_id):
+            _drop_temp(temp_path)
+            return False
+        pixbuf = _decode_pixbuf(temp_path)
+        if pixbuf is None:
+            _drop_temp(temp_path)
+            return _advance_candidate(slide_index, candidate_index, request_id)
+        try:
+            os.replace(temp_path, cache_path)
+        except OSError:
+            _drop_temp(temp_path)
+        _apply_pixbuf(pixbuf, request_id)
+        return False
+
+    def _finish_fetch_failed(
+        temp_path, slide_index, candidate_index, request_id
+    ):
+        _drop_temp(temp_path)
+        if not _matches(request_id):
+            return False
+        return _advance_candidate(slide_index, candidate_index, request_id)
+
+    def _fetch_remote(url, cache_path, slide_index, candidate_index, request_id):
+        # Stage the payload beside the cache entry so a bad download never
+        # replaces a previously decoded screenshot.
+        temp_path = cache_path.parent / (
+            f".{request_id}-{candidate_index}-{uuid.uuid4().hex}.tmp"
+        )
+
         def worker():
             try:
                 request = Request(url, headers={"User-Agent": "LinuxToys AppStream"})
@@ -426,15 +548,28 @@ def build_featured_big_card(item_info, height, translations=None):
                 if len(payload) > 12 * 1024 * 1024:
                     raise ValueError("screenshot exceeds size limit")
                 cache_path.parent.mkdir(parents=True, exist_ok=True)
-                atomic_write_bytes(cache_path, payload)
-                GLib.idle_add(_finish_fetch, str(cache_path), request_id)
+                atomic_write_bytes(temp_path, payload)
+                GLib.idle_add(
+                    _finish_fetch,
+                    str(temp_path),
+                    cache_path,
+                    slide_index,
+                    candidate_index,
+                    request_id,
+                )
             except Exception:
-                GLib.idle_add(_finish_fetch_failed, request_id)
+                GLib.idle_add(
+                    _finish_fetch_failed,
+                    str(temp_path),
+                    slide_index,
+                    candidate_index,
+                    request_id,
+                )
 
         threading.Thread(target=worker, daemon=True).start()
 
     def on_viewer_scroll(_widget, event):
-        if len(urls) <= 1:
+        if len(groups) <= 1:
             return False
         step = scroll_wheel_step(event)
         if not step:
@@ -459,7 +594,7 @@ def build_featured_big_card(item_info, height, translations=None):
         state["destroyed"] = True
 
     event_box.connect("destroy", on_destroy)
-    if urls:
+    if groups:
         show_slide(0)
     else:
         spinner.hide()

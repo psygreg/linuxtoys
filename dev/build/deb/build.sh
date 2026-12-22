@@ -320,24 +320,24 @@ Source: https://git.linux.toys/psygreg/linuxtoys
 
 Files: *
 Copyright: 2024-2025 Victor Gregory <psygreg@icloud.com>
-License: GPL-3+
+License: GSPL-1
 
-License: GPL-3+
- This program is free software: you can redistribute it and/or modify
- it under the terms of the GNU General Public License as published by
- the Free Software Foundation, either version 3 of the License, or
- (at your option) any later version.
+License: GSPL-1
+The Gregory Software Public License (GSPL) is a source-available
+license that uses a copyleft approach: if you distribute copies
+of the Program or works based on it, you must pass on the same
+permissions to recipients and give them access to the Source Code.
+The GSPL is not an open source license: it places restrictions on
+the use of the Program for AI/LLM Training.
  .
  This program is distributed in the hope that it will be useful,
  but WITHOUT ANY WARRANTY; without even the implied warranty of
  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  GNU General Public License for more details.
  .
- You should have received a copy of the GNU General Public License
- along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ You should have received a copy of the Gregory Software Public License
+ along with this program.  If not, see <https://github.com/psygreg/GSPL>.
  .
- On Debian systems, the complete text of the GNU General
- Public License version 3 can be found in "/usr/share/common-licenses/GPL-3".
 
 Files: src/toys.linux.LinuxToys.metainfo.xml usr/share/metainfo/toys.linux.LinuxToys.metainfo.xml
 Copyright: 2024-2025 Victor Gregory <psygreg@icloud.com>
