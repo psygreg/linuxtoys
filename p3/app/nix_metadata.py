@@ -66,6 +66,8 @@ _INDEX_MEMORY = {"token": None, "payload": None}
 # stable until the metadata snapshot is replaced.
 _MERGE_IDENTITIES_CACHE = {"packages": None, "value": None}
 _IDENTITY_FINGERPRINT_CACHE = {"identities": None, "value": None}
+_BONUS_MAP_CACHE = {"packages": None, "value": None}
+_BONUS_FINGERPRINT_CACHE = {"bonuses": None, "value": None}
 _DETAIL_LOCKS = {}
 
 PREFETCH_WORKERS = 2
@@ -353,6 +355,55 @@ def index_category_map():
         for attr, category in categories.items()
         if str(attr).strip() and str(category).strip()
     }
+
+
+def index_bonus_map():
+    """Return the cleaned API fields that enrich Nix cards for search.
+
+    Python search decorates every Nix row with these index values before
+    scoring word-boundary bonuses (name and summary). Shipping the same fields
+    into the derived Rust catalog keeps ranked search equivalent without
+    re-enriching every candidate.
+    """
+    packages = _load_index()
+    cached = _BONUS_MAP_CACHE
+    if cached["packages"] is packages and cached["value"] is not None:
+        return cached["value"]
+    bonuses = {}
+    for attr, record in packages.items():
+        if not isinstance(record, dict):
+            continue
+        fields = {}
+        name = _clean_text(record.get("name"), 200)
+        if name:
+            fields["name"] = name
+        summary = _clean_text(record.get("summary"), 500)
+        if summary:
+            fields["summary"] = summary
+        if attr and fields:
+            bonuses[str(attr)] = fields
+    cached.update({"packages": packages, "value": bonuses})
+    return bonuses
+
+
+def index_bonus_fingerprint(bonuses=None):
+    """Stable digest of the API enrichment map, used in catalog cache keys."""
+    if bonuses is None:
+        bonuses = index_bonus_map()
+    cached = _BONUS_FINGERPRINT_CACHE
+    if cached["bonuses"] is bonuses:
+        return cached["value"]
+    payload = json.dumps(
+        bonuses,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    value = hashlib.sha256(
+        payload.encode("utf-8", "surrogatepass")
+    ).hexdigest()
+    cached.update({"bonuses": bonuses, "value": value})
+    return value
 
 
 def _identity_map_from(packages):

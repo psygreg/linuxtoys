@@ -23,7 +23,7 @@ _NIX_RUNTIME_CACHE = {}  # (path, scopes, stat) -> Rust NixCatalog
 # Persistent acceleration cache for the final LinuxToys-ready AppStream entries.
 # catalog.json remains authoritative; this file is disposable and regenerated
 # whenever any input represented by the runtime cache key changes.
-RUNTIME_CACHE_SCHEMA = 52
+RUNTIME_CACHE_SCHEMA = 53
 RUNTIME_CACHE_PATH = appstream_cache.CACHE_DIR / "runtime-entries-rs.bin"
 
 # Most recent inputs used to build the live runtime catalog. This is process-local
@@ -1109,6 +1109,12 @@ def _runtime_catalog(
         if nix_path
         else "unavailable"
     )
+    nix_bonuses = nix_metadata.index_bonus_map() if nix_path else {}
+    nix_bonus_signature = (
+        nix_metadata.index_bonus_fingerprint(nix_bonuses)
+        if nix_path
+        else "unavailable"
+    )
     nix_categories, nixos = (
         nix_catalog.catalog_metadata() if nix_path else ({}, False)
     )
@@ -1129,6 +1135,7 @@ def _runtime_catalog(
         tuple(nix_scopes),
         nix_signature,
         nix_identity_signature,
+        nix_bonus_signature,
         nix_category_signature,
         nixos,
         tuple(sorted(_system_flatpak_lock_ids())),
@@ -1198,6 +1205,7 @@ def _runtime_catalog(
                 "scopes": list(nix_scopes),
                 "fingerprint": nix_signature,
                 "identities": nix_identity_signature,
+                "bonuses": nix_bonus_signature,
                 "categories": nix_category_signature,
                 "nixos": nixos,
             },
@@ -1212,6 +1220,7 @@ def _runtime_catalog(
             sorted(curated_packages), sorted(curated_names),
             json.dumps(appstream_overlays, ensure_ascii=False, separators=(",", ":")),
             _native_distro_badge(), nix_path_value, list(nix_scopes),
+            json.dumps(nix_bonuses, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
             json.dumps(nix_identities, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
             json.dumps(nix_categories, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
             nixos,
@@ -1233,6 +1242,7 @@ def _runtime_catalog(
                 sorted(curated_packages), sorted(curated_names),
                 json.dumps(appstream_overlays, ensure_ascii=False, separators=(",", ":")),
                 _native_distro_badge(), nix_path_value, list(nix_scopes),
+                json.dumps(nix_bonuses, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
                 json.dumps(nix_identities, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
                 json.dumps(nix_categories, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
                 nixos,
@@ -1523,6 +1533,8 @@ def search_entries(
     curated_entries=None,
     category_paths=None,
     fuzzy=False,
+    max_per_category=0,
+    excluded_nix_attrs=None,
 ):
     """Search AppStream without blocking on a derived-catalog rebuild.
 
@@ -1532,6 +1544,13 @@ def search_entries(
     synchronously rebuild the AppStream search index. ``fuzzy`` selects the
     typo-tolerant fallback and must only be used after a direct search returned
     no results.
+
+    A positive ``max_per_category`` asks Rust to rank the direct matches and
+    keep only that many per category before decoding payloads. Its returned
+    scores already include the Python search layer's word-boundary bonus and
+    exclude adult entries plus the unavailable Nix wrappers passed in
+    ``excluded_nix_attrs``; the default zero preserves the uncapped base-score
+    behavior.
     """
     catalog = _runtime_catalog(
         scripts_dir,
@@ -1543,6 +1562,18 @@ def search_entries(
             str(query or ""),
             str(translated_new or ""),
             str(translated_official or ""),
+        )
+    elif max_per_category > 0:
+        results = catalog.search_ranked(
+            str(query or ""),
+            str(translated_new or ""),
+            str(translated_official or ""),
+            int(max_per_category),
+            excluded_nix_attrs=[
+                str(attr or "")
+                for attr in (excluded_nix_attrs or ())
+                if str(attr or "").strip()
+            ],
         )
     else:
         results = catalog.search(

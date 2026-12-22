@@ -2562,8 +2562,19 @@ struct RuntimeAppStreamEntry {
     search_packages: Vec<String>,
     nix_packages: Vec<String>,
     description_lower: String,
+    #[serde(default)]
+    nix_name: String,
+    /// Word-boundary bonus text after Python's Nix API enrichment. Base scoring
+    /// keeps using ``name_lower``/``description_lower``; only the word bonus
+    /// consults these.
+    #[serde(default)]
+    bonus_name_lower: String,
+    #[serde(default)]
+    bonus_description_lower: String,
     developer_lower: String,
     is_new: bool,
+    #[serde(default)]
+    is_adult: bool,
     review_rating: Option<f64>,
     review_subscore: Option<i64>,
     category_review_score: Option<i64>,
@@ -2602,9 +2613,13 @@ impl RuntimeAppStreamEntry {
                 }
             }
         }
+        let nix_name = value.get("nix_name").and_then(Value::as_str).unwrap_or("").to_string();
         let description_lower = value.get("description").and_then(Value::as_str).unwrap_or("").to_lowercase();
+        let bonus_name_lower = name_lower.clone();
+        let bonus_description_lower = description_lower.clone();
         let developer_lower = value.get("developer").and_then(Value::as_str).unwrap_or("").to_lowercase();
         let is_new = value.get("is_new").and_then(Value::as_bool).unwrap_or(false);
+        let is_adult = value.get("is_adult").and_then(Value::as_bool).unwrap_or(false);
         let review_rating = value.get("review_rating").and_then(Value::as_f64);
         let review_subscore = value.get("review_subscore").and_then(Value::as_i64);
         let category_review_score = value.get("_category_review_score").and_then(Value::as_i64);
@@ -2614,7 +2629,7 @@ impl RuntimeAppStreamEntry {
         let payload = rmp_serde::to_vec_named(&value).ok()?;
         Some(Self {
             category, appstream_id, name, name_lower, canonical_name, source, package_names,
-            search_packages, nix_packages, description_lower, developer_lower, is_new,
+            search_packages, nix_packages, nix_name, description_lower, bonus_name_lower, bonus_description_lower, developer_lower, is_new, is_adult,
             review_rating, review_subscore, category_review_score, homebrew_install_count,
             source_descriptors, install_descriptors, payload,
         })
@@ -2883,6 +2898,78 @@ fn featured_entry_eligible(entry: &RuntimeAppStreamEntry) -> bool {
         return !entry.category.is_empty() && entry.category != "nix";
     }
     entry.review_rating.is_some_and(|rating| rating >= 70.0)
+}
+
+fn score_appstream_entry(entry: &RuntimeAppStreamEntry, query: &str, translated_new: &str) -> i64 {
+    let name = entry.name_lower.as_str();
+    let packages = &entry.search_packages;
+    let developer = &entry.developer_lower;
+    let mut score = 0i64;
+    if (query == "new" || query == translated_new) && entry.is_new { score += 90; }
+    if query == name { score += 100; } else if name.starts_with(query) { score += 80; } else if name.contains(query) { score += 60; }
+    if name == "r" && ("positron".contains(query) || "rstudio".contains(query)) { score += 60; }
+    if packages.iter().any(|package| package == query) { score += 90; }
+    else if packages.iter().any(|package| package.starts_with(query)) { score += 70; }
+    else if packages.iter().any(|package| package.contains(query)) { score += 50; }
+    if query == developer.as_str() { score += 55; } else if developer.starts_with(query) { score += 45; } else if developer.contains(query) { score += 40; }
+    if entry.description_lower.contains(query) { score += 30; }
+    if score > 0 && name.chars().count() < 20 { score += 5; }
+    score
+}
+
+fn is_word_char(character: char) -> bool {
+    character.is_alphanumeric() || character == '_'
+}
+
+/// Match Python's ``re.search(r"\b" + re.escape(query) + r"\b", text)`` for
+/// the lowercase fields indexed by the catalog. The Python search layer awards
+/// this bonus to keep word matches above substring matches; ranking here avoids
+/// materializing thousands of rows only to discard most of them afterwards.
+fn contains_word_match(text: &str, query: &str) -> bool {
+    if query.is_empty() || text.is_empty() { return false; }
+    let first_word = query.chars().next().is_some_and(is_word_char);
+    let last_word = query.chars().next_back().is_some_and(is_word_char);
+    let mut start = 0usize;
+    while let Some(offset) = text[start..].find(query) {
+        let position = start + offset;
+        let end = position + query.len();
+        if !text.is_char_boundary(position) || !text.is_char_boundary(end) {
+            start = position + text[position..].chars().next().map_or(1, char::len_utf8);
+            continue;
+        }
+        let previous_word = text[..position].chars().next_back().is_some_and(is_word_char);
+        let next_word = text[end..].chars().next().is_some_and(is_word_char);
+        if previous_word != first_word && last_word != next_word {
+            return true;
+        }
+        start = position + text[position..].chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
+
+fn appstream_word_bonus(entry: &RuntimeAppStreamEntry, query: &str) -> i64 {
+    if contains_word_match(&entry.bonus_name_lower, query) {
+        20
+    } else if contains_word_match(&entry.developer_lower, query) {
+        15
+    } else if contains_word_match(&entry.bonus_description_lower, query) {
+        10
+    } else {
+        0
+    }
+}
+
+fn appstream_bucket(entry: &RuntimeAppStreamEntry) -> &str {
+    let category = entry.category.trim().trim_matches('/');
+    if entry.source == "homebrew" {
+        "\0homebrew"
+    } else if entry.source == "nix" && (category.is_empty() || category == "nix") {
+        "\0nix"
+    } else if category.is_empty() {
+        "\0uncategorized"
+    } else {
+        category
+    }
 }
 
 #[pyclass]
@@ -3164,23 +3251,78 @@ impl AppStreamCatalog {
 
         for (index, entry) in self.entries.iter().enumerate() {
             if !source.is_empty() && entry.source != source { continue; }
-            let name = entry.name_lower.as_str();
-            let packages = &entry.search_packages;
-            let developer = &entry.developer_lower;
-            let mut score = 0i64;
-            if (query == "new" || query == translated_new) && entry.is_new { score += 90; }
-            if query == name { score += 100; } else if name.starts_with(&query) { score += 80; } else if name.contains(&query) { score += 60; }
-            if name == "r" && ("positron".contains(&query) || "rstudio".contains(&query)) { score += 60; }
-            if packages.iter().any(|package| package == &query) { score += 90; }
-            else if packages.iter().any(|package| package.starts_with(&query)) { score += 70; }
-            else if packages.iter().any(|package| package.contains(&query)) { score += 50; }
-            if query.as_str() == developer.as_str() { score += 55; } else if developer.starts_with(&query) { score += 45; } else if developer.contains(&query) { score += 40; }
-            if entry.description_lower.contains(&query) { score += 30; }
-            if score > 0 && name.chars().count() < 20 { score += 5; }
+            let score = score_appstream_entry(entry, &query, &translated_new);
             if score > 0 { matches.push((index, score)); }
         }
         let mut out = Vec::with_capacity(matches.len());
         for (index, score) in matches {
+            if let Some(value) = self.materialize_entry(py, index)? { out.push((value, score)); }
+        }
+        Ok(out)
+    }
+
+    /// Ranked search used for interactive queries without user-selected
+    /// filters. Python's search layer always hides adult entries in this
+    /// unfiltered pass and hides catalog wrappers/services unavailable on this
+    /// host, so apply those same exclusions here before capping each category
+    /// bucket. Its word-boundary bonus is blended in as well; grouping and
+    /// keeping the best ``max_per_category`` rows then happens before decoding
+    /// payloads. A final display group can merge several category keys, so a
+    /// per-key bound still preserves the exact top rows of the merged group.
+    #[pyo3(signature = (query, translated_new, translated_official, max_per_category, excluded_nix_attrs=Vec::new(), source=""))]
+    fn search_ranked(&self, py: Python<'_>, query: &str, translated_new: &str, translated_official: &str, max_per_category: usize, excluded_nix_attrs: Vec<String>, source: &str) -> PyResult<Vec<(Py<PyAny>, i64)>> {
+        let query = query.trim().to_lowercase();
+        if query.is_empty() || max_per_category == 0 { return Ok(Vec::new()); }
+        let translated_new = translated_new.trim().to_lowercase();
+        let _translated_official = translated_official.trim().to_lowercase();
+        let excluded: std::collections::HashSet<String> = excluded_nix_attrs
+            .into_iter()
+            .map(|attr| attr.trim().to_lowercase())
+            .filter(|attr| !attr.is_empty())
+            .collect();
+        let mut buckets: std::collections::HashMap<&str, Vec<(usize, i64)>> = std::collections::HashMap::new();
+
+        for (index, entry) in self.entries.iter().enumerate() {
+            if !source.is_empty() && entry.source != source { continue; }
+            if entry.is_adult { continue; }
+            if entry.source == "nix"
+                && !excluded.is_empty()
+                && !entry.nix_name.is_empty()
+                && excluded.contains(&entry.nix_name.to_lowercase())
+            {
+                continue;
+            }
+            let score = score_appstream_entry(entry, &query, &translated_new);
+            if score <= 0 { continue; }
+            let score = score + appstream_word_bonus(entry, &query);
+            buckets.entry(appstream_bucket(entry)).or_default().push((index, score));
+        }
+
+        let mut selected = Vec::with_capacity(buckets.len() * max_per_category.min(64));
+        for matches in buckets.values_mut() {
+            matches.sort_by(|&(left_index, left_score), &(right_index, right_score)| {
+                right_score.cmp(&left_score)
+                    .then_with(|| {
+                        let left = &self.entries[left_index];
+                        let right = &self.entries[right_index];
+                        match (
+                            (left.source == "flatpak").then_some(left.review_subscore).flatten(),
+                            (right.source == "flatpak").then_some(right.review_subscore).flatten(),
+                        ) {
+                            (Some(left_pop), Some(right_pop)) if left_pop != right_pop => right_pop.cmp(&left_pop),
+                            _ => std::cmp::Ordering::Equal,
+                        }
+                    })
+                    // SearchResult sorts ties by the enriched display name.
+                    .then_with(|| self.entries[left_index].bonus_name_lower.cmp(&self.entries[right_index].bonus_name_lower))
+                    .then_with(|| left_index.cmp(&right_index))
+            });
+            selected.extend(matches.iter().take(max_per_category).copied());
+        }
+
+        selected.sort_by_key(|(index, _)| *index);
+        let mut out = Vec::with_capacity(selected.len());
+        for (index, score) in selected {
             if let Some(value) = self.materialize_entry(py, index)? { out.push((value, score)); }
         }
         Ok(out)
@@ -3328,7 +3470,7 @@ impl AppStreamCatalog {
     }
 }
 
-const RUNTIME_CACHE_SCHEMA: u32 = 24;
+const RUNTIME_CACHE_SCHEMA: u32 = 25;
 
 fn source_descriptor_from_map(
     object: &serde_json::Map<String, Value>,
@@ -3584,6 +3726,7 @@ pub(crate) fn build_appstream_catalog_index(
     native_badge: &str,
     nix_catalog_path: &str,
     nix_scopes: Vec<String>,
+    nix_bonuses_json: &str,
     nix_api_names_json: &str,
     nix_categories_json: &str,
     nixos: bool,
@@ -3669,7 +3812,27 @@ pub(crate) fn build_appstream_catalog_index(
     let selected=collapse_source_groups_rs(first,&category_paths,&cfg,&prefs,&locks,&host_os,prefer_native,prefer_nix,prefer_nix_gregos,steamos,suse,true);
     let entries=adapt_appstream_maps_values(selected,category_paths,category_config_json,lang,curated_ids,curated_packages,curated_names,overlays_json,native_badge);
 
-    let runtime_entries: Vec<RuntimeAppStreamEntry> = entries.into_iter().filter_map(RuntimeAppStreamEntry::from_value).collect();
+    let mut runtime_entries: Vec<RuntimeAppStreamEntry> = entries.into_iter().filter_map(RuntimeAppStreamEntry::from_value).collect();
+    let nix_bonuses: std::collections::HashMap<String, serde_json::Value> =
+        serde_json::from_str(nix_bonuses_json).unwrap_or_default();
+    if !nix_bonuses.is_empty() {
+        for entry in &mut runtime_entries {
+            if entry.source != "nix" { continue; }
+            let attr = if entry.nix_name.is_empty() {
+                entry.package_names.first().map(String::as_str).unwrap_or("")
+            } else {
+                entry.nix_name.as_str()
+            };
+            if let Some(fields) = nix_bonuses.get(attr).and_then(serde_json::Value::as_object) {
+                if let Some(name) = fields.get("name").and_then(serde_json::Value::as_str) {
+                    entry.bonus_name_lower = name.to_lowercase();
+                }
+                if let Some(summary) = fields.get("summary").and_then(serde_json::Value::as_str) {
+                    entry.bonus_description_lower = summary.to_lowercase();
+                }
+            }
+        }
+    }
     write_binary_catalog_cache(cache_path, cache_key, &runtime_entries);
     Ok(AppStreamCatalog::from_entries(runtime_entries, cache_key.to_string()))
     })
@@ -5485,9 +5648,13 @@ mod featured_eligibility_tests {
             package_names: vec!["example".into()],
             search_packages: vec!["example".into()],
             nix_packages: Vec::new(),
+            nix_name: String::new(),
             description_lower: String::new(),
+            bonus_name_lower: String::new(),
+            bonus_description_lower: String::new(),
             developer_lower: String::new(),
             is_new: false,
+            is_adult: false,
             review_rating: rating,
             review_subscore: None,
             category_review_score: None,
@@ -6022,5 +6189,92 @@ mod age_rating_tests {
         assert!(!adult_policy_cache_matches_rs(&new, &old));
         assert!(!adult_policy_cache_matches_rs(&old, &key(&["org.example.App"], &[])));
         assert!(adult_policy_cache_matches_rs("not-json", &new));
+    }
+}
+
+#[cfg(test)]
+mod appstream_search_tests {
+    use super::*;
+
+    fn runtime(value: Value) -> RuntimeAppStreamEntry {
+        RuntimeAppStreamEntry::from_value(value).expect("runtime entry")
+    }
+
+    #[test]
+    fn word_boundary_bonus_matches_python_regex_on_literal_boundaries() {
+        assert!(contains_word_match("foo bar", "foo"));
+        assert!(contains_word_match("bar foo", "foo"));
+        assert!(contains_word_match("foo (beta)", "foo"));
+        assert!(!contains_word_match("foobar", "foo"));
+        assert!(!contains_word_match("foo_bar", "foo"));
+        assert!(!contains_word_match("alpha", ""));
+        assert!(!contains_word_match("αβ", "α"));
+        assert!(contains_word_match("α β", "α"));
+        assert!(contains_word_match("a b", " "));
+        assert!(contains_word_match("a-b", "-"));
+        assert!(!contains_word_match("ab", " "));
+        // Repeated substring: the first occurrence may fail a boundary while a
+        // later occurrence succeeds.
+        assert!(contains_word_match("foobar foo", "foo"));
+        assert!(contains_word_match("foo foo", "foo"));
+    }
+
+    #[test]
+    fn nix_word_bonus_uses_enriched_name_and_summary_only_for_bonus() {
+        let mut entry = runtime(serde_json::json!({
+            "name": "nixpkgs.foo",
+            "nix_name": "foo",
+            "description": "Example description",
+            "developer": "Packager",
+            "appstream_source": "nix",
+            "category": "",
+            "package-name": ["foo"],
+        }));
+        assert_eq!(score_appstream_entry(&entry, "foo", "new"), 155);
+        assert_eq!(entry.nix_name, "foo");
+        assert_eq!(entry.bonus_name_lower, "nixpkgs.foo");
+        assert_eq!(appstream_word_bonus(&entry, "foo"), 20);
+        // API enrichment is applied when the bonus map is shipped into the
+        // catalog; the raw display fields still drive base scoring.
+        entry.bonus_name_lower = "foo desktop".into();
+        entry.bonus_description_lower = "summary only text".into();
+        assert_eq!(appstream_word_bonus(&entry, "foo"), 20);
+        assert_eq!(appstream_word_bonus(&entry, "nixpkgs"), 0);
+        assert_eq!(appstream_word_bonus(&entry, "description"), 0);
+        assert_eq!(appstream_word_bonus(&entry, "summary"), 10);
+        assert_eq!(appstream_word_bonus(&entry, "only"), 10);
+        assert_eq!(appstream_word_bonus(&entry, "example"), 0);
+    }
+
+    #[test]
+    fn bucket_keeps_python_group_special_cases() {
+        let nix_plain = runtime(serde_json::json!({"name": "x", "appstream_source": "nix", "category": ""}));
+        let nix_category = runtime(serde_json::json!({"name": "x", "appstream_source": "nix", "category": "game"}));
+        let nix_legacy = runtime(serde_json::json!({"name": "x", "appstream_source": "nix", "category": "nix"}));
+        let brew = runtime(serde_json::json!({"name": "x", "appstream_source": "homebrew", "category": "game"}));
+        let uncategorized = runtime(serde_json::json!({"name": "x", "appstream_source": "flatpak", "category": ""}));
+        let normal = runtime(serde_json::json!({"name": "x", "appstream_source": "flatpak", "category": "game"}));
+        assert_eq!(appstream_bucket(&nix_plain), "\0nix");
+        assert_eq!(appstream_bucket(&nix_legacy), "\0nix");
+        assert_eq!(appstream_bucket(&nix_category), "game");
+        assert_eq!(appstream_bucket(&brew), "\0homebrew");
+        assert_eq!(appstream_bucket(&uncategorized), "\0uncategorized");
+        assert_eq!(appstream_bucket(&normal), "game");
+    }
+
+    #[test]
+    fn cached_runtime_entries_keep_bonus_fields() {
+        let entry = runtime(serde_json::json!({
+            "name": "Example",
+            "appstream_source": "nix",
+            "nix_name": "example",
+            "description": "Example description",
+            "package-name": ["example"],
+        }));
+        let encoded = rmp_serde::to_vec_named(&entry).expect("encode");
+        let decoded: RuntimeAppStreamEntry = rmp_serde::from_slice(&encoded).expect("decode");
+        assert_eq!(decoded.nix_name, "example");
+        assert_eq!(decoded.bonus_name_lower, "example");
+        assert_eq!(decoded.bonus_description_lower, "example description");
     }
 }

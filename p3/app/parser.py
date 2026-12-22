@@ -2,8 +2,8 @@ import os
 import threading
 
 from .compat import (
-    get_system_compat_keys, 
-    script_is_compatible, 
+    get_system_compat_keys,
+    script_is_compatible,
     script_is_localized,
     is_containerized,
     script_is_container_compatible,
@@ -712,29 +712,34 @@ def get_installed_appstream_entries(native_packages, flatpak_ids, executed_names
     return entries
 
 
-def search_appstream_entries(query, translations=None, translated_new="new", translated_official="official", fuzzy=False):
+def search_appstream_entries(query, translations=None, translated_new="new", translated_official="official", fuzzy=False, max_per_category=10):
     """Search the Rust-owned AppStream catalog without materializing unrelated entries.
 
     Plugin packages are excluded from the catalog. A query matching a Nix
     extension name resolves to the host application card so the plugin can be
     found and installed from that app's Extensions tab. ``fuzzy`` selects the
     typo-tolerant fallback and must only follow a direct search with no hits.
+    ``max_per_category`` caps direct matches per category in Rust after full
+    ranking (word-boundary bonus included and adult/unavailable rows excluded);
+    zero preserves the full scan.
     """
-    results = list(
-        appstream_parser.search_entries(
-            SCRIPTS_DIR, query, translated_new, translated_official,
-            curated_entries=_get_appstream_curated_entries(translations),
-            category_paths=_indexed_category_paths(),
-            fuzzy=fuzzy,
-        )
-    )
-    target = str(query or "").strip().casefold()
     from . import nix_services
 
     excluded = {name.casefold() for name in nix_extensions.catalog_wrappers()}
     excluded.update(
         name.casefold() for name in nix_services.unavailable_service_attrs()
     )
+    results = list(
+        appstream_parser.search_entries(
+            SCRIPTS_DIR, query, translated_new, translated_official,
+            curated_entries=_get_appstream_curated_entries(translations),
+            category_paths=_indexed_category_paths(),
+            fuzzy=fuzzy,
+            max_per_category=max_per_category,
+            excluded_nix_attrs=sorted(excluded),
+        )
+    )
+    target = str(query or "").strip().casefold()
     filtered = []
     seen = set()
     seen_ids = set()
@@ -1070,26 +1075,26 @@ def get_category_mode(category_path, translations=None):
     """
     Determine the display mode for a category based on its metadata and content.
     Returns 'menu' for navigation or 'checklist' for bulk operations.
-    
+
     Important: Categories with subcategories MUST use 'menu' mode.
     Only leaf categories (no subdirectories) can use 'checklist' mode.
     """
     # First check if this category has subcategories
     has_subs = has_subcategories(category_path)
-    
+
     # Categories with subcategories MUST be in menu mode
     if has_subs:
         return 'menu'
-    
+
     # For leaf categories (no subcategories), check the metadata preference
     info_file_path = os.path.join(category_path, 'category-info.txt')
     defaults = {
         'mode': 'auto'  # auto, menu, checklist
     }
     cat_info = _parse_metadata_file(info_file_path, defaults, translations)
-    
+
     mode = cat_info.get('mode', 'auto')
-    
+
     if mode == 'checklist':
         # Explicit checklist mode - only allowed for leaf categories
         return 'checklist'
@@ -1104,46 +1109,46 @@ def get_breadcrumb_path(current_path, translations=None):
     Returns a list of dictionaries with 'name' and 'path' for each level.
     """
     breadcrumbs = []
-    
+
     # Start from scripts directory
     scripts_path = os.path.abspath(SCRIPTS_DIR)
     current_abs_path = os.path.abspath(current_path)
-    
+
     # If current path is not within scripts directory, return empty
     if not current_abs_path.startswith(scripts_path):
         return breadcrumbs
-    
+
     # Get relative path from scripts directory
     rel_path = os.path.relpath(current_abs_path, scripts_path)
-    
+
     # If we're in the root scripts directory, return empty
     if rel_path == '.':
         return breadcrumbs
-    
+
     # Build breadcrumb path
     path_parts = rel_path.split(os.sep)
     current_build_path = scripts_path
-    
+
     for part in path_parts:
         current_build_path = os.path.join(current_build_path, part)
-        
+
         # Get the display name for this level
         display_name = part
         if translations:
             display_name = translations.get(part, part)
-        
+
         # Try to get name from category-info.txt if it exists
         info_file = os.path.join(current_build_path, 'category-info.txt')
         if _directory_has_file(current_build_path, 'category-info.txt'):
             defaults = {'name': part}
             cat_info = _parse_metadata_file(info_file, defaults, translations)
             display_name = cat_info.get('name', display_name)
-        
+
         breadcrumbs.append({
             'name': display_name,
             'path': current_build_path
         })
-    
+
     return breadcrumbs
 
 

@@ -208,15 +208,26 @@ _FLAKES_CACHE_TTL = 300.0
 # The catalog's installed-state checks resolve the Nix client once per entry.
 # PATH probing is expensive when repeated across tens of thousands of catalog
 # rows, so remember the answer briefly; install flows invalidate it when they
-# may have added the client mid-session.
+# may have added the client mid-session. Home Manager lookup and the host scope
+# probe share the same invalidation path because they are called per entry too.
 _EXECUTABLE_CACHE = {"path": None, "checked": 0.0}
 _EXECUTABLE_CACHE_TTL = 30.0
+_HOME_MANAGER_BIN_CACHE = {
+    "path": None,
+    "checked": 0.0,
+    "key": None,
+}
+_HOME_MANAGER_BIN_CACHE_TTL = 30.0
+_SCOPES_CACHE = {"scopes": (), "checked": 0.0, "key": None}
+_SCOPES_CACHE_TTL = 10.0
 logger = logging.getLogger(__name__)
 
 
 def invalidate_executable_cache():
     """Forget the discovered Nix client so a newly installed binary is seen."""
     _EXECUTABLE_CACHE.update({"path": None, "checked": 0.0})
+    _HOME_MANAGER_BIN_CACHE.update({"path": None, "checked": 0.0, "key": None})
+    _SCOPES_CACHE.update({"scopes": (), "checked": 0.0, "key": None})
 
 
 def nix_executable():
@@ -275,8 +286,25 @@ def enabled():
 
 def home_manager_bin():
     """Return the Home Manager CLI used by the active configuration, if any."""
+    env_key = (
+        os.environ.get("PATH", ""),
+        os.environ.get("HOME", ""),
+        os.environ.get("XDG_STATE_HOME", ""),
+        os.environ.get("USER", ""),
+        os.environ.get("LOGNAME", ""),
+    )
+    now = time.monotonic()
+    cached = _HOME_MANAGER_BIN_CACHE
+    if (
+        cached["key"] == env_key
+        and cached["checked"]
+        and now - cached["checked"] < _HOME_MANAGER_BIN_CACHE_TTL
+    ):
+        return cached["path"]
+
     candidate = shutil.which("home-manager")
     if candidate:
+        cached.update({"path": candidate, "checked": now, "key": env_key})
         return candidate
     state_home = Path(
         os.environ.get("XDG_STATE_HOME")
@@ -299,7 +327,11 @@ def home_manager_bin():
         )
     for entry in entries:
         if entry.is_file() and os.access(entry, os.X_OK):
-            return os.fspath(entry)
+            cached.update(
+                {"path": os.fspath(entry), "checked": now, "key": env_key}
+            )
+            return cached["path"]
+    cached.update({"path": None, "checked": now, "key": env_key})
     return None
 
 
@@ -339,12 +371,27 @@ def scopes():
     """Available install scopes, user-level first."""
     if not enabled():
         return []
+    now = time.monotonic()
+    env_key = (
+        os.environ.get("HOME", ""),
+        os.environ.get("XDG_STATE_HOME", ""),
+        os.environ.get("PATH", ""),
+    )
+    cached = _SCOPES_CACHE
+    if (
+        cached["key"] == env_key
+        and cached["checked"]
+        and now - cached["checked"] < _SCOPES_CACHE_TTL
+    ):
+        return list(cached["scopes"])
+
     paths = active_paths()
     result = []
     if home_manager_available() and paths["home"]["resolved"]:
         result.append("home-manager")
     if is_nixos() and paths["system"]["resolved"]:
         result.append("system")
+    cached.update({"scopes": tuple(result), "checked": now, "key": env_key})
     return result
 
 

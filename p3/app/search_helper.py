@@ -844,7 +844,16 @@ class SearchEngine:
             self._search_linuxtoys_entries(results)
         else:
             # Search through cached scripts (much faster than directory traversal)
-            self._search_cached_scripts(query, results)
+            active_filters = search_filters.has_active_filters(
+                search_filters.filters_for_scope(
+                    filters, search_filters.SCOPE_STANDARD
+                )
+            )
+            self._search_cached_scripts(
+                query,
+                results,
+                max_results if max_results > 0 and not active_filters else 0,
+            )
             if not results:
                 # Direct search found no exact or partial match anywhere;
                 # fall back to typo-tolerant matching across every source.
@@ -1131,7 +1140,7 @@ class SearchEngine:
             ):
                 results.append(SearchResult(script_info, "script", 100))
 
-    def _search_cached_scripts(self, query, results):
+    def _search_cached_scripts(self, query, results, max_per_category=10):
         """Search cached scripts through the prebuilt Rust index."""
         if not self.script_cache.is_populated:
             return  # Cache not ready
@@ -1167,25 +1176,29 @@ class SearchEngine:
             results.append(SearchResult(script_info, "script", score))
 
         # AppStream stays in its Rust-owned catalog and only matching dictionaries
-        # cross PyO3. Preserve Python re's Unicode word-boundary bonus on that small
-        # matched subset, just as for the curated/script index above.
+        # cross PyO3. With no active filters, Rust ranks each category bucket and
+        # decodes only the rows the result groups can keep, applying the same
+        # word-boundary bonus in place. Filtered queries keep the complete scan so
+        # filtering after ranking can never drop a valid lower-ranked match.
         for script_info, base_score in parser.search_appstream_entries(
             query,
             self.translations,
             translated_new,
             translated_official,
+            max_per_category=max_per_category,
         ):
             score = base_score
-            name = str(script_info.get("name", "") or "").casefold()
-            developer = str(script_info.get("developer", "") or "").casefold()
-            description = str(script_info.get("description", "") or "").casefold()
-            word_pattern = r"\b" + re.escape(query) + r"\b"
-            if re.search(word_pattern, name):
-                score += 20
-            elif re.search(word_pattern, developer):
-                score += 15
-            elif re.search(word_pattern, description):
-                score += 10
+            if not max_per_category:
+                name = str(script_info.get("name", "") or "").casefold()
+                developer = str(script_info.get("developer", "") or "").casefold()
+                description = str(script_info.get("description", "") or "").casefold()
+                word_pattern = r"\b" + re.escape(query) + r"\b"
+                if re.search(word_pattern, name):
+                    score += 20
+                elif re.search(word_pattern, developer):
+                    score += 15
+                elif re.search(word_pattern, description):
+                    score += 10
             results.append(SearchResult(script_info, "script", score))
 
         # AUR is strictly opt-in. Once enabled it participates in normal search,
