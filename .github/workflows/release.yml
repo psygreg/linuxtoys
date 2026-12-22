@@ -389,7 +389,29 @@ jobs:
         run: |
           set -euo pipefail
           image_repo="ghcr.io/${GITHUB_REPOSITORY,,}"
-          docker push "${image_repo}:archlinux-aarch64" >/dev/null
+          image="${image_repo}:archlinux-aarch64"
+          pushed=0
+          for attempt in 1 2 3 4 5; do
+              if out="$(docker push "$image" 2>&1)"; then
+                  echo "Pushed ${image} (attempt ${attempt})."
+                  pushed=1
+                  break
+              else
+                  rc=$?
+                  printf '%s\n' "$out" >&2
+              fi
+              # GHCR occasionally returns a 404 on the post-upload HEAD right
+              # after accepting a layer; Docker surfaces this as "unknown blob"
+              # and will not retry, but re-running push reuses uploaded layers.
+              last="$(printf '%s\n' "$out" | tr -d '\r' | sed -e 's/[[:space:]]*$//' -e '/^$/d' | tail -n1)"
+              if [ "$last" != "unknown blob" ] || [ "$attempt" -eq 5 ]; then
+                  exit "$rc"
+              fi
+              delay=$((attempt * 15))
+              echo "::warning::docker push hit transient GHCR 'unknown blob' (attempt ${attempt}/5); retrying in ${delay}s." >&2
+              sleep "$delay"
+          done
+          [ "$pushed" -eq 1 ]
           # RepoDigests is populated by the push; strip the name, keep the
           # content-addressed digest, so name@digest is a stable pull
           # reference for the packaging legs.
