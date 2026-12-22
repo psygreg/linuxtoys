@@ -70,6 +70,16 @@ _TOOL_CHUNK = 1024**2
 _METADATA_LIMIT = 256 * 1024**2
 _METADATA_LIMIT_MESSAGE = "Metadata tool output exceeds 256 MiB inspection limit"
 _PAYLOAD_LIMIT_MESSAGE = "Payload tool output exceeds the archive inspection limit"
+# MakeResolveDeb emits these x86-only packages (both main and -data are
+# Architecture: amd64); their multi-GiB payloads exceed archive bounds.
+_RESOLVE_DEB_PACKAGES = frozenset(
+    {
+        "davinci-resolve",
+        "davinci-resolve-data",
+        "davinci-resolve-studio",
+        "davinci-resolve-studio-data",
+    }
+)
 _NATIVE_SUFFIXES = (
     ".so",
     ".dll",
@@ -939,6 +949,32 @@ def flatpak_bundle_ref(file: Path) -> str:
     return value
 
 
+def _deb_fields(file: Path) -> tuple[str, str]:
+    """Read a deb's Package/Architecture fields without streaming its payload."""
+    output = _run(
+        ["dpkg-deb", "--field", str(file), "Package", "Architecture"]
+    ).decode()
+    fields: dict[str, str] = {}
+    for line in output.splitlines():
+        key, separator, value = line.partition(": ")
+        if separator:
+            fields[key] = value.strip()
+    return fields.get("Package", ""), fields.get("Architecture", "")
+
+
+def _resolve_deb_exempt(package: str, metadata: str, machine: str) -> bool:
+    """Skip the oversized payload walk for x86-only Resolve debs on x86_64.
+
+    These packages' multi-GiB payloads exceed archive bounds, so their trusted
+    amd64 metadata stands in for payload evidence on an x86_64 host only.
+    """
+    return (
+        machine == "x86_64"
+        and metadata in {"amd64", "x86_64"}
+        and package.strip().lower() in _RESOLVE_DEB_PACKAGES
+    )
+
+
 def validate_file(
     path: str | Path, *, machine: str | None = None, content_kind: str = "native"
 ) -> Payload:
@@ -953,10 +989,12 @@ def validate_file(
     inert data: they are tolerated, while the package metadata label and any
     host-ISA ELF must still prove native compatibility.
     An all/noarch package is accepted only when its payload contains no native code.
+    Known x86-only DaVinci Resolve debs skip payload walking because their size
+    exceeds archive bounds, but still require amd64 metadata and an x86_64 host.
     """
     arch = host() if machine is None else normalize(machine)
     file = Path(path).resolve(strict=True)
-    if not file.is_file() or file.stat().st_size > MAX_BYTES:
+    if not file.is_file():
         raise ArchitectureError("Payload missing or exceeds inspection limit")
     if content_kind not in {"native", "data", "source", "guest"}:
         raise ArchitectureError("Unknown content kind")
@@ -964,16 +1002,24 @@ def validate_file(
     metadata: str | None = None
     independent = content_kind in {"data", "source"}
     lower = file.name.lower()
+    size = file.stat().st_size
+    if not lower.endswith(".deb") and size > MAX_BYTES:
+        raise ArchitectureError("Payload missing or exceeds inspection limit")
     if lower.endswith(".deb"):
-        metadata = canonical_package_architecture(
-            _run(["dpkg-deb", "--field", str(file), "Architecture"]).decode().strip()
-        )
-        if metadata != "all":
-            require_native([metadata], arch.value)
-        with _payload_stream(["dpkg-deb", "--fsys-tarfile", str(file)]) as stream:
-            _tar_stream(stream, payload, package_manager=True)
-            stream.finish()
-        independent = metadata == "all"
+        package, architecture = _deb_fields(file)
+        metadata = canonical_package_architecture(architecture)
+        resolve_exempt = _resolve_deb_exempt(package, metadata, arch.value)
+        if size > MAX_BYTES and not resolve_exempt:
+            raise ArchitectureError("Payload missing or exceeds inspection limit")
+        if resolve_exempt:
+            independent = False
+        else:
+            if metadata != "all":
+                require_native([metadata], arch.value)
+            with _payload_stream(["dpkg-deb", "--fsys-tarfile", str(file)]) as stream:
+                _tar_stream(stream, payload, package_manager=True)
+                stream.finish()
+            independent = metadata == "all"
     elif lower.endswith(".rpm"):
         metadata = canonical_package_architecture(
             _run(["rpm", "-qp", "--qf", "%{ARCH}", str(file)]).decode().strip()
@@ -1036,7 +1082,7 @@ def validate_file(
         )
     else:
         with file.open("rb") as stream:
-            _member(file.name, file.stat().st_size, stream, payload)
+            _member(file.name, size, stream, payload)
     hints = asset_architectures(file.name)
     if metadata and not independent:
         hints.append(metadata)
