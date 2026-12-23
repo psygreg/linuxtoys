@@ -23,6 +23,37 @@ _lt_note() { printf "\e[0;36m[INFO]\e[m %s\n" "${1}"; }
 
 _lt_warn() { printf "\e[0;33m[WARN]\e[m %s\n" "${1}"; }
 
+# Drop AppImage-mounted data directories from a colon-separated XDG dir list.
+# quick-sharun prepends $APPDIR/share (under /tmp/.mount_* for a mounted
+# AppImage) to XDG_DATA_DIRS; an elevated or host command reading every entry
+# for dconf/profile/user hits a FUSE mount only readable by its mounter and
+# logs "dconf-WARNING ... Permission denied". Mirrors
+# _lt_filter_appimage_dirs in p3/libs/linuxtoys.bash.
+_lti_filter_appimage_dirs () {
+	local _value="${1-}" _entry _out=""
+	local -a _parts=()
+
+	IFS=: read -r -a _parts <<< "$_value"
+	for _entry in "${_parts[@]}"; do
+		[ -n "$_entry" ] || continue
+		case "$_entry" in
+			/tmp/.mount_*) continue ;;
+		esac
+		if [ -n "${APPDIR:-}" ]; then
+			case "$_entry" in
+				"$APPDIR"|"$APPDIR"/*) continue ;;
+			esac
+		fi
+		if [ -n "${SHARUN_DIR:-}" ]; then
+			case "$_entry" in
+				"$SHARUN_DIR"|"$SHARUN_DIR"/*) continue ;;
+			esac
+		fi
+		_out="${_out:+$_out:}$_entry"
+	done
+	printf '%s' "$_out"
+}
+
 # Run a host program without the AppImage shim environment.
 #
 # The LinuxToys AppImage puts quick-sharun's bwrap wrapper at $APPDIR/bin/bwrap
@@ -36,10 +67,11 @@ _lt_warn() { printf "\e[0;33m[WARN]\e[m %s\n" "${1}"; }
 # Mirrors _lt_host_exec in p3/libs/linuxtoys.bash (install.sh is also used
 # standalone, before that library is available).
 _lt_host_exec () {
-	local _entry _path=""
-	local -a _parts=() _kept=()
+	local _entry _path="" _xdg_dirs=""
+	local -a _parts=() _kept=() _env_args=()
 
-	if [ -z "${APPDIR:-}" ] && [ -z "${SHARUN_DIR:-}" ]; then
+	if [ -z "${APPDIR:-}" ] && [ -z "${SHARUN_DIR:-}" ] &&
+		[[ ${XDG_DATA_DIRS:-} != *"/.mount_"* ]]; then
 		"$@"
 		return $?
 	fi
@@ -61,9 +93,18 @@ _lt_host_exec () {
 		_path="${_path:+$_path:}$_entry"
 	done
 
-	env -u APPDIR -u SHARUN_DIR -u ARGV0 -u APPIMAGE -u APPIMAGE_EXTRACT_AND_RUN \
-		-u LD_LIBRARY_PATH -u LD_PRELOAD -u LD_AUDIT -u PYTHONHOME -u PYTHONPATH \
-		PATH="$_path" "$@"
+	_env_args=(
+		env -u APPDIR -u SHARUN_DIR -u ARGV0 -u APPIMAGE -u APPIMAGE_EXTRACT_AND_RUN
+		-u LD_LIBRARY_PATH -u LD_PRELOAD -u LD_AUDIT -u PYTHONHOME -u PYTHONPATH
+	)
+	_xdg_dirs="$(_lti_filter_appimage_dirs "${XDG_DATA_DIRS:-}")"
+	if [ -n "$_xdg_dirs" ]; then
+		_env_args+=(XDG_DATA_DIRS="$_xdg_dirs")
+	else
+		_env_args+=(-u XDG_DATA_DIRS)
+	fi
+	_env_args+=(PATH="$_path")
+	"${_env_args[@]}" "$@"
 }
 
 # ---------------------------------------------------------------------------

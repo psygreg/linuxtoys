@@ -15,3 +15,6 @@ __pycache__/
 # build time (release or develop runs); never committed.
 p3/vendor/
 dev/test-skills/
+
+# Hermes agent
+__HERMES**

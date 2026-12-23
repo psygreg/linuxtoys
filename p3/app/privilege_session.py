@@ -109,6 +109,32 @@ def _validate_socket_directory(socket_path: str, uid: int) -> None:
         raise ValueError(f"{directory} must not be accessible by other users")
 
 
+def _filter_appimage_data_dirs(value: str, roots: tuple[str, ...] = ()) -> str:
+    """Drop AppImage-mounted data dirs from an XDG_DATA_DIRS value.
+
+    The LinuxToys AppImage (quick-sharun) prepends $APPDIR/share to
+    XDG_DATA_DIRS, which for a mounted AppImage lives under /tmp/.mount_*.
+    GLib/dconf scan every entry for dconf/profile/user; a FUSE AppImage mount
+    is only readable by the user that mounted it, so the elevated root command
+    logs a harmless but noisy "dconf-WARNING ... Permission denied" for each
+    flatpak/gsettings call. The mount path is stale at best for root, so drop
+    it (and any bundle-local entry) from the elevated environment.
+    """
+    kept: list[str] = []
+    for entry in value.split(":"):
+        if not entry or entry in kept:
+            continue
+        if entry.startswith("/tmp/.mount_"):
+            continue
+        if any(
+            root and (entry == root or entry.startswith(root + "/"))
+            for root in roots
+        ):
+            continue
+        kept.append(entry)
+    return ":".join(kept)
+
+
 def _clean_environment(request_env: Any, uid: int) -> dict[str, str]:
     """Build the root command environment without inheriting caller state."""
     account = _account(uid)
@@ -150,7 +176,16 @@ def _clean_environment(request_env: Any, uid: int) -> dict[str, str]:
 
     # Keep the elevated Flatpak export directories in the search path even
     # though the caller's PATH/HOME are reset for the root command.
-    elevated_dirs = env.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
+    roots = tuple(
+        value
+        for key in ("APPDIR", "SHARUN_DIR", "LINUXTOYS_APPIMAGE_DIR")
+        if isinstance(request_env, dict)
+        and isinstance(request_env.get(key), str)
+        and (value := request_env[key].strip())
+    )
+    elevated_dirs = _filter_appimage_data_dirs(
+        env.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share"), roots
+    ) or "/usr/local/share:/usr/share"
     for export_dir in (
         "/var/lib/flatpak/exports/share",
         "/root/.local/share/flatpak/exports/share",

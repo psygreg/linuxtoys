@@ -726,6 +726,44 @@ askpass() {
 }
 
 
+# Drop AppImage-mounted data directories from a colon-separated XDG dir list.
+# quick-sharun prepends $APPDIR/share (under /tmp/.mount_* for a mounted
+# AppImage) to XDG_DATA_DIRS. GLib/dconf scan every entry for dconf/profile/user,
+# and a FUSE AppImage mount is only readable by the user that mounted it, so any
+# elevated client (root) opening it logs "dconf-WARNING **: Unable to open
+# /tmp/.mount_*/share/dconf/profile/user: Permission denied" even though the
+# command succeeds. Host commands also should not inherit the bundle's own data
+# dirs. A stale mount left in the caller's session environment is dropped too.
+_lt_filter_appimage_dirs() {
+    local _value="${1-}" _entry _out=""
+    local -a _parts=()
+
+    IFS=: read -r -a _parts <<< "$_value"
+    for _entry in "${_parts[@]}"; do
+        [[ -n $_entry ]] || continue
+        case "$_entry" in
+            /tmp/.mount_*) continue ;;
+        esac
+        if [[ -n ${APPDIR:-} ]]; then
+            case "$_entry" in
+                "$APPDIR"|"$APPDIR"/*) continue ;;
+            esac
+        fi
+        if [[ -n ${SHARUN_DIR:-} ]]; then
+            case "$_entry" in
+                "$SHARUN_DIR"|"$SHARUN_DIR"/*) continue ;;
+            esac
+        fi
+        if [[ -n ${LINUXTOYS_APPIMAGE_DIR:-} ]]; then
+            case "$_entry" in
+                "$LINUXTOYS_APPIMAGE_DIR"|"$LINUXTOYS_APPIMAGE_DIR"/*) continue ;;
+            esac
+        fi
+        _out="${_out:+$_out:}$_entry"
+    done
+    printf '%s' "$_out"
+}
+
 # Privileged command wrapper. Library helpers should use sudo_ instead of calling
 # askpass directly: authentication is validated immediately before escalation.
 # A live polkit broker is preferred over sudo; sudo remains the compatibility
@@ -759,7 +797,8 @@ sudo_() {
     # call printed a false "not in the search path" warning even on correctly
     # configured sessions. Rebuild the value for the elevated context instead
     # of forwarding user data paths (root's home differs from the caller's).
-    elevated_dirs="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+    elevated_dirs="$(_lt_filter_appimage_dirs "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}")"
+    [[ -n "$elevated_dirs" ]] || elevated_dirs="/usr/local/share:/usr/share"
     for flatpak_export_dir in \
         /var/lib/flatpak/exports/share \
         /root/.local/share/flatpak/exports/share
@@ -1354,10 +1393,11 @@ fatal() { die "$@"; }
 # Drop the AppImage mount from PATH and the sharun variables for the call.
 # NATIVE packages never set APPDIR/SHARUN_DIR, so this is a no-op there.
 _lt_host_exec () {
-    local _entry _path=""
-    local -a _parts=() _kept=()
+    local _entry _path="" _xdg_dirs=""
+    local -a _parts=() _kept=() _env_args=()
 
-    if [[ -z ${APPDIR:-} && -z ${SHARUN_DIR:-} ]]; then
+    if [[ -z ${APPDIR:-} && -z ${SHARUN_DIR:-} && -z ${LINUXTOYS_APPIMAGE_DIR:-} &&
+          ${XDG_DATA_DIRS:-} != *"/.mount_"* ]]; then
         "$@"
         return $?
     fi
@@ -1379,9 +1419,18 @@ _lt_host_exec () {
         _path=${_path:+$_path:}$_entry
     done
 
-    env -u APPDIR -u SHARUN_DIR -u ARGV0 -u APPIMAGE -u APPIMAGE_EXTRACT_AND_RUN \
-        -u LD_LIBRARY_PATH -u LD_PRELOAD -u LD_AUDIT -u PYTHONHOME -u PYTHONPATH \
-        PATH="$_path" "$@"
+    _env_args=(
+        env -u APPDIR -u SHARUN_DIR -u ARGV0 -u APPIMAGE -u APPIMAGE_EXTRACT_AND_RUN
+        -u LD_LIBRARY_PATH -u LD_PRELOAD -u LD_AUDIT -u PYTHONHOME -u PYTHONPATH
+    )
+    _xdg_dirs="$(_lt_filter_appimage_dirs "${XDG_DATA_DIRS:-}")"
+    if [[ -n $_xdg_dirs ]]; then
+        _env_args+=(XDG_DATA_DIRS="$_xdg_dirs")
+    else
+        _env_args+=(-u XDG_DATA_DIRS)
+    fi
+    _env_args+=(PATH="$_path")
+    "${_env_args[@]}" "$@"
 }
 
 # --- Utils ---
