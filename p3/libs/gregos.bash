@@ -1,6 +1,6 @@
 #!/bin/bash
 # name: GregOS setup
-# gregos-version: 2
+# gregos-version: 3
 # version: 1.0
 # description: gregos_desc
 # icon: linuxtoys.svg
@@ -17,8 +17,14 @@ call_script flattheme
 # fix GTK4 app rendering for Intel Arc and Nvidia
 call_script gtk-bmg-fix
 
-pkg_brew bun
-bun install -g --trust @opencode/cli
+# Install Hermes Agent from its official AppImage unless already present.
+# pkg_fromurl resolves the versioned asset name from the download redirect
+# and routes .AppImage files through pkg_appimage.
+if ! command -v hermes >/dev/null 2>&1 &&
+    ! compgen -G "$HOME/AppImages/HermesBundled-*.AppImage" >/dev/null 2>&1; then
+    LINUXTOYS_APP_ID=hermes-agent pkg_fromurl https://hermesagent.com/download/linux \
+        || die "Failed to install Hermes Agent"
+fi
 
 call_script nerdfonts --font JetBrainsMono
 
