@@ -33,6 +33,10 @@ def is_adult_category_key(value) -> bool:
     text = _clean(value)
     if not text or "://" in text:
         return False
+    # Almost every catalog entry path is not adult-related. Skip the split and
+    # list allocation when the only segment that could match cannot appear.
+    if "adult" not in text.casefold():
+        return False
     segments = [part.casefold() for part in text.split("/") if part and part != "."]
     return any(
         index + 1 < len(segments)

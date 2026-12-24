@@ -231,6 +231,10 @@ def _load():
                 ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int32,
             ]
             lib.lt_gui_set_image_source.restype = ctypes.c_bool
+            lib.lt_gui_set_image_source_async.argtypes = [
+                ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int32,
+            ]
+            lib.lt_gui_set_image_source_async.restype = ctypes.c_bool
             lib.lt_gui_set_scaled_image_source.argtypes = [
                 ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int32, ctypes.c_int32,
                 ctypes.c_void_p,
@@ -658,6 +662,18 @@ def set_image_source(image, icon_path="", icon_name="", size=38):
     path = str(icon_path or "").encode()
     name = str(icon_name or "").encode()
     return bool(lib.lt_gui_set_image_source(
+        _pointer(image), path, name, max(1, int(size)),
+    ))
+
+
+def set_image_source_async(image, icon_path="", icon_name="", size=38):
+    """Set an image source without decoding cached remote icons on GTK."""
+    lib = _load()
+    if lib is None or image is None:
+        return False
+    path = str(icon_path or "").encode()
+    name = str(icon_name or "").encode()
+    return bool(lib.lt_gui_set_image_source_async(
         _pointer(image), path, name, max(1, int(size)),
     ))
 

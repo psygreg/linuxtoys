@@ -2291,6 +2291,47 @@ def refresh_homebrew_cache(force=False):
                 generation.release_buffers()
 
 
+def _extensions_index():
+    """Return the parsed extensions catalog indexed by parent/source identity.
+
+    The app page resolves one app's extensions every time it opens. Parsing the
+    ~350 KB catalog on every open costs a few milliseconds on the GTK thread;
+    memoize the index by the file's (path, mtime, size) instead.
+    """
+    try:
+        stat = os.stat(EXTENSIONS_PATH)
+        state = (os.fspath(EXTENSIONS_PATH), stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        return {}, None
+    with _LOCK:
+        cached = _EXTENSIONS_INDEX_CACHE.get("state")
+        if cached == state and _EXTENSIONS_INDEX_CACHE.get("index") is not None:
+            return _EXTENSIONS_INDEX_CACHE["index"], state
+    try:
+        payload = _read_json(EXTENSIONS_PATH, [])
+    except (OSError, ValueError, TypeError):
+        return {}, state
+    index: dict[tuple[str, str, str, str], list[dict]] = {}
+    if isinstance(payload, list):
+        for item in payload:
+            if not isinstance(item, dict):
+                continue
+            key = (
+                str(item.get("parent_id") or "").strip(),
+                str(item.get("flatpak_scope") or "").strip(),
+                str(item.get("flatpak_installation") or "").strip(),
+                str(item.get("flatpak_remote") or "").strip(),
+            )
+            index.setdefault(key, []).append(item)
+    with _LOCK:
+        _EXTENSIONS_INDEX_CACHE["state"] = state
+        _EXTENSIONS_INDEX_CACHE["index"] = index
+    return index, state
+
+
+_EXTENSIONS_INDEX_CACHE: dict = {"state": None, "index": None}
+
+
 def get_flatpak_extensions(info):
     """Return extensions belonging to the selected Flatpak source/app."""
     if not isinstance(info, dict) or info.get("appstream_source") != "flatpak":
@@ -2301,19 +2342,11 @@ def get_flatpak_extensions(info):
     scope = str(info.get("flatpak_scope") or "").strip()
     installation = str(info.get("flatpak_installation") or "").strip()
     remote = str(info.get("flatpak_remote") or info.get("appstream_origin") or "").strip()
-    try:
-        payload = _read_json(EXTENSIONS_PATH, [])
-    except (OSError, ValueError, TypeError):
-        return []
-    if not isinstance(payload, list):
+    index, state = _extensions_index()
+    if state is None:
         return []
     return [
-        dict(item) for item in payload
-        if isinstance(item, dict)
-        and str(item.get("parent_id") or "").strip() == app_id
-        and str(item.get("flatpak_scope") or "").strip() == scope
-        and str(item.get("flatpak_installation") or "").strip() == installation
-        and str(item.get("flatpak_remote") or "").strip() == remote
+        dict(item) for item in index.get((app_id, scope, installation, remote), ())
     ]
 
 

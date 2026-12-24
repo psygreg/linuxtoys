@@ -18,6 +18,7 @@ application imports so it can also be used by ``nix_catalog``.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -472,13 +473,35 @@ def parse(text: str) -> Module:
     return module
 
 
+_READ_PACKAGES_CACHE: dict[tuple[str, int, int], tuple[str, ...]] = {}
+
+
 def read_packages(path: str | Path) -> list[str]:
-    """Recover package attributes from a module path (never raises)."""
+    """Recover package attributes from a module path (never raises).
+
+    The app page resolves the installed state of a Nix source on every open
+    (and again on remap); parsing the generated module is the dominant cost.
+    Cache the recovered attributes by (path, mtime, size) so repeated reads are
+    free while any module write invalidates the entry automatically.
+    """
+    file_path = os.fspath(path)
     try:
-        text = Path(path).read_text(encoding="utf-8", errors="replace")
+        stat = os.stat(file_path)
     except OSError:
         return []
-    return salvage_packages(text)
+    key = (file_path, stat.st_mtime_ns, stat.st_size)
+    cached = _READ_PACKAGES_CACHE.get(key)
+    if cached is not None:
+        return list(cached)
+    try:
+        text = Path(file_path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    packages = tuple(salvage_packages(text))
+    if len(_READ_PACKAGES_CACHE) >= 64:
+        _READ_PACKAGES_CACHE.clear()
+    _READ_PACKAGES_CACHE[key] = packages
+    return list(packages)
 
 
 def salvage_packages(text: str) -> list[str]:

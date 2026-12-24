@@ -138,17 +138,59 @@ fn load_scaled_uncached(path: &str, width: i32, height: i32) -> Option<Pixbuf> {
     Pixbuf::from_file_at_scale(path, width, height, true).ok()
 }
 
-fn load_scaled(path: &str, width: i32, height: i32) -> Option<Pixbuf> {
+fn cached_scaled(path: &str, width: i32, height: i32) -> Option<Pixbuf> {
     let key = pixbuf_cache_key(path, width, height)?;
-    if let Some(pixbuf) = PIXBUF_CACHE.with(|cache| cache.borrow_mut().get(&key)) {
+    PIXBUF_CACHE.with(|cache| cache.borrow_mut().get(&key))
+}
+
+fn store_scaled(path: &str, width: i32, height: i32, pixbuf: &Pixbuf) {
+    if let Some(key) = pixbuf_cache_key(path, width, height) {
+        PIXBUF_CACHE.with(|cache| {
+            cache.borrow_mut().insert(key, pixbuf.clone());
+        });
+    }
+}
+
+fn load_scaled(path: &str, width: i32, height: i32) -> Option<Pixbuf> {
+    if let Some(pixbuf) = cached_scaled(path, width, height) {
         return Some(pixbuf);
     }
-
     let pixbuf = load_scaled_uncached(path, width, height)?;
-    PIXBUF_CACHE.with(|cache| {
-        cache.borrow_mut().insert(key, pixbuf.clone());
-    });
+    store_scaled(path, width, height, &pixbuf);
     Some(pixbuf)
+}
+
+// App-page screenshots are decoded at display size and cached in a separate
+// bounded LRU. A screenshot is ~760x430 RGBA (~1.3 MB); keeping a handful of
+// recent decoded frames makes reopening a page instant without pinning the
+// whole browsing history in memory.
+const SCREENSHOT_PIXBUF_CACHE_BYTES: usize = 16 * 1024 * 1024;
+const SCREENSHOT_PIXBUF_CACHE_LIMIT: usize = 16;
+
+thread_local! {
+    static SCREENSHOT_PIXBUF_CACHE: RefCell<BoundedPixbufCache> =
+        RefCell::new(BoundedPixbufCache::new(
+            SCREENSHOT_PIXBUF_CACHE_BYTES,
+            SCREENSHOT_PIXBUF_CACHE_LIMIT,
+        ));
+}
+
+fn store_screenshot_scaled(
+    path: &str,
+    width: i32,
+    height: i32,
+    pixbuf: &Pixbuf,
+) {
+    if let Some(key) = pixbuf_cache_key(path, width, height) {
+        SCREENSHOT_PIXBUF_CACHE.with(|cache| {
+            cache.borrow_mut().insert(key, pixbuf.clone());
+        });
+    }
+}
+
+fn cached_screenshot_scaled(path: &str, width: i32, height: i32) -> Option<Pixbuf> {
+    let key = pixbuf_cache_key(path, width, height)?;
+    SCREENSHOT_PIXBUF_CACHE.with(|cache| cache.borrow_mut().get(&key))
 }
 
 const REMOTE_ICON_LIMIT: u64 = 4 * 1024 * 1024;
@@ -631,6 +673,44 @@ fn process_remote_result(result: RemoteFetchResult) {
             continue;
         };
 
+        if binding.kind == RemoteSourceKind::Screenshot {
+            // Never decode a freshly downloaded screenshot on the GTK thread;
+            // hand it to the decode pool and keep the spinner until it lands.
+            if !result.success {
+                stop_and_hide_spinner(&binding.spinner);
+                continue;
+            }
+            let Some(image) = binding.image.upgrade() else {
+                stop_and_hide_spinner(&binding.spinner);
+                continue;
+            };
+            let Some(frame_key) = screenshot_frame_key_for_image(&image) else {
+                stop_and_hide_spinner(&binding.spinner);
+                continue;
+            };
+            let token = SCREENSHOT_SLIDES.with(|slides| {
+                slides.borrow().get(&frame_key).and_then(|slide| {
+                    if slide.requested_url == result.source {
+                        Some(slide.decode_token)
+                    } else {
+                        None
+                    }
+                })
+            });
+            let Some(token) = token else {
+                stop_and_hide_spinner(&binding.spinner);
+                continue;
+            };
+            enqueue_screenshot_decode(
+                frame_key,
+                token,
+                binding.target.clone(),
+                binding.width,
+                binding.height,
+            );
+            continue;
+        }
+
         stop_and_hide_spinner(&binding.spinner);
         if !result.success {
             continue;
@@ -639,12 +719,7 @@ fn process_remote_result(result: RemoteFetchResult) {
             continue;
         };
         let target_path = binding.target.to_string_lossy();
-        let pixbuf = if binding.kind == RemoteSourceKind::Screenshot {
-            load_scaled_uncached(target_path.as_ref(), binding.width, binding.height)
-        } else {
-            load_scaled(target_path.as_ref(), binding.width, binding.height)
-        };
-        if let Some(pixbuf) = pixbuf {
+        if let Some(pixbuf) = load_scaled(target_path.as_ref(), binding.width, binding.height) {
             apply_image_pixbuf(&image, &pixbuf);
         }
     }
@@ -741,6 +816,56 @@ fn set_image_source(image: &gtk::Image, icon_path: &str, icon_name: &str, size: 
     };
     image.set_from_icon_name(Some(&name), gtk::IconSize::Dialog);
     image.set_pixel_size(size);
+}
+
+fn set_remote_icon_async(image: &gtk::Image, source: &str, size: i32) {
+    clear_remote_binding(widget_key(image));
+    let target = remote_icon_path(source);
+    if target.is_file() {
+        let target_path = target.to_string_lossy();
+        if let Some(pixbuf) = cached_scaled(target_path.as_ref(), size, size) {
+            apply_image_pixbuf(image, &pixbuf);
+            return;
+        }
+        image.set_from_icon_name(Some("application-x-executable"), gtk::IconSize::Dialog);
+        image.set_pixel_size(size);
+        let key = widget_key(image);
+        let token = NEXT_ICON_DECODE_TOKEN.fetch_add(1, Ordering::AcqRel);
+        ICON_DECODE_STATES.with(|states| {
+            states.borrow_mut().insert(
+                key,
+                IconDecodeState {
+                    token,
+                    image: image.downgrade(),
+                    width: size,
+                    height: size,
+                },
+            );
+        });
+        enqueue_decode(
+            DecodeTarget::Icon {
+                image_key: key,
+                token,
+            },
+            target,
+            size,
+            size,
+        );
+        return;
+    }
+    image.set_from_icon_name(Some("application-x-executable"), gtk::IconSize::Dialog);
+    image.set_pixel_size(size);
+    bind_remote_image(image, source, size);
+}
+
+/// App-page header variant: remote icons that are already cached are decoded
+/// off the GTK thread so opening the page does not stall on icon decoding.
+fn set_image_source_async(image: &gtk::Image, icon_path: &str, icon_name: &str, size: i32) {
+    if icon_path.is_empty() && is_remote_image(icon_name) {
+        set_remote_icon_async(image, icon_name, size.max(1));
+    } else {
+        set_image_source(image, icon_path, icon_name, size);
+    }
 }
 
 fn image(icon_path: &str, icon_name: &str, size: i32) -> gtk::Image {
@@ -2033,6 +2158,26 @@ pub unsafe extern "C" fn lt_gui_set_image_source(
         Err(_) => return false,
     };
     set_image_source(&image, &cstr(icon_path), &cstr(icon_name), size.max(1));
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lt_gui_set_image_source_async(
+    image: *mut gtk::ffi::GtkWidget,
+    icon_path: *const c_char,
+    icon_name: *const c_char,
+    size: i32,
+) -> bool {
+    ensure_gtk_initialized();
+    if image.is_null() {
+        return false;
+    }
+    let widget: gtk::Widget = from_glib_none(image);
+    let image = match widget.downcast::<gtk::Image>() {
+        Ok(image) => image,
+        Err(_) => return false,
+    };
+    set_image_source_async(&image, &cstr(icon_path), &cstr(icon_name), size.max(1));
     true
 }
 
@@ -5026,6 +5171,7 @@ struct ScreenshotSlide {
     spinner: Option<gtk::Spinner>,
     variants: Vec<ScreenshotVariant>,
     requested_url: String,
+    decode_token: u64,
     master: Option<Pixbuf>,
     display_size: Option<(i32, i32)>,
     fitting: bool,
@@ -5281,10 +5427,10 @@ fn request_screenshot_frame(
     variant: &ScreenshotVariant,
     initial: bool,
 ) -> i32 {
-    let (image, overlay, was_initial_pending) = SCREENSHOT_SLIDES.with(|slides| {
+    let (image, overlay, was_initial_pending, decode_token) = SCREENSHOT_SLIDES.with(|slides| {
         let mut slides = slides.borrow_mut();
         let Some(slide) = slides.get_mut(&frame_key) else {
-            return (None, None, false);
+            return (None, None, false, 0);
         };
         if slide.requested_url == variant.url && initial {
             // Preserve the previous binding without a redundant request.
@@ -5294,10 +5440,12 @@ fn request_screenshot_frame(
             slide.initial_gate_settled = false;
         }
         slide.requested_url = variant.url.clone();
+        slide.decode_token = slide.decode_token.wrapping_add(1).max(1);
         (
             slide.image.upgrade(),
             slide.overlay.upgrade(),
             slide.initial_gate_pending,
+            slide.decode_token,
         )
     });
     let (Some(image), Some(overlay)) = (image, overlay) else {
@@ -5349,36 +5497,84 @@ fn request_screenshot_frame(
             spinner.start();
         }
     }
-    let c_url = match std::ffi::CString::new(variant.url.as_str()) {
-        Ok(value) => value,
-        Err(_) => return 3,
-    };
-    let image_widget: gtk::Widget = image.clone().upcast();
-    let image_ptr = image_widget.as_ptr() as *mut gtk::ffi::GtkWidget;
-    let spinner_widget = spinner.as_ref().map(|spinner| spinner.clone().upcast::<gtk::Widget>());
-    let spinner_ptr = spinner_widget
-        .as_ref()
-        .map(|widget| widget.as_ptr() as *mut gtk::ffi::GtkWidget)
-        .unwrap_or(std::ptr::null_mut());
-    let ok = unsafe {
-        lt_gui_set_scaled_image_source(image_ptr, c_url.as_ptr(), 760, 430, spinner_ptr)
+    let ok = if needs_spinner {
+        request_remote_screenshot_frame(frame_key, decode_token, &variant.url, &image)
+    } else {
+        let c_url = match std::ffi::CString::new(variant.url.as_str()) {
+            Ok(value) => value,
+            Err(_) => return 3,
+        };
+        let image_widget: gtk::Widget = image.clone().upcast();
+        let image_ptr = image_widget.as_ptr() as *mut gtk::ffi::GtkWidget;
+        let spinner_widget = spinner
+            .as_ref()
+            .map(|spinner| spinner.clone().upcast::<gtk::Widget>());
+        let spinner_ptr = spinner_widget
+            .as_ref()
+            .map(|widget| widget.as_ptr() as *mut gtk::ffi::GtkWidget)
+            .unwrap_or(std::ptr::null_mut());
+        unsafe { lt_gui_set_scaled_image_source(image_ptr, c_url.as_ptr(), 760, 430, spinner_ptr) }
     };
     if !ok {
-        if let Some(spinner) = spinner.as_ref() {
-            spinner.stop();
-            spinner.hide();
-        }
+        hide_screenshot_spinner(frame_key);
         if was_initial_pending {
             settle_initial_screenshot(frame_key);
         }
         return 2;
     }
-    // A cache hit updates the pixbuf synchronously and hides the spinner; a
-    // local source has no spinner and no initial gate.
+    // A cached screenshot applies synchronously and hides the spinner; a local
+    // source has no spinner and no initial gate. Remote misses/uncached decodes
+    // keep the spinner until the worker result is applied.
     if was_initial_pending && spinner.is_none() {
         settle_initial_screenshot(frame_key);
     }
     0
+}
+
+fn request_remote_screenshot_frame(
+    frame_key: usize,
+    decode_token: u64,
+    url: &str,
+    image: &gtk::Image,
+) -> bool {
+    const WIDTH: i32 = 760;
+    const HEIGHT: i32 = 430;
+    clear_remote_binding(widget_key(image));
+    let Some(target) = screenshot_cache_path(url) else {
+        return false;
+    };
+    if target.is_file() {
+        let target_path = target.to_string_lossy();
+        if let Some(pixbuf) = cached_screenshot_scaled(target_path.as_ref(), WIDTH, HEIGHT) {
+            apply_image_pixbuf(image, &pixbuf);
+            hide_screenshot_spinner(frame_key);
+            return true;
+        }
+        // Cached originals can be multi-megapixel PNGs; decode off the GTK
+        // thread and keep the spinner until the pixbuf is applied.
+        enqueue_screenshot_decode(frame_key, decode_token, target, WIDTH, HEIGHT);
+        return true;
+    }
+    let spinner = SCREENSHOT_SLIDES.with(|slides| {
+        slides
+            .borrow()
+            .get(&frame_key)
+            .and_then(|slide| slide.spinner.clone())
+    });
+    let spinner_widget: Option<gtk::Widget> = spinner
+        .as_ref()
+        .map(|widget| widget.clone().upcast::<gtk::Widget>());
+    let spinner_weak = spinner_widget
+        .as_ref()
+        .map(|widget| widget.downgrade());
+    bind_remote_image_impl(
+        image,
+        url,
+        WIDTH,
+        HEIGHT,
+        RemoteSourceKind::Screenshot,
+        spinner_weak,
+    )
 }
 
 fn ensure_screenshot_frame_loaded(frame_key: usize, initial: bool) -> bool {
@@ -5414,6 +5610,305 @@ fn ensure_screenshot_frame_loaded(frame_key: usize, initial: bool) -> bool {
 
 fn on_screenshot_frame_allocated(frame_key: usize, width: i32) {
     fit_screenshot_frame(frame_key, width);
+}
+
+// Decoding and scaling a cached AppStream screenshot (often a multi-megapixel
+// PNG) takes tens to hundreds of milliseconds with GdkPixbuf. Doing that work
+// on the GTK thread inside the app-page map handler stalled the page
+// transition; decode on small workers and hand the finished pixel bytes back
+// through the main loop instead. Workers only touch GdkPixbuf, never GTK.
+#[derive(Clone, Copy)]
+enum DecodeTarget {
+    Screenshot { frame_key: usize, token: u64 },
+    Icon { image_key: usize, token: u64 },
+}
+
+struct ScreenshotDecodeJob {
+    target: DecodeTarget,
+    path: PathBuf,
+    width: i32,
+    height: i32,
+}
+
+struct DecodedScreenshot {
+    bytes: glib::Bytes,
+    width: i32,
+    height: i32,
+    rowstride: i32,
+    has_alpha: bool,
+    bits_per_sample: i32,
+}
+
+struct ScreenshotDecodeResult {
+    target: DecodeTarget,
+    path: PathBuf,
+    width: i32,
+    height: i32,
+    decoded: Option<DecodedScreenshot>,
+}
+
+struct ScreenshotDecodeQueue {
+    pending: Mutex<VecDeque<ScreenshotDecodeJob>>,
+    ready: Condvar,
+}
+
+struct ScreenshotDecodePool {
+    queue: Arc<ScreenshotDecodeQueue>,
+    results: Mutex<mpsc::Receiver<ScreenshotDecodeResult>>,
+    _workers: Vec<std::thread::JoinHandle<()>>,
+}
+
+const SCREENSHOT_DECODE_WORKERS: usize = 2;
+const SCREENSHOT_DECODE_POLL_MS: u64 = 10;
+
+static SCREENSHOT_DECODE_POOL: OnceLock<ScreenshotDecodePool> = OnceLock::new();
+static SCREENSHOT_DECODE_INFLIGHT: AtomicU64 = AtomicU64::new(0);
+static SCREENSHOT_DECODE_POLL_SCHEDULED: AtomicBool = AtomicBool::new(false);
+
+fn run_screenshot_decode_worker(
+    queue: Arc<ScreenshotDecodeQueue>,
+    sender: mpsc::Sender<ScreenshotDecodeResult>,
+) {
+    loop {
+        let job = {
+            let mut pending = queue
+                .pending
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            while pending.is_empty() {
+                pending = queue
+                    .ready
+                    .wait(pending)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+            }
+            pending.pop_front()
+        };
+        let Some(job) = job else {
+            continue;
+        };
+        let decoded = (|| {
+            let path = job.path.to_string_lossy();
+            let pixbuf = load_scaled_uncached(path.as_ref(), job.width, job.height)?;
+            Some(DecodedScreenshot {
+                bytes: pixbuf.read_pixel_bytes(),
+                width: pixbuf.width(),
+                height: pixbuf.height(),
+                rowstride: pixbuf.rowstride(),
+                has_alpha: pixbuf.has_alpha(),
+                bits_per_sample: pixbuf.bits_per_sample(),
+            })
+        })();
+        let _ = sender.send(ScreenshotDecodeResult {
+            target: job.target,
+            path: job.path,
+            width: job.width,
+            height: job.height,
+            decoded,
+        });
+    }
+}
+
+fn screenshot_decode_pool() -> &'static ScreenshotDecodePool {
+    SCREENSHOT_DECODE_POOL.get_or_init(|| {
+        let queue = Arc::new(ScreenshotDecodeQueue {
+            pending: Mutex::new(VecDeque::new()),
+            ready: Condvar::new(),
+        });
+        let (result_tx, results) = mpsc::channel();
+        let mut workers = Vec::with_capacity(SCREENSHOT_DECODE_WORKERS);
+        for _ in 0..SCREENSHOT_DECODE_WORKERS {
+            let worker_queue = Arc::clone(&queue);
+            let sender = result_tx.clone();
+            workers.push(
+                std::thread::Builder::new()
+                    .name("linuxtoys-screenshot-decode".to_string())
+                    .spawn(move || run_screenshot_decode_worker(worker_queue, sender))
+                    .expect("failed to start LinuxToys screenshot decode worker"),
+            );
+        }
+        ScreenshotDecodePool {
+            queue,
+            results: Mutex::new(results),
+            _workers: workers,
+        }
+    })
+}
+
+fn enqueue_decode(target: DecodeTarget, path: PathBuf, width: i32, height: i32) {
+    let pool = screenshot_decode_pool();
+    {
+        let mut pending = pool
+            .queue
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        pending.push_back(ScreenshotDecodeJob {
+            target,
+            path,
+            width,
+            height,
+        });
+    }
+    SCREENSHOT_DECODE_INFLIGHT.fetch_add(1, Ordering::AcqRel);
+    pool.queue.ready.notify_one();
+    schedule_screenshot_decode_poll();
+}
+
+fn enqueue_screenshot_decode(
+    frame_key: usize,
+    token: u64,
+    path: PathBuf,
+    width: i32,
+    height: i32,
+) {
+    enqueue_decode(
+        DecodeTarget::Screenshot { frame_key, token },
+        path,
+        width,
+        height,
+    );
+}
+
+fn hide_screenshot_spinner(frame_key: usize) {
+    let spinner = SCREENSHOT_SLIDES.with(|slides| {
+        slides
+            .borrow()
+            .get(&frame_key)
+            .and_then(|slide| slide.spinner.clone())
+    });
+    if let Some(spinner) = spinner {
+        spinner.stop();
+        spinner.set_no_show_all(true);
+        spinner.hide();
+    }
+}
+
+fn apply_decoded_screenshot(result: ScreenshotDecodeResult) {
+    let (frame_key, token) = match result.target {
+        DecodeTarget::Screenshot { frame_key, token } => (frame_key, token),
+        DecodeTarget::Icon { .. } => return,
+    };
+    let token_matches = SCREENSHOT_SLIDES.with(|slides| {
+        slides
+            .borrow()
+            .get(&frame_key)
+            .is_some_and(|slide| slide.decode_token == token)
+    });
+    if !token_matches {
+        // A newer request (or a destroyed page) owns this frame now.
+        return;
+    }
+    let Some(decoded) = result.decoded else {
+        hide_screenshot_spinner(frame_key);
+        return;
+    };
+    let pixbuf = Pixbuf::from_bytes(
+        &decoded.bytes,
+        gdk_pixbuf::Colorspace::Rgb,
+        decoded.has_alpha,
+        decoded.bits_per_sample,
+        decoded.width,
+        decoded.height,
+        decoded.rowstride,
+    );
+    let path = result.path.to_string_lossy();
+    store_screenshot_scaled(path.as_ref(), result.width, result.height, &pixbuf);
+    apply_screenshot_pixbuf(frame_key, Some(pixbuf));
+    hide_screenshot_spinner(frame_key);
+}
+
+struct IconDecodeState {
+    token: u64,
+    image: glib::WeakRef<gtk::Image>,
+    width: i32,
+    height: i32,
+}
+
+thread_local! {
+    static ICON_DECODE_STATES: RefCell<HashMap<usize, IconDecodeState>> =
+        RefCell::new(HashMap::new());
+}
+
+static NEXT_ICON_DECODE_TOKEN: AtomicU64 = AtomicU64::new(1);
+
+fn apply_decoded_icon(result: ScreenshotDecodeResult) {
+    let (image_key, token) = match result.target {
+        DecodeTarget::Icon { image_key, token } => (image_key, token),
+        DecodeTarget::Screenshot { .. } => return,
+    };
+    let binding = ICON_DECODE_STATES.with(|states| {
+        let mut states = states.borrow_mut();
+        let Some(state) = states.get(&image_key) else {
+            return None;
+        };
+        if state.token != token {
+            return None;
+        }
+        let image = state.image.upgrade();
+        let size = (state.width, state.height);
+        if image.is_none() {
+            states.remove(&image_key);
+            return None;
+        }
+        states.remove(&image_key);
+        Some((image.unwrap(), size))
+    });
+    let Some((image, (width, height))) = binding else {
+        return;
+    };
+    let Some(decoded) = result.decoded else {
+        return;
+    };
+    let pixbuf = Pixbuf::from_bytes(
+        &decoded.bytes,
+        gdk_pixbuf::Colorspace::Rgb,
+        decoded.has_alpha,
+        decoded.bits_per_sample,
+        decoded.width,
+        decoded.height,
+        decoded.rowstride,
+    );
+    let path = result.path.to_string_lossy();
+    store_scaled(path.as_ref(), width, height, &pixbuf);
+    apply_image_pixbuf(&image, &pixbuf);
+}
+
+fn apply_decoded_result(result: ScreenshotDecodeResult) {
+    match result.target {
+        DecodeTarget::Screenshot { .. } => apply_decoded_screenshot(result),
+        DecodeTarget::Icon { .. } => apply_decoded_icon(result),
+    }
+}
+
+fn poll_screenshot_decodes() -> bool {
+    let results = screenshot_decode_pool()
+        .results
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    loop {
+        match results.try_recv() {
+            Ok(result) => {
+                SCREENSHOT_DECODE_INFLIGHT.fetch_sub(1, Ordering::AcqRel);
+                apply_decoded_result(result);
+            }
+            Err(mpsc::TryRecvError::Empty) | Err(mpsc::TryRecvError::Disconnected) => break,
+        }
+    }
+    SCREENSHOT_DECODE_INFLIGHT.load(Ordering::Acquire) > 0
+}
+
+fn schedule_screenshot_decode_poll() {
+    if SCREENSHOT_DECODE_POLL_SCHEDULED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    glib::timeout_add_local(Duration::from_millis(SCREENSHOT_DECODE_POLL_MS), || {
+        if poll_screenshot_decodes() {
+            glib::ControlFlow::Continue
+        } else {
+            SCREENSHOT_DECODE_POLL_SCHEDULED.store(false, Ordering::Release);
+            glib::ControlFlow::Break
+        }
+    });
 }
 
 fn on_screenshot_stack_visible_changed(stack_key: usize, name: &str) {
@@ -5489,6 +5984,7 @@ fn register_screenshot_frame(
                 spinner: None,
                 variants,
                 requested_url: String::new(),
+                decode_token: 0,
                 master: None,
                 display_size: None,
                 fitting: false,

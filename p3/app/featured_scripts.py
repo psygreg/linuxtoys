@@ -598,10 +598,7 @@ class FeaturedCtl:
         card_height = capacity["card_height"]
         row_spacing = capacity["row_spacing"]
 
-        eligible_count = len([
-            script for script in self._eligible_featured_scripts()
-            if not adult_content.is_adult_entry(script)
-        ])
+        eligible_count = len(self._eligible_featured_non_adult_scripts())
         if eligible_count <= 0:
             self._featured_layout_metrics = None
             if debug:
@@ -854,6 +851,25 @@ class FeaturedCtl:
         self._featured_eligibility_cache = (self.all_scripts, eligible)
         return eligible
 
+    def _eligible_featured_non_adult_scripts(self):
+        """Return the Featured eligibility list with adult entries filtered once.
+
+        Selecting Featured for an app page used to run ``is_adult_entry`` over
+        the entire eligibility pool on every pick (and every measuring/fill pass).
+        The pool only changes when ``all_scripts`` is replaced, so cache the
+        filtered view alongside the eligibility cache.
+        """
+        eligible = self._eligible_featured_scripts()
+        cached = getattr(self, "_featured_non_adult_cache", None)
+        if cached is not None and cached[0] is eligible:
+            return cached[1]
+        visible = [
+            script for script in eligible
+            if not adult_content.is_adult_entry(script)
+        ]
+        self._featured_non_adult_cache = (eligible, visible)
+        return visible
+
     def _compute_eligible_featured_scripts(self, scripts_pool):
         """Eligibility scan for one candidate pool.
 
@@ -948,10 +964,7 @@ class FeaturedCtl:
         if not self.all_scripts or count <= 0:
             return []
 
-        eligible = [
-            script for script in self._eligible_featured_scripts()
-            if not adult_content.is_adult_entry(script)
-        ]
+        eligible = self._eligible_featured_non_adult_scripts()
         if not eligible:
             return []
 
@@ -1064,11 +1077,15 @@ class FeaturedCtl:
             adult_content.is_adult_content_enabled()
             and adult_content.is_adult_category_key(category)
         )
+        candidates = (
+            self._eligible_featured_scripts()
+            if include_adult
+            else self._eligible_featured_non_adult_scripts()
+        )
         eligible = [
             script
-            for script in self._eligible_featured_scripts()
-            if (include_adult or not adult_content.is_adult_entry(script))
-            and self._featured_script_key(script) not in excluded
+            for script in candidates
+            if self._featured_script_key(script) not in excluded
         ]
         if not eligible:
             return []

@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-from .gtk_common import Gdk, Gtk, GdkPixbuf, Pango, GLib, resolve_symbolic_icon, widget_within
+from .gtk_common import Gdk, Gtk, GdkPixbuf, Pango, GLib, load_scaled_pixbuf, resolve_symbolic_icon, widget_within
 from .atomic_io import atomic_write_bytes
 from .term_header import InfosHead
 from . import (
@@ -157,6 +157,7 @@ class AppPageView(Gtk.Box):
         self._description_view = None
         self._description_showing_translation = False
         self._deferred_content_built = False
+        self._initial_map_refresh_done = False
         self._privacy_holder = None
         self._privacy_request_generation = 0
         self._privacy_source_key = None
@@ -180,7 +181,7 @@ class AppPageView(Gtk.Box):
         self.header._update_header_labels(self._selected_install_info)
         app_icon = str(script_info.get("icon", "") or "").strip()
         if app_icon.startswith(("https://", "http://", "/v2/")):
-            gui_rs.set_image_source(self.header.icon_head, icon_name=app_icon, size=100)
+            gui_rs.set_image_source_async(self.header.icon_head, icon_name=app_icon, size=100)
 
         # Keep secondary metadata such as the ODRS rating out of InfosHead's
         # left-side information column. An overlay lets it occupy the free
@@ -2008,11 +2009,8 @@ class AppPageView(Gtk.Box):
         if not badge_path:
             badge.hide()
             return
-        try:
-            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                badge_path, 16, 16, True
-            )
-        except Exception:
+        pixbuf = load_scaled_pixbuf(badge_path, 16, 16, True)
+        if pixbuf is None:
             badge.hide()
             return
         badge.set_from_pixbuf(pixbuf)
@@ -2264,16 +2262,12 @@ class AppPageView(Gtk.Box):
         source = self._source_key(entry)
         if source == recommended_source:
             badge_path = get_icon_path("distros/linuxtoys.svg")
-            if badge_path and os.path.exists(badge_path):
-                try:
-                    pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                        badge_path, 16, 16, True
-                    )
+            if badge_path:
+                pixbuf = load_scaled_pixbuf(badge_path, 16, 16, True)
+                if pixbuf is not None:
                     row.pack_start(
                         Gtk.Image.new_from_pixbuf(pixbuf), False, False, 0
                     )
-                except Exception:
-                    pass
 
         label = Gtk.Label(label=self._source_label(entry))
         label.set_halign(Gtk.Align.START)
@@ -2572,7 +2566,14 @@ class AppPageView(Gtk.Box):
         if self._destroyed:
             return False
         self._ensure_deferred_content()
-        self.refresh_install_state()
+        # __init__ already refreshes the install state for the freshly built
+        # page. Only remaps after the page has been hidden (for example behind
+        # the terminal/queue views) can observe a changed state; skip the
+        # duplicate first-map probe, which can spawn probes and parse modules.
+        if self._initial_map_refresh_done:
+            self.refresh_install_state()
+        else:
+            self._initial_map_refresh_done = True
         return False
 
     def refresh_install_state(self):
