@@ -64,6 +64,7 @@ OS_KEYS = {
     "pika",
     "deepin",
     "manjaro",
+    "tuxedo",
     "nixos",
 }
 
@@ -82,6 +83,7 @@ NATIVE_PACKAGE_KEY_PRIORITY = (
     "deepin",
     "zorin",
     "pika",
+    "tuxedo",
     "manjaro",
     "cachy",
     "ostree",
@@ -1087,6 +1089,7 @@ def _resolve_url_package(entry, compat_keys):
         "deepin",
         "zorin",
         "pika",
+        "tuxedo",
     }:
         native_keys.append("deb")
 

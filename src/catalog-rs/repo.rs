@@ -196,6 +196,7 @@ const OS_KEYS_RS: &[&str] = &[
     "pika",
     "deepin",
     "manjaro",
+    "tuxedo",
     "nixos",
 ];
 // Release assets are named per instruction-set architecture, not per
@@ -211,6 +212,7 @@ const TYPE_PRIORITY_RS: &[&str] = &[
     "deepin",
     "zorin",
     "pika",
+    "tuxedo",
     "manjaro",
     "cachy",
     "ostree",
@@ -840,7 +842,7 @@ fn resolve_url_kind_rs(
 ) -> Option<&'static str> {
     let urls = entry.get("urls")?.as_object()?;
     let mut native = Vec::new();
-    if ["debian", "ubuntu", "deepin", "zorin", "pika"]
+    if ["debian", "ubuntu", "deepin", "zorin", "pika", "tuxedo"]
         .iter()
         .any(|k| compat_has(keys, k))
     {
@@ -1234,7 +1236,13 @@ fn git_db_requirement_matches_rs(
             {
                 return true
             }
-            Some("deb") if compat_has(keys, "debian") || compat_has(keys, "ubuntu") => return true,
+            Some("deb")
+                if compat_has(keys, "debian")
+                    || compat_has(keys, "ubuntu")
+                    || compat_has(keys, "tuxedo") =>
+            {
+                return true
+            }
             Some("eopkg") if compat_has(keys, "solus") => return true,
             _ => {}
         }

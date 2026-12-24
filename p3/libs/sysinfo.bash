@@ -98,6 +98,9 @@ is_solus() { sysdetect_once && [[ "$ID" == "solus" ]]; }
 is_zorin() { sysdetect_once && [[ "$ID" == "zorin" ]]; }
 is_rhel() { sysdetect_once && [[ ("$ID" == "rhel" || "$ID" == "centos" || "$ID" == "almalinux" || "$ID_LIKE" =~ "rhel") ]] && [ ! -f /run/ostree-booted ] && [[ "$ID" != "nobara" ]]; }
 is_deepin() { sysdetect_once && [[ "$ID" == "deepin" ]]; }
+# TUXEDO OS keeps ID=tuxedo across both its Ubuntu-based and Debian-based
+# releases; ID_LIKE covers the base family (ubuntu/debian) separately.
+is_tuxedo() { sysdetect_once && [[ "$ID" == "tuxedo" ]]; }
 is_manjaro() { sysdetect_once && [[ "$ID" == "manjaro" || "$ID_LIKE" =~ "manjaro" ]]; }
 # NixOS and derivatives. Mirrors compat.detect_nixos(): the activation marker
 # /etc/NIXOS together with the booted /run/current-system link identifies a

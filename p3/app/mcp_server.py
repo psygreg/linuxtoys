@@ -1048,7 +1048,7 @@ _AGENT_BRACE_POP_KINDS = ("gate", "block", "func", "case")
 _AGENT_PROBE_FUNCTIONS = frozenset({
     "is_arch", "is_cachy", "is_manjaro", "is_debian", "is_ubuntu", "is_fedora",
     "is_rhel", "is_ostree", "is_ublue", "is_gregos", "is_suse", "is_solus",
-    "is_zorin", "is_deepin", "is_steamos", "is_restricted_host", "is_systemd",
+    "is_zorin", "is_deepin", "is_tuxedo", "is_steamos", "is_restricted_host", "is_systemd",
     "is_nvidia", "is_intel", "is_amd", "is_icr_capable", "is_rocm_capable",
     "is_rusticl_capable", "is_hybridgpu",
 })
@@ -2340,7 +2340,7 @@ def package_kind_supported_on_host(kind):
     if kind == "appimage":
         return True
     if kind == "deb":
-        return bool(keys & {"debian", "ubuntu"})
+        return bool(keys & {"debian", "ubuntu", "tuxedo"})
     if kind == "rpm":
         return bool(keys & {"fedora", "rhel", "suse", "ostree"})
     if kind == "arch":

@@ -1100,6 +1100,7 @@ def _native_universe_arch():
 _NATIVE_UNIVERSE_BUILDERS = {
     "debian": _native_universe_debian,
     "ubuntu": _native_universe_debian,
+    "tuxedo": _native_universe_debian,
     "fedora": _native_universe_fedora,
     "rhel": _native_universe_fedora,
     "arch": _native_universe_arch,

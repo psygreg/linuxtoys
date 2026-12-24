@@ -27,7 +27,7 @@ def native_package_family() -> str:
     exactly the managers the distribution execution path drives.
 
     Families: "ostree" (rpm-ostree/ublue immutable), "arch" (pacman, incl.
-    CachyOS/Manjaro), "debian" (apt: Debian/Ubuntu/Deepin/Zorin/Pika),
+    CachyOS/Manjaro), "debian" (apt: Debian/Ubuntu/Deepin/Zorin/Pika/TUXEDO),
     "fedora" (dnf), "suse" (zypper).
     """
     keys = set(get_system_compat_keys())
@@ -37,7 +37,7 @@ def native_package_family() -> str:
         return "ostree"
     if "cachy" in keys or "arch" in keys or "manjaro" in keys:
         return "arch"
-    if keys.intersection({"ubuntu", "debian", "pika", "deepin", "zorin"}):
+    if keys.intersection({"ubuntu", "debian", "pika", "deepin", "zorin", "tuxedo"}):
         return "debian"
     if "fedora" in keys or "rhel" in keys:
         return "fedora"
@@ -526,6 +526,7 @@ def is_supported_system():
         "pika",
         "deepin",
         "manjaro",
+        "tuxedo",
         "nixos"
     }
 
@@ -595,7 +596,7 @@ def get_system_compat_keys():
 
     Returns:
         set: Set of compatibility keys for the current system
-               (OS keys: debian, ubuntu, cachy, arch, fedora, rhel, suse, ostree, ublue, gregos, nixos;
+               (OS keys: debian, ubuntu, cachy, arch, fedora, rhel, suse, ostree, ublue, gregos, tuxedo, nixos;
               GPU keys: gpu, gpu-amd, gpu-intel, gpu-nvidia;
               Desktop keys: desktop, desktop-gnome, desktop-plasma, desktop-hyprland, desktop-sway, desktop-other;
               Init keys: systemd;
@@ -656,6 +657,10 @@ def get_system_compat_keys():
         keys.add("pika")
     if id_val in ["deepin"]:
         keys.add("deepin")
+    # TUXEDO OS: ID stays 'tuxedo' on both the Ubuntu-based and Debian-based
+    # releases; ID_LIKE still supplies ubuntu/debian for base-family checks.
+    if id_val in ["tuxedo"]:
+        keys.add("tuxedo")
     if id_val in ["biglinux", "bigcommunity", "manjaro"] or "manjaro" in id_like:
         keys.add("manjaro")
     if id_val in ["cachyos"]:

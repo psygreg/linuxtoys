@@ -95,6 +95,7 @@ def get_simulated_compat_keys():
         'zorin': {'zorin', 'ubuntu', 'debian'},
         'pika': {'pika', 'ubuntu', 'debian'},
         'deepin': {'deepin', 'debian'},
+        'tuxedo': {'tuxedo', 'ubuntu', 'debian'},
         'manjaro': {'manjaro', 'arch'},
         'solus': {'solus'},
         'nixos': {'nixos'},
@@ -187,6 +188,7 @@ def get_effective_compat_keys():
             'solus',
             'pika',
             'deepin',
+            'tuxedo',
             'manjaro',
 
             # Init systems

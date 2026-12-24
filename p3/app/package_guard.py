@@ -241,7 +241,7 @@ def _native_manager_family():
         return "solus"
     if matches("fedora", "rhel", "centos", "almalinux", "rocky", "nobara"):
         return "fedora"
-    if matches("debian", "ubuntu", "deepin", "kali", "linuxmint", "raspbian", "pop"):
+    if matches("debian", "ubuntu", "deepin", "tuxedo", "kali", "linuxmint", "raspbian", "pop"):
         return "debian"
     return ""
 

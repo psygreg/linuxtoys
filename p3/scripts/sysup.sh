@@ -47,6 +47,17 @@ if ! declare -F is_nixos >/dev/null 2>&1; then
     }
 fi
 
+# Synced scripts can be newer than the installed app's shell libraries. Keep the
+# TUXEDO OS probe available when sysinfo.bash predates is_tuxedo(), mirroring it.
+if ! declare -F is_tuxedo >/dev/null 2>&1; then
+    is_tuxedo() {
+        [ -r /etc/os-release ] || return 1
+        local id=""
+        id=$(sed -n 's/^ID=//p' /etc/os-release | head -n1 | tr -d '"' | tr '[:upper:]' '[:lower:]')
+        [ "$id" = "tuxedo" ]
+    }
+fi
+
 # Nix updates are optional: helper availability and an actual Nix installation
 # are both checked by nix_update itself, so hosts without Nix (or with an older
 # app whose synced sysup is newer than its libraries) skip this step instead of
@@ -385,7 +396,7 @@ elif is_debian || is_ubuntu; then
     interrupted_apt_guard
     # Refresh the package lists before upgrading: a background service can run
     # for days on the lists fetched at boot, and a LinuxToys release published
-    # from its repository would otherwise stay invisible to apt-get upgrade.
+    # from its repository would otherwise stay invisible to the apt upgrade.
     if [ "$UPD_SERVICE" = "1" ]; then
         apt_transaction apt-get update || warn "Failed to refresh APT package lists"
     else
@@ -402,14 +413,20 @@ elif is_debian || is_ubuntu; then
             apt_transaction sudo_ apt-get autoremove -y || warn "Failed to remove orphaned packages; continuing with the system upgrade"
         fi
     fi
+    # TUXEDO OS disables 'apt-get upgrade' and requires full-upgrade/dist-upgrade.
     # --with-new-pkgs lets an upgraded LinuxToys release pull a newly added
-    # runtime dependency instead of being held back; upgrade still never
-    # removes installed packages.
-    if [ "$UPD_SERVICE" = "1" ]; then
-        apt_upgrade apt-get upgrade -y --allow-downgrades --with-new-pkgs -o Acquire::http::Dl-Limit=2048 -o Acquire::https::Dl-Limit=2048 || fatal "Failed to upgrade packages"
-    else
-        apt_upgrade sudo_ apt-get upgrade -y --allow-downgrades --with-new-pkgs || fatal "Failed to upgrade packages"
+    # runtime dependency instead of being held back; plain upgrade still never
+    # removes installed packages (full-upgrade on TUXEDO may).
+    apt_upgrade_verb="upgrade"
+    if is_tuxedo; then
+        apt_upgrade_verb="full-upgrade"
     fi
+    if [ "$UPD_SERVICE" = "1" ]; then
+        apt_upgrade apt-get "$apt_upgrade_verb" -y --allow-downgrades --with-new-pkgs -o Acquire::http::Dl-Limit=2048 -o Acquire::https::Dl-Limit=2048 || fatal "Failed to upgrade packages"
+    else
+        apt_upgrade sudo_ apt-get "$apt_upgrade_verb" -y --allow-downgrades --with-new-pkgs || fatal "Failed to upgrade packages"
+    fi
+    unset apt_upgrade_verb
     if is_ubuntu && [[ "$ID" == "ubuntu" ]] && release_upgrade; then
         # The full do-release-upgrade run refuses to start while a reboot
         # is pending (/var/run/reboot-required, often just created by the

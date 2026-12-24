@@ -243,6 +243,7 @@ class AboutWidget(Widget):
     def _get_compat_display_string(self) -> str:
         compat_keys = get_system_compat_keys()
         os_keys = [
+            "tuxedo",
             "debian",
             "ubuntu",
             "zorin",

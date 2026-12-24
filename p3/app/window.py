@@ -2880,7 +2880,7 @@ class AppWindow(
             return True
         keys = compat.get_system_compat_keys()
         if kind == "deb":
-            return bool(keys & {"debian", "ubuntu"})
+            return bool(keys & {"debian", "ubuntu", "tuxedo"})
         if kind == "rpm":
             return bool(keys & {"fedora", "rhel", "suse", "ostree"})
         if kind == "arch":
