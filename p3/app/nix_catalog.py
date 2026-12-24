@@ -21,6 +21,7 @@ and never create a second environment by accident.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -2251,20 +2252,28 @@ def _service_filter_token(stat, attrs):
     return (stat.st_size, stat.st_mtime_ns, tuple(sorted(attrs)))
 
 
-def _read_service_backup(stat):
-    """Rows removed by the previous service filter, if the snapshot is the same."""
+def _read_service_backup_payload(stat):
+    """Persisted service-filter payload for the current snapshot, if any."""
     try:
         payload = json.loads(_SERVICE_BACKUP_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError, UnicodeError):
-        return {}
+        return None
     if not isinstance(payload, dict) or payload.get("schema") != _SERVICE_BACKUP_SCHEMA:
-        return {}
+        return None
     snapshot = payload.get("snapshot")
     if snapshot != [stat.st_size, stat.st_mtime_ns]:
+        return None
+    if not isinstance(payload.get("removed"), dict):
+        return None
+    return payload
+
+
+def _read_service_backup(stat):
+    """Rows removed by the previous service filter, if the snapshot is the same."""
+    payload = _read_service_backup_payload(stat)
+    if payload is None:
         return {}
-    removed = payload.get("removed")
-    if not isinstance(removed, dict):
-        return {}
+    removed = payload["removed"]
     return {
         str(key): row
         for key, row in removed.items()
@@ -2272,21 +2281,37 @@ def _read_service_backup(stat):
     }
 
 
-def _write_service_backup(stat, removed):
-    if not removed:
+def _service_filter_wanted_digest(attrs):
+    """Stable digest of the attributes the service filter must remove."""
+    return hashlib.sha256(
+        "\n".join(sorted(attrs)).encode("utf-8")
+    ).hexdigest()
+
+
+def _service_filter_is_current(stat, digest):
+    """Whether the persisted filter already ran for this snapshot and attr set."""
+    payload = _read_service_backup_payload(stat)
+    return bool(payload is not None and payload.get("wanted") == digest)
+
+
+def _write_service_backup(stat, removed, wanted_digest=None):
+    if not removed and wanted_digest is None:
         try:
             _SERVICE_BACKUP_PATH.unlink()
         except OSError:
             pass
         return
+    payload = {
+        "schema": _SERVICE_BACKUP_SCHEMA,
+        "snapshot": [stat.st_size, stat.st_mtime_ns],
+        "removed": removed,
+    }
+    if wanted_digest is not None:
+        payload["wanted"] = wanted_digest
     atomic_write_text(
         os.fspath(_SERVICE_BACKUP_PATH),
         json.dumps(
-            {
-                "schema": _SERVICE_BACKUP_SCHEMA,
-                "snapshot": [stat.st_size, stat.st_mtime_ns],
-                "removed": removed,
-            },
+            payload,
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
@@ -2335,6 +2360,13 @@ def filter_unavailable_services(attrs=None, path=None):
         token = _service_filter_token(stat, wanted)
         if globals_ok and _FILTERED_SERVICES == token:
             return 0
+        wanted_digest = _service_filter_wanted_digest(wanted)
+        if globals_ok and _service_filter_is_current(stat, wanted_digest):
+            # The persisted filter already matched this exact snapshot and attr
+            # set. Re-parsing the multi-megabyte snapshot here stalled the GTK
+            # thread through the GIL on every launch; reuse the recorded pass.
+            _FILTERED_SERVICES = token
+            return 0
         try:
             payload = json.loads(target.read_text(encoding="utf-8"))
         except (OSError, ValueError, TypeError, UnicodeError):
@@ -2369,6 +2401,12 @@ def filter_unavailable_services(attrs=None, path=None):
         if not changed:
             if globals_ok:
                 _FILTERED_SERVICES = token
+                try:
+                    filtered = target.stat()
+                except OSError:
+                    pass
+                else:
+                    _write_service_backup(filtered, removed_rows, wanted_digest)
             return 0
 
         if newly_removed or restored or wanted:
@@ -2396,7 +2434,7 @@ def filter_unavailable_services(attrs=None, path=None):
             if globals_ok:
                 _FILTERED_SERVICES = None
             return newly_removed
-        _write_service_backup(filtered, removed_rows)
+        _write_service_backup(filtered, removed_rows, wanted_digest)
         if globals_ok:
             _FILTERED_SERVICES = _service_filter_token(filtered, wanted)
         if newly_removed:

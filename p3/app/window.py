@@ -273,6 +273,7 @@ class AppWindow(
         self.add(main_vbox)
 
         self.header_widget = header.create_header(self.translations)
+        self._root_header_translations = self.translations
         # The root header is intentionally invisible. Protect it from the
         # recursive self.show_all() used later during window initialization.
         self.header_widget.set_no_show_all(True)
@@ -636,7 +637,8 @@ class AppWindow(
         self._homebrew_refresh_pending = False
         self._homebrew_watch_id = GLib.timeout_add_seconds(3, self._check_homebrew_source)
         self.connect("destroy", self._stop_homebrew_watch)
-        self._nix_source_fingerprint = nix_catalog.availability_fingerprint()
+        self._nix_source_fingerprint = None
+        self._start_nix_source_fingerprint_warm()
         self._nix_refresh_running = False
         self._nix_refresh_pending = False
         self._nix_refresh_result = {"success": False}
@@ -1024,15 +1026,40 @@ class AppWindow(
         GLib.idle_add(self._on_appstream_queue_changed)
         return False
 
+    def _start_nix_source_fingerprint_warm(self):
+        """Resolve the initial Nix source fingerprint off the GTK thread."""
+
+        def worker():
+            try:
+                fingerprint = nix_catalog.availability_fingerprint()
+            except Exception as error:
+                logger.warning("Could not compute Nix source fingerprint: %s", error)
+                fingerprint = ()
+            GLib.idle_add(self._set_nix_source_fingerprint_baseline, fingerprint)
+
+        threading.Thread(
+            target=worker,
+            daemon=True,
+            name="linuxtoys-nix-source-fingerprint",
+        ).start()
+
+    def _set_nix_source_fingerprint_baseline(self, fingerprint):
+        if getattr(self, "_nix_source_fingerprint", None) is None:
+            self._nix_source_fingerprint = fingerprint
+        return False
+
     def _check_nix_source(self):
-        fingerprint = nix_catalog.availability_fingerprint()
-        if fingerprint == self._nix_source_fingerprint:
+        fingerprint = getattr(self, "_nix_source_fingerprint", None)
+        if fingerprint is None:
             return True
-        self._nix_source_fingerprint = fingerprint
-        current = self.current_category_info or {}
+        current = nix_catalog.availability_fingerprint()
+        if current == fingerprint:
+            return True
+        self._nix_source_fingerprint = current
+        category = self.current_category_info or {}
         if not nix_catalog.enabled() and (
-            current.get("is_nix_category")
-            or current.get("is_other_packages_category")
+            category.get("is_nix_category")
+            or category.get("is_other_packages_category")
         ):
             self.show_categories_view()
         self.load_categories()

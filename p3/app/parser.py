@@ -501,6 +501,31 @@ def _managed_visible_scripts(directory_path, translations=None):
     ]
 
 
+def category_has_visible_subcategories(category_path):
+    """Cheap structural check for sidebar disclosure toggles.
+
+    Mirrors the visibility policy of ``get_subcategories_for_category`` without
+    reading every ``category-info.txt``: collapsed sidebar branches only need
+    to know whether an expandable child row exists.
+    """
+    path = str(category_path or "")
+    if not path or "://" in path:
+        return False
+    names = _subcategory_names_in(path)
+    if not names:
+        return False
+    has_adult_child = any(
+        adult_content.is_adult_category_key(os.path.join(path, name))
+        for name in names
+    )
+    if not has_adult_child or adult_content.is_adult_content_enabled():
+        return True
+    return any(
+        not adult_content.is_adult_category_key(os.path.join(path, name))
+        for name in names
+    )
+
+
 def get_subcategories_for_category(category_path, translations=None, include_hidden_adult=False):
     """Return subcategories for a category using the shared structural index."""
     subcategories = []

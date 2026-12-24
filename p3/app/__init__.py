@@ -15,6 +15,56 @@ def get_app_resource_path(*path_parts):
     return os.path.join(app_dir, *path_parts)
 
 _icon_path_cache = {}
+_icon_format_names = None
+
+
+def _supported_icon_formats():
+    """GdkPixbuf formats available on this host, cached once per process."""
+    global _icon_format_names
+    if _icon_format_names is None:
+        try:
+            from .gtk_common import GdkPixbuf
+            _icon_format_names = {
+                str(fmt.get_name()).lower()
+                for fmt in GdkPixbuf.Pixbuf.get_formats()
+            }
+        except Exception:
+            _icon_format_names = set()
+    return _icon_format_names
+
+
+def _validate_icon_file(path):
+    """Cheap header check for the formats used by bundled app icons.
+
+    GdkPixbuf's ``get_file_info`` probes each file through the loader registry,
+    which costs a few milliseconds per icon and was paid repeatedly during
+    window construction and sidebar/card builds. The bundled icons are PNG,
+    WebP or SVG, so a magic-byte sniff plus the cached loader format list is
+    equivalent for them; unknown extensions still use the full file-info probe.
+    """
+    try:
+        if os.path.getsize(path) <= 0:
+            return False
+        with open(path, "rb") as handle:
+            head = handle.read(2048)
+        formats = _supported_icon_formats()
+        extension = os.path.splitext(path)[1].lower()
+        if extension == ".png":
+            return "png" in formats and head[:8] == b"\x89PNG\r\n\x1a\n"
+        if extension == ".webp":
+            return (
+                "webp" in formats
+                and head[:4] == b"RIFF"
+                and head[8:12] == b"WEBP"
+            )
+        if extension in (".jpg", ".jpeg"):
+            return "jpeg" in formats and head[:3] == b"\xff\xd8\xff"
+        if extension == ".svg":
+            return "svg" in formats and b"<svg" in head.lower()
+        from .gtk_common import GdkPixbuf
+        return GdkPixbuf.Pixbuf.get_file_info(path) is not None
+    except Exception:
+        return False
 
 
 def get_icon_path(icon_name):
@@ -36,21 +86,8 @@ def get_icon_path(icon_name):
     except KeyError:
         pass
 
-    def _validate(path):
-        try:
-            from .gtk_common import GdkPixbuf
-            # Header-only probing is enough to reject unsupported/corrupt
-            # formats here. Fully decoding the pixbuf made the first Nix card
-            # pay a 40-70 ms SVG/PNG rasterization on the GTK thread even
-            # though the native card loader decodes the icon itself.
-            if GdkPixbuf.Pixbuf.get_file_info(path) is None:
-                return False
-            return os.path.getsize(path) > 0
-        except Exception:
-            return False
-
     icon_path = get_app_resource_path('icons', icon_name)
-    if os.path.exists(icon_path) and _validate(icon_path):
+    if os.path.exists(icon_path) and _validate_icon_file(icon_path):
         result = icon_path
     else:
         base_name = os.path.splitext(icon_name)[0]
@@ -58,7 +95,7 @@ def get_icon_path(icon_name):
         for ext in ('.png', '.svg'):
             alt_name = base_name + ext
             alt_path = get_app_resource_path('icons', alt_name)
-            if os.path.exists(alt_path) and _validate(alt_path):
+            if os.path.exists(alt_path) and _validate_icon_file(alt_path):
                 result = alt_path
                 break
 

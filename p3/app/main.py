@@ -1,10 +1,11 @@
 import sys
 import os
+import threading
 
 # Only import GTK-related modules if not in CLI mode
 if os.environ.get('EASY_CLI') != '1':
     from gi.repository import Gio
-    from .gtk_common import Gtk, Gdk
+    from .gtk_common import Gtk, Gdk, GdkPixbuf, GLib
     from .window import AppWindow
 
 from .lang_utils import load_translations, create_translator
@@ -189,7 +190,29 @@ def run():
     try:
         icon_path = get_icon_path("linuxtoys.svg")
         if icon_path:
-            Gtk.Window.set_default_icon_from_file(icon_path)
+            # The first SVG rasterization initializes librsvg (~30 ms). Decode
+            # it on a worker and only hand the finished pixbuf back to GTK, so
+            # window construction does not pay that cost synchronously.
+            def load_default_icon(path=icon_path):
+                try:
+                    icon_pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                        path, 128, 128, True
+                    )
+                except Exception:
+                    def fallback():
+                        try:
+                            Gtk.Window.set_default_icon_from_file(path)
+                        except Exception:
+                            pass
+                    GLib.idle_add(fallback)
+                    return
+                GLib.idle_add(Gtk.Window.set_default_icon, icon_pixbuf)
+
+            threading.Thread(
+                target=load_default_icon,
+                daemon=True,
+                name="linuxtoys-default-icon",
+            ).start()
         else:
             print("Warning: App icon not found (linuxtoys.svg)")
     except Exception as e:

@@ -1975,11 +1975,21 @@ class NavCtl:
         # create_header hides for the main menu). Utility/search code can continue
         # to manage this object independently.
         main_vbox = self.get_child()
+        if (
+            getattr(self, "_root_header_translations", None) is self.translations
+            and getattr(self, "header_widget", None) is not None
+            and self.header_widget.get_parent() is main_vbox
+        ):
+            # Same locale and parent: the header was created in this state.
+            # Rebuilding it on every return to the main menu is pure GTK churn.
+            self.header_widget.hide()
+            return
         if self.header_widget.get_parent() is main_vbox:
             main_vbox.remove(self.header_widget)
         self.header_widget.destroy()
 
         self.header_widget = header.create_header(self.translations)
+        self._root_header_translations = self.translations
         # Root Categories intentionally has no external header. Keep this widget
         # available for legacy callers without allowing recursive show_all() to
         # resurrect it and reserve a strip above the main menu.

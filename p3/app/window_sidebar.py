@@ -180,7 +180,6 @@ class SidebarCtl:
 
     def _append_sidebar_entry(self, info, depth, entries, used_keys, ancestors):
         """Append one row plus its descendants, preserving the real tree path."""
-        children = self._sidebar_subcategories(info, depth)
         base_key = self._sidebar_entry_key(info)
         key = base_key
         suffix = 0
@@ -188,12 +187,30 @@ class SidebarCtl:
             suffix += 1
             key = f"{base_key}~{suffix}"
         used_keys.add(key)
-        expanded = bool(children) and key in self._sidebar_expanded_keys
+
+        # Collapsed branches only need to advertise whether an expandable row
+        # exists; parsing every child category-info.txt on startup cost a
+        # noticeable GTK burst. Load child metadata only for expanded branches.
+        children = None
+        if depth >= SIDEBAR_MAX_DEPTH:
+            has_children = False
+        elif package_sources.is_other_packages_category(info):
+            children = self._sidebar_subcategories(info, depth)
+            has_children = bool(children)
+        else:
+            path = str(info.get("path", "") or "")
+            has_children = parser.category_has_visible_subcategories(path)
+        expanded = has_children and key in self._sidebar_expanded_keys
+        if expanded and children is None:
+            children = self._sidebar_subcategories(info, depth)
+            has_children = bool(children)
+            expanded = has_children
+
         entries.append({
             "info": info,
             "depth": depth,
             "key": key,
-            "has_children": bool(children),
+            "has_children": has_children,
             "expanded": expanded,
             "ancestors": tuple(ancestors),
         })
