@@ -74,6 +74,7 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
         self.parent_window = parent
         self._filter_query = ""
         self._keyed_entries = []
+        self._row_states = {}
         self._loaded = False
         self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -98,15 +99,20 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
         if not cache.is_populated:
             self._loaded = False
             self._keyed_entries = []
+            self._row_states = {}
             gui_rs.reconcile_list_rows(self.content, state="loading")
             self.show_all()
             return
 
-        cache.refresh_removable_cache()
-        installed = [
-            info for info in cache.get_all_scripts()
-            if cache.is_script_removable(info)
-        ]
+        get_removable = getattr(cache, "get_removable_scripts", None)
+        if callable(get_removable):
+            installed = get_removable()
+        else:
+            cache.refresh_removable_cache()
+            installed = [
+                info for info in cache.get_all_scripts()
+                if cache.is_script_removable(info)
+            ]
 
         snapshot = installed_packages.snapshot()
         flatpak_ids = snapshot.get("flatpak", {}).keys()
@@ -130,12 +136,20 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
         # External packages installed through the package view have no catalog
         # entry backing them. Their registry transactions record a package-file
         # or AppImage install, so surface them here to stay removable.
-        known_registry_names = {
-            str(item.get("registry_name") or item.get("name") or "").strip()
-            for item in cache.get_all_scripts()
-        }
-        known_registry_names.discard("")
-        for registry_name in registry_utils.get_local_package_entries():
+        local_packages = registry_utils.get_local_package_entries()
+        if local_packages:
+            get_registry_names = getattr(cache, "get_registry_names", None)
+            if callable(get_registry_names):
+                known_registry_names = get_registry_names()
+            else:
+                known_registry_names = {
+                    str(item.get("registry_name") or item.get("name") or "").strip()
+                    for item in cache.get_all_scripts()
+                }
+                known_registry_names.discard("")
+        else:
+            known_registry_names = ()
+        for registry_name in local_packages:
             if registry_name in known_registry_names:
                 continue
             info = {
@@ -166,9 +180,16 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
                 installed.append(info)
 
         installed.sort(key=lambda info: str(info.get("name", "")).casefold())
-        self._keyed_entries = [
-            (self._stable_key(info), info) for info in installed
-        ]
+        keyed_entries = []
+        seen_keys = set()
+        for info in installed:
+            key = self._stable_key(info)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            keyed_entries.append((key, info))
+        self._keyed_entries = keyed_entries
+        self._row_states = {}
         self._loaded = True
         self._render_entries()
 
@@ -215,7 +236,7 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
         specs = [self._row_spec(info, key) for key, info in keyed]
         rows = gui_rs.reconcile_list_rows(self.content, specs)
         for key, info in keyed:
-            self._bind_row(rows[key], info)
+            self._bind_row(rows[key], info, key)
 
         self.show_all()
 
@@ -236,7 +257,79 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
             str(info.get("repo", "")).casefold(),
         )
 
-    def _bind_row(self, row, info):
+    def _state_for(self, info, key):
+        """Return the per-row derived removal state, computing it only once.
+
+        Dependency checks, Homebrew graph walks, queue snapshots and launch
+        eligibility are all independent of search filtering; rebuilding them
+        on every render made typing in the installed search field sluggish.
+        """
+        state = self._row_states.get(key)
+        if state is not None:
+            return state
+
+        translations = self.parent_window.translations
+        icon_value = str(info.get("icon") or "application-x-executable")
+        icon_path = ""
+        icon_name = icon_value
+        if os.path.isabs(icon_value) and os.path.isfile(icon_value):
+            # AppStream may use any image format supported by GdkPixbuf,
+            # including JXL on current Arch/CachyOS catalogs.
+            icon_path = icon_value
+            icon_name = "application-x-executable"
+        elif "/" not in icon_value and icon_value.lower().endswith((".png", ".svg", ".webp")):
+            path = get_icon_path(icon_value)
+            if path and os.path.isfile(path):
+                icon_path = path
+                icon_name = "application-x-executable"
+
+        homebrew = installed_packages.homebrew_dependency_details(info)
+        blockers = installed_packages.dependency_blockers(
+            info, homebrew_details=homebrew
+        )
+        pending = nix_queue.removal_pending(info)
+        homebrew_blocked = bool((homebrew or {}).get("dependents"))
+        queue_tooltip = translations.get(
+            "queue_tooltip_active",
+            "Operations are waiting in the queue",
+        )
+        remove_tooltip = translations.get(
+            "term_view_remove", "Remove installed components"
+        )
+        if blockers:
+            if homebrew_blocked:
+                tooltip = translations.get(
+                    "homebrew_dependency_block_button_tooltip",
+                    "Removal blocked: other installed Homebrew packages depend on this one",
+                )
+            else:
+                tooltip = translations.get(
+                    "dependency_block_button_tooltip",
+                    "Removal blocked: installed software still depends on this feature",
+                )
+        elif pending:
+            tooltip = queue_tooltip
+        else:
+            tooltip = remove_tooltip
+
+        state = {
+            "icon_path": icon_path,
+            "icon_name": icon_name,
+            "launch": bool(
+                info.get("is_appstream_entry")
+                and self.parent_window._can_launch_appstream_app(info)
+            ),
+            "pending": pending,
+            "sensitive": not blockers or homebrew_blocked,
+            "queue_mode": pending and not blockers,
+            "tooltip": tooltip,
+            "spec_tooltip": queue_tooltip if pending else remove_tooltip,
+        }
+        self._row_states[key] = state
+        return state
+
+    def _bind_row(self, row, info, key):
+        state = self._state_for(info, key)
         launch = gui_rs.card_child(row, "linuxtoys-list-row-launch")
         if launch is not None:
             launch.set_tooltip_text(
@@ -248,36 +341,9 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
             # Dependency protection overlay: the row stays listed as installed,
             # and removal is switched off while dependents exist. Homebrew
             # formula blocks stay clickable so the reason can be explained.
-            blockers = installed_packages.dependency_blockers(info)
-            pending = nix_queue.removal_pending(info)
-            homebrew_blocked = bool(
-                (
-                    installed_packages.homebrew_dependency_details(info) or {}
-                ).get("dependents")
-            )
-            # Homebrew dependency blocks stay clickable so the user can read
-            # the reason and the packages that need the formula.
-            action.set_sensitive(not blockers or homebrew_blocked)
-            self._set_action_mode(action, pending and not blockers)
-            if blockers:
-                action.set_tooltip_text(
-                    installed_packages.dependency_block_tooltip(
-                        info, self.parent_window.translations
-                    )
-                )
-            elif pending:
-                action.set_tooltip_text(
-                    self.parent_window.translations.get(
-                        "queue_tooltip_active",
-                        "Operations are waiting in the queue",
-                    )
-                )
-            else:
-                action.set_tooltip_text(
-                    self.parent_window.translations.get(
-                        "term_view_remove", "Remove installed components"
-                    )
-                )
+            action.set_sensitive(state["sensitive"])
+            self._set_action_mode(action, state["queue_mode"])
+            action.set_tooltip_text(state["tooltip"])
             action.connect("clicked", self._remove, info)
 
     @staticmethod
@@ -303,47 +369,20 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
             context.add_class("queue-remove")
 
     def _row_spec(self, info, key):
-        icon_value = str(info.get("icon") or "application-x-executable")
-        icon_path = ""
-        icon_name = icon_value
-        if os.path.isabs(icon_value) and os.path.isfile(icon_value):
-            # AppStream may use any image format supported by GdkPixbuf,
-            # including JXL on current Arch/CachyOS catalogs.
-            icon_path = icon_value
-            icon_name = "application-x-executable"
-        elif "/" not in icon_value and icon_value.lower().endswith((".png", ".svg", ".webp")):
-            path = get_icon_path(icon_value)
-            if path and os.path.isfile(path):
-                icon_path = path
-                icon_name = "application-x-executable"
-
-        launch = bool(
-            info.get("is_appstream_entry")
-            and self.parent_window._can_launch_appstream_app(info)
-        )
-        queue_action = nix_queue.removal_pending(info)
+        state = self._state_for(info, key)
         return {
             "key": key,
             "name": str(info.get("name", "")),
             "secondary": "",
             "secondary_visible": False,
-            "icon_path": icon_path,
-            "icon_name": icon_name,
+            "icon_path": state["icon_path"],
+            "icon_name": state["icon_name"],
             "status_icon": "",
             "spinner": False,
-            "launch": launch,
+            "launch": state["launch"],
             "action_kind": 2,
-            "destructive_action": not queue_action,
-            "action_tooltip": (
-                self.parent_window.translations.get(
-                    "queue_tooltip_active",
-                    "Operations are waiting in the queue",
-                )
-                if queue_action
-                else self.parent_window.translations.get(
-                    "term_view_remove", "Remove installed components"
-                )
-            ),
+            "destructive_action": not state["pending"],
+            "action_tooltip": state["spec_tooltip"],
             "embedded": True,
         }
 

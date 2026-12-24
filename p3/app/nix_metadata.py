@@ -68,6 +68,8 @@ _MERGE_IDENTITIES_CACHE = {"packages": None, "value": None}
 _IDENTITY_FINGERPRINT_CACHE = {"identities": None, "value": None}
 _BONUS_MAP_CACHE = {"packages": None, "value": None}
 _BONUS_FINGERPRINT_CACHE = {"bonuses": None, "value": None}
+_CATEGORY_MAP_CACHE = {"payload": None, "value": None}
+_CATEGORY_FINGERPRINT_CACHE = {"categories": None, "value": None}
 _DETAIL_LOCKS = {}
 
 PREFETCH_WORKERS = 2
@@ -347,14 +349,21 @@ def index_available():
 
 def index_category_map():
     """Return ``attr -> Nix Software API category`` for categorized packages."""
-    categories = _load_index_payload().get("categories")
+    payload = _load_index_payload()
+    cached = _CATEGORY_MAP_CACHE
+    if cached["payload"] is payload and cached["value"] is not None:
+        return cached["value"]
+    categories = payload.get("categories")
     if not isinstance(categories, dict):
-        return {}
-    return {
-        str(attr): str(category)
-        for attr, category in categories.items()
-        if str(attr).strip() and str(category).strip()
-    }
+        value = {}
+    else:
+        value = {
+            str(attr): str(category)
+            for attr, category in categories.items()
+            if str(attr).strip() and str(category).strip()
+        }
+    cached.update(payload=payload, value=value)
+    return value
 
 
 def index_bonus_map():
@@ -482,15 +491,20 @@ def index_category_fingerprint(categories=None):
     """Stable digest of the API category map, used in catalog cache keys."""
     if categories is None:
         categories = index_category_map()
+    cached = _CATEGORY_FINGERPRINT_CACHE
+    if cached["categories"] is categories:
+        return cached["value"]
     payload = json.dumps(
         categories,
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
     )
-    return hashlib.sha256(
+    value = hashlib.sha256(
         payload.encode("utf-8", "surrogatepass")
     ).hexdigest()
+    cached.update(categories=categories, value=value)
+    return value
 
 
 def _module_display_name(value):

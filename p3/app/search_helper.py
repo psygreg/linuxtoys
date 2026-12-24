@@ -83,6 +83,9 @@ class ScriptCache:
         self.is_containerized = is_containerized()
         self._removable_cache = {}  # script_path -> bool
         self._removable_state_key = None  # signature the cache was built from
+        self._removable_scripts_cache = []  # cached removable entries
+        self._removable_scripts_state_key = None
+        self._registry_names_cache = None
         self.generation = 0  # Explicit content generation for derived search indexes
 
     def populate(self, translations=None):
@@ -98,6 +101,8 @@ class ScriptCache:
 
         self.scripts = []
         self._removable_cache = {}
+        self._removable_scripts_cache = []
+        self._removable_scripts_state_key = None
         scripts_dir = parser.SCRIPTS_DIR
 
         self._collect_scripts_from_directory(scripts_dir, translations)
@@ -113,6 +118,7 @@ class ScriptCache:
             self._collect_scripts_from_directory(local_scripts_dir, translations)
 
         self._populate_removable_cache()
+        self._registry_names_cache = None
 
         self.is_populated = True
         self.generation += 1
@@ -129,6 +135,8 @@ class ScriptCache:
 
         self.scripts = []
         self._removable_cache = {}
+        self._removable_scripts_cache = []
+        self._removable_scripts_state_key = None
         seen = set()
 
         def add_item(item):
@@ -150,6 +158,7 @@ class ScriptCache:
                 add_item(item)
 
         self._populate_removable_cache()
+        self._registry_names_cache = None
         self.is_populated = True
         self.generation += 1
         self._mark_removable_state_current()
@@ -208,6 +217,18 @@ class ScriptCache:
     def get_all_scripts(self):
         """Get all cached scripts."""
         return self.scripts.copy()
+
+    def get_registry_names(self):
+        """Return the cached set of registry/display names used by the catalog."""
+        if self._registry_names_cache is None:
+            self._registry_names_cache = frozenset(
+                name for name in (
+                    str(info.get("registry_name") or info.get("name") or "").strip()
+                    for info in self.scripts
+                )
+                if name
+            )
+        return self._registry_names_cache
 
     @staticmethod
     def _is_registered(script_info, executed_names):
@@ -313,17 +334,26 @@ class ScriptCache:
         script's revert header while browsing categories or search results.
         """
         executed_names = _get_executed_script_names()
-        self._removable_cache = {
-            script_info.get("path", ""): self._compute_removable_state(
-                script_info, executed_names
-            )
-            for script_info in self.scripts
-            if script_info.get("path")
-        }
+        removable_cache = {}
+        removable_scripts = []
+        for script_info in self.scripts:
+            state = self._compute_removable_state(script_info, executed_names)
+            script_path = script_info.get("path", "")
+            if script_path:
+                removable_cache[script_path] = state
+            if state:
+                removable_scripts.append(script_info)
+        self._removable_cache = removable_cache
+        self._removable_scripts_cache = removable_scripts
+        self._removable_scripts_state_key = None
 
     def _mark_removable_state_current(self):
         """Record the state signature the removable cache now reflects."""
         self._removable_state_key = self._removable_state_signature()
+        self._removable_scripts_state_key = (
+            self.generation,
+            self._removable_state_key,
+        )
 
     def refresh_removable_cache(self):
         """
@@ -337,6 +367,20 @@ class ScriptCache:
             return
         self._populate_removable_cache()
         self._removable_state_key = state_key
+        self._removable_scripts_state_key = (self.generation, state_key)
+
+    def get_removable_scripts(self):
+        """Return cached scripts that can currently be removed."""
+        self.refresh_removable_cache()
+        state_key = (self.generation, self._removable_state_key)
+        if self._removable_scripts_state_key != state_key:
+            self._removable_scripts_cache = [
+                script_info
+                for script_info in self.scripts
+                if self.is_script_removable(script_info)
+            ]
+            self._removable_scripts_state_key = state_key
+        return self._removable_scripts_cache.copy()
 
     def is_script_removable(self, script_info):
         script_path = script_info.get("path", "")
@@ -362,6 +406,8 @@ class ScriptCache:
         # a direct registry-based computation instead of returning stale data.
         self._removable_cache.pop(script_path, None)
         self._removable_cache[script_path] = self.is_script_removable(script_info)
+        self._removable_scripts_cache = []
+        self._removable_scripts_state_key = None
 
     def invalidate(self):
         """Invalidate the cache, forcing repopulation on next use."""
@@ -369,6 +415,9 @@ class ScriptCache:
         self.scripts = []
         self._removable_cache = {}
         self._removable_state_key = None
+        self._removable_scripts_cache = []
+        self._removable_scripts_state_key = None
+        self._registry_names_cache = None
         self.generation += 1
 
     def refresh_for_translations(self, translations):

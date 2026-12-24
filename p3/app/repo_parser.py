@@ -22,6 +22,7 @@ from . import api_compat, architecture
 # those consumers do not repeatedly walk and decode the same repository tree.
 _REPO_CACHE_LOCK = threading.RLock()
 _REPO_ENTRIES_CACHE = {}
+_OVERLAY_CACHE = {}
 _MONETARY_LOCALE_CACHE = None
 
 
@@ -33,6 +34,7 @@ def clear_runtime_caches():
     """Drop parser memoization after an in-process repository/source refresh."""
     with _REPO_CACHE_LOCK:
         _REPO_ENTRIES_CACHE.clear()
+        _OVERLAY_CACHE.clear()
         global _MONETARY_LOCALE_CACHE
         _MONETARY_LOCALE_CACHE = None
     # Display names resolve through the repo lists; they must not outlive them.
@@ -565,10 +567,62 @@ def load_appstream_overlays(scripts_dir, list_paths=None):
     list in their record they only apply on x86_64 hosts, and an aarch64 host
     installs the plain AppStream app without the overlay.
     """
-    if list_paths is None:
-        list_paths = _get_repo_list_paths(scripts_dir)
-
+    dev_mode = is_dev_mode_enabled()
     host_arch = architecture.host().value
+    scan_shortcut = False
+    if list_paths is None:
+        if not dev_mode:
+            runtime_key = (
+                os.path.realpath(scripts_dir),
+                host_arch,
+                api_compat.unsafe_functions(),
+                None,
+            )
+            with _REPO_CACHE_LOCK:
+                cached = _OVERLAY_CACHE.get(runtime_key)
+                if cached is not None:
+                    return dict(cached)
+            scan_shortcut = True
+        json_paths, _, signatures = _scan_repo_tree(scripts_dir)
+        list_paths = list(json_paths)
+    else:
+        list_paths = list(list_paths)
+        signatures = ()
+
+    if dev_mode:
+        sig_map = {str(path): sig for path, sig in signatures}
+        path_keys = []
+        for path in list_paths:
+            text = str(path)
+            signature = sig_map.get(text)
+            if signature is None and not sig_map:
+                signature = _file_signature(text)
+            path_keys.append((text, signature))
+        runtime_key = (
+            os.path.realpath(scripts_dir),
+            host_arch,
+            api_compat.unsafe_functions(),
+            tuple(path_keys),
+        )
+    elif scan_shortcut:
+        runtime_key = (
+            os.path.realpath(scripts_dir),
+            host_arch,
+            api_compat.unsafe_functions(),
+            None,
+        )
+    else:
+        runtime_key = (
+            os.path.realpath(scripts_dir),
+            host_arch,
+            api_compat.unsafe_functions(),
+            tuple(str(path) for path in list_paths),
+        )
+    with _REPO_CACHE_LOCK:
+        cached = _OVERLAY_CACHE.get(runtime_key)
+        if cached is not None:
+            return dict(cached)
+
     overlays = {}
     for path in list_paths:
         for entry in _load_json_entries(path):
@@ -668,6 +722,9 @@ def load_appstream_overlays(scripts_dir, list_paths=None):
             # Deterministic list order: the first valid declaration wins.
             overlays.setdefault(appstream_id, overlay)
 
+    with _REPO_CACHE_LOCK:
+        _OVERLAY_CACHE.clear()
+        _OVERLAY_CACHE[runtime_key] = dict(overlays)
     return overlays
 
 

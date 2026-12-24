@@ -1081,12 +1081,14 @@ def provider_has_transaction(script_info):
     )
 
 
-def dependency_blockers(script_info):
+def dependency_blockers(script_info, homebrew_details=None):
     """Return human-readable reasons blocking removal of a feature.
 
     The empty list means removal is safe. Blockers are computed from the live
     installed-packages snapshot plus the Action Registry, so they reflect both
-    installs made through LinuxToys and observed ones.
+    installs made through LinuxToys and observed ones. Callers that already
+    resolved the Homebrew details for this entry can pass them to avoid a
+    second dependency-graph lookup.
     """
     blockers = []
     source = str((script_info or {}).get("appstream_source") or "").strip()
@@ -1122,7 +1124,11 @@ def dependency_blockers(script_info):
             }
             blockers.append(labels[provider])
 
-    homebrew = homebrew_dependency_details(script_info)
+    homebrew = (
+        homebrew_details
+        if homebrew_details is not None
+        else homebrew_dependency_details(script_info)
+    )
     if homebrew and homebrew.get("dependents"):
         dependents = homebrew["dependents"]
         blockers.append(

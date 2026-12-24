@@ -464,6 +464,21 @@ def _reverse_dependencies(formulae):
     return reverse
 
 
+_REVERSE_DEPENDENCY_CACHE = {"graph": None, "reverse": {}}
+_DEPENDENCY_DETAILS_CACHE = {"graph": None, "values": {}}
+
+
+def _reverse_dependencies_for(graph):
+    """Return the reverse dependency map for a loaded graph, memoized per graph."""
+    cached = _REVERSE_DEPENDENCY_CACHE
+    if cached["graph"] is graph:
+        return cached["reverse"]
+    reverse = _reverse_dependencies(graph.get("formulae") or {})
+    cached["graph"] = graph
+    cached["reverse"] = reverse
+    return reverse
+
+
 def _dependency_chains(start, formulae, reverse):
     """Shortest dependency paths from *start* up to top-level formulae."""
     chains = []
@@ -503,7 +518,15 @@ def dependency_details(package):
     if record is None:
         return None
 
-    reverse = _reverse_dependencies(formulae)
+    details_cache = _DEPENDENCY_DETAILS_CACHE
+    if details_cache["graph"] is not graph:
+        details_cache["graph"] = graph
+        details_cache["values"] = {}
+    cached = details_cache["values"].get(key)
+    if cached is not None:
+        return cached
+
+    reverse = _reverse_dependencies_for(graph)
     dependents = sorted(reverse.get(key, ()), key=str.casefold)
     chains = []
     seen_chains = set()
@@ -513,13 +536,15 @@ def dependency_details(package):
             if token not in seen_chains:
                 seen_chains.add(token)
                 chains.append(chain)
-    return {
+    result = {
         "package": str(record.get("name") or name),
         "full_name": str(record.get("full_name") or record.get("name") or name),
         "installed_on_request": bool(record.get("installed_on_request")),
         "dependents": dependents,
         "chains": chains,
     }
+    details_cache["values"][key] = result
+    return result
 
 
 def materialize_install(info):
