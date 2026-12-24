@@ -3579,7 +3579,27 @@ class AppWindow(
                 GLib.idle_add(self._show_ostree_deployment_warning)
 
     def _deferred_check_ostree_deployments_on_startup(self):
-        self._check_ostree_deployments_on_startup()
+        """Run the rpm-ostree probe off the GTK thread.
+
+        ``rpm-ostree status`` can take several hundred milliseconds and the
+        timer lands right as the startup roll fade finishes. Blocking the main
+        loop here freezes the freshly revealed main menu, so the probe runs on
+        a worker and only the resulting warning dialog is queued back to GTK.
+        """
+
+        def worker():
+            try:
+                self._check_ostree_deployments_on_startup()
+            except Exception as error:
+                logger.warning(
+                    "Could not check pending ostree deployments: %s", error
+                )
+
+        threading.Thread(
+            target=worker,
+            daemon=True,
+            name="linuxtoys-ostree-deployment-check",
+        ).start()
         return False
 
     def _show_ostree_deployment_warning(self):

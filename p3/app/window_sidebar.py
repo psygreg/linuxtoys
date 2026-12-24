@@ -311,13 +311,16 @@ class SidebarCtl:
 
     def _sidebar_rows_visible_preferred(self):
         """Whether sidebar rows are worth rebuilding during navigation."""
-        if getattr(self, "_sidebar_preferred", False):
-            return True
         revealer = getattr(self, "_sidebar_revealer", None)
         try:
-            return bool(revealer is not None and revealer.get_reveal_child())
+            if revealer is not None and revealer.get_reveal_child():
+                return True
         except Exception:
+            pass
+        if not getattr(self, "_sidebar_preferred", False):
             return False
+        width = self._sidebar_window_width()
+        return width == 0 or width >= SIDEBAR_MIN_WINDOW_WIDTH
 
     def _sidebar_refresh_deferred(self):
         """Mark hidden sidebar rows stale instead of parsing on a category click."""
@@ -398,6 +401,13 @@ class SidebarCtl:
             not getattr(self, "_sidebar_ready", True)
             or getattr(self, "_sidebar_rows_dirty", False)
         ):
+            # The startup publication eagerly calls this; building the drawer
+            # while it is hidden (or too narrow to show) adds a native GTK
+            # burst before the menu fades in. Keep the rows stale and build
+            # them when the drawer actually opens.
+            if not self._sidebar_rows_visible_preferred():
+                self._sidebar_rows_dirty = True
+                return None
             self._refresh_sidebar_rows()
         return None
 
@@ -725,6 +735,19 @@ class SidebarCtl:
         excluded = self._main_stack_view_excluded()
         open_allowed = width_ok and not excluded and self._sidebar_preferred
 
+        # A drawer restored as preferred may not have been built yet if the
+        # window was too narrow at startup; build its rows before it opens.
+        # During the startup transition the parser-publication idle owns the
+        # initial build (with the category cache available); later openings
+        # rebuild here first so the drawer never reveals an empty box.
+        if (
+            open_allowed
+            and width > 0
+            and getattr(self, "_categories_startup_transition_complete", True)
+            and not self._sidebar_revealer.get_reveal_child()
+        ):
+            self._ensure_sidebar_rows()
+
         # set_active() re-enters the toggle handler; flag the sync so the
         # programmatic state write never overwrites the stored preference.
         self._sidebar_updating = True
@@ -744,8 +767,8 @@ class SidebarCtl:
     def _on_sidebar_toggle_clicked(self, button):
         if getattr(self, "_sidebar_updating", False):
             return  # programmatic sync from _apply_sidebar_state, not a user action
-        self._ensure_sidebar_rows()
         self._sidebar_preferred = bool(button.get_active())
+        self._ensure_sidebar_rows()
         self._save_window_state()
         self._apply_sidebar_state()
 

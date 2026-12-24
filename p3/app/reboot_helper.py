@@ -89,7 +89,11 @@ def check_ostree_pending_deployments():
     try:
         # Run rpm-ostree status and capture output
         result = subprocess.run(
-            ["rpm-ostree", "status"], capture_output=True, text=True, check=True
+            ["rpm-ostree", "status"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=15,
         )
 
         # Look for deployment entries and check if the first one is not booted
