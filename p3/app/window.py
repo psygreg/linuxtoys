@@ -2645,9 +2645,12 @@ class AppWindow(
         if local_package_view is not None and hasattr(local_package_view, "refresh_install_state"):
             local_package_view.refresh_install_state()
 
-        installed_view = self.main_stack.get_child_by_name("installed_features")
-        if installed_view is not None and hasattr(installed_view, "refresh"):
-            installed_view.refresh()
+        # Rebuilding a hidden Installed Features view wastes GTK work on every
+        # background package observation; it refreshes when it is next opened.
+        if self.main_stack.get_visible_child_name() == "installed_features":
+            installed_view = self.main_stack.get_child_by_name("installed_features")
+            if installed_view is not None and hasattr(installed_view, "refresh"):
+                installed_view.refresh()
         if self._utility_sidebar_active_kind() == "installed_features":
             view = self._utility_sidebar_get_view()
             if view is not None and hasattr(view, "refresh"):

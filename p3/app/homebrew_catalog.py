@@ -116,13 +116,6 @@ def fingerprint():
     return json.dumps([executable, linux_arch(), snapshot, popularity], separators=(",", ":"))
 
 
-def _valid_rows(rows):
-    return isinstance(rows, list) and bool(rows) and all(
-        isinstance(row, dict) and isinstance(row.get("name"), str)
-        and bool(row["name"].strip()) for row in rows
-    )
-
-
 def valid_snapshot():
     """Validate cached metadata on a worker, including empty/corrupt snapshots."""
     global _VALIDATED_SNAPSHOT
@@ -192,8 +185,7 @@ def load_or_refresh(force=False):
                     data = response.read(MAX_BYTES + 1)
                 if len(data) > MAX_BYTES:
                     raise ValueError("Homebrew metadata exceeds the size limit")
-                rows = json.loads(data)
-                if not _valid_rows(rows):
+                if not _catalog_rs.validate_homebrew_payload(data):
                     raise ValueError("Invalid Homebrew formula metadata")
                 if not enabled():
                     return None

@@ -27,9 +27,9 @@ if not __package__:
     # shared policy modules stay importable in every direct-execution mode.
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from app.atomic_io import atomic_write_bytes
+    from app.atomic_io import atomic_write_bytes, atomic_write_json
 else:
-    from .atomic_io import atomic_write_bytes
+    from .atomic_io import atomic_write_bytes, atomic_write_json
 
 FEED_URL = "https://appimage.github.io/feed.json"
 # The hub serves per-app artwork under /database/<app>/...; the feed lists
@@ -781,18 +781,79 @@ def normalize(feed):
         })
     return result
 
-def load_or_refresh(path, *, force=False):
-    path = Path(path)
-    cached = None
-    if path.is_file():
-        try:
-            cached = json.loads(path.read_text(encoding="utf-8"))
-            if not force and time.time() - path.stat().st_mtime < REFRESH_SECONDS:
-                return normalize(cached)
-        except (OSError, ValueError, TypeError):
-            cached = None
+NORMALIZED_SCHEMA = 1
+
+
+def _normalized_cache_path(path: Path) -> Path | None:
+    """Return the processed-entries sidecar for the current raw feed file."""
     try:
-        request = Request(FEED_URL, headers={"User-Agent": "LinuxToys AppImage Catalog", "Accept": "application/json"})
+        stat = path.stat()
+    except OSError:
+        return None
+    signature = f"{stat.st_mtime_ns}-{stat.st_size}"
+    return path.with_name(
+        f"{path.stem}.v{NORMALIZED_SCHEMA}.normalized-{signature}.json"
+    )
+
+
+def _write_normalized_cache(path: Path, entries) -> Path | None:
+    """Persist processed entries so refreshes skip re-classifying the feed."""
+    target = _normalized_cache_path(path)
+    if target is None:
+        return None
+    try:
+        atomic_write_json(
+            target, entries, ensure_ascii=False, separators=(",", ":")
+        )
+    except OSError as exc:
+        logging.debug("Could not cache normalized AppImage entries: %s", exc)
+        return None
+    prefix = f"{path.stem}.v{NORMALIZED_SCHEMA}.normalized-"
+    try:
+        stale_files = list(path.parent.glob(prefix + "*.json"))
+    except OSError:
+        stale_files = []
+    for stale in stale_files:
+        if stale == target:
+            continue
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+    return target
+
+
+def _read_normalized_cache(target: Path | None):
+    if target is None or not target.is_file():
+        return None
+    try:
+        entries = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return None
+    return entries if isinstance(entries, list) else None
+
+
+def _cached_or_normalized(path: Path):
+    """Return (entries, sidecar) from the normalized sidecar or raw feed."""
+    target = _normalized_cache_path(path)
+    entries = _read_normalized_cache(target)
+    if entries is not None:
+        return entries, target
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    entries = normalize(raw)
+    return entries, _write_normalized_cache(path, entries)
+
+
+def _download_feed(path: Path):
+    """Fetch and normalize the feed, publishing raw and sidecar caches."""
+    try:
+        request = Request(
+            FEED_URL,
+            headers={
+                "User-Agent": "LinuxToys AppImage Catalog",
+                "Accept": "application/json",
+            },
+        )
         with urlopen(request, timeout=15) as response:
             payload = response.read(MAX_FEED_BYTES + 1)
         if len(payload) > MAX_FEED_BYTES:
@@ -802,15 +863,83 @@ def load_or_refresh(path, *, force=False):
         if not entries:
             raise ValueError("AppImage feed has no usable entries")
         atomic_write_bytes(path, payload)
+        _write_normalized_cache(path, entries)
         return entries
     except Exception as exc:
         logging.warning("AppImage community feed unavailable: %s", exc)
-        if cached is not None:
+        return None
+
+
+def normalized_entries_path(path, *, force=False) -> Path | None:
+    """Ensure the processed entries sidecar exists and return its path.
+
+    Catalog refreshes only need the path: the Rust generation parses the
+    sidecar off-GIL, so the expensive Python classifier does not run on every
+    refresh and no large Python object list is materialized.
+    """
+    path = Path(path)
+    cached_sidecar = None
+    if path.is_file():
+        try:
+            fresh = (
+                not force
+                and time.time() - path.stat().st_mtime < REFRESH_SECONDS
+            )
+        except OSError:
+            fresh = False
+        candidate = _normalized_cache_path(path)
+        valid_candidate = (
+            candidate is not None
+            and candidate.is_file()
+            and _read_normalized_cache(candidate) is not None
+        )
+        if fresh:
+            if valid_candidate:
+                return candidate
             try:
-                return normalize(cached)
-            except (ValueError, TypeError):
+                _entries, sidecar = _cached_or_normalized(path)
+                if sidecar is not None:
+                    return sidecar
+            except (OSError, ValueError, TypeError):
                 pass
-        return []
+        elif valid_candidate:
+            cached_sidecar = candidate
+    if _download_feed(path) is not None:
+        return _normalized_cache_path(path)
+    if cached_sidecar is not None:
+        return cached_sidecar
+    if path.is_file():
+        try:
+            _entries, sidecar = _cached_or_normalized(path)
+            return sidecar
+        except (OSError, ValueError, TypeError):
+            pass
+    return None
+
+
+def load_or_refresh(path, *, force=False):
+    path = Path(path)
+    if path.is_file():
+        try:
+            fresh = (
+                not force
+                and time.time() - path.stat().st_mtime < REFRESH_SECONDS
+            )
+            if fresh:
+                entries, _sidecar = _cached_or_normalized(path)
+                return entries
+        except (OSError, ValueError, TypeError):
+            pass
+    downloaded = _download_feed(path)
+    if downloaded is not None:
+        return downloaded
+    if path.is_file():
+        try:
+            entries, _sidecar = _cached_or_normalized(path)
+            return entries
+        except (OSError, ValueError, TypeError):
+            pass
+    return []
 
 MAX_APPIMAGE_BYTES = 4 * 1024 * 1024 * 1024
 

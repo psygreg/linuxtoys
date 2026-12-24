@@ -152,27 +152,61 @@ fn has_localized(m:&serde_json::Map<String,Value>,field:&str,lang:&str)->bool{
     let language=lang.replace('_',"-").split('-').next().unwrap_or("en").to_lowercase(); if language=="en" {return m.get("summary").and_then(Value::as_str).is_some_and(|s|!s.is_empty())}
     let Some(vals)=m.get(field).and_then(Value::as_object) else{return false}; locale_candidates(lang).iter().any(|c|vals.iter().any(|(k,v)|k.replace('_',"-").eq_ignore_ascii_case(&c.replace('_',"-"))&&!v.is_null()))
 }
-fn first_category(cands:&Value, exact:&std::collections::HashSet<String>, by:&std::collections::HashMap<String,Vec<String>>)->Option<String>{
-    for c in cands.as_array()? {let s=c.as_str()?.trim_matches('/'); if exact.contains(s){return Some(s.into())} if let Some(v)=by.get(s){if let Some(x)=v.first(){return Some(x.clone())}}} None
+struct CategoryIndex {
+    exact: std::collections::HashSet<String>,
+    by: std::collections::HashMap<String, Vec<String>>,
+}
+
+impl CategoryIndex {
+    fn from_paths(paths: &[String]) -> Self {
+        let mut exact = std::collections::HashSet::new();
+        let mut by: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+        for path in paths {
+            let path = path.replace('\\', "/").trim_matches('/').to_string();
+            if path.is_empty() || path == "lists" { continue; }
+            exact.insert(path.clone());
+            by.entry(path.rsplit('/').next().unwrap_or(&path).into()).or_default().push(path);
+        }
+        for values in by.values_mut() {
+            values.sort_by_key(|p| (p.matches('/').count(), p.clone()));
+        }
+        Self { exact, by }
+    }
+
+    fn first_str(&self, value: &str) -> Option<String> {
+        let s = value.trim_matches('/');
+        if self.exact.contains(s) { return Some(s.into()); }
+        self.by.get(s).and_then(|v| v.first()).cloned()
+    }
+}
+
+thread_local! {
+    /// Category resolution runs once per catalog entry; rebuilding the exact
+    /// set and suffix map for every entry was millions of allocations. The
+    /// cache is per thread because catalog builds can run on different workers.
+    static CATEGORY_INDEX_CACHE: std::cell::RefCell<Option<(Vec<String>, std::rc::Rc<CategoryIndex>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn category_index(paths: &[String]) -> std::rc::Rc<CategoryIndex> {
+    CATEGORY_INDEX_CACHE.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        if let Some((cached_paths, index)) = guard.as_ref() {
+            if cached_paths.as_slice() == paths {
+                return index.clone();
+            }
+        }
+        let index = std::rc::Rc::new(CategoryIndex::from_paths(paths));
+        *guard = Some((paths.to_vec(), index.clone()));
+        index
+    })
+}
+
+fn first_category(cands:&Value, index:&CategoryIndex)->Option<String>{
+    for c in cands.as_array()? { let Some(value)=c.as_str() else { continue }; if let Some(found)=index.first_str(value){ return Some(found) } } None
 }
 fn category_path_is_within_rs(path:&str, parent:&str)->bool{
     path==parent||path.strip_prefix(parent).is_some_and(|suffix|suffix.starts_with('/'))
-}
-/// Exact-path set + suffix index for the category resolvers, built once from
-/// the indexed category paths.
-fn category_index_maps(paths: &[String]) -> (std::collections::HashSet<String>, std::collections::HashMap<String, Vec<String>>) {
-    let mut exact = std::collections::HashSet::new();
-    let mut by: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
-    for path in paths {
-        let path = path.replace('\\', "/").trim_matches('/').to_string();
-        if path.is_empty() || path == "lists" { continue; }
-        exact.insert(path.clone());
-        by.entry(path.rsplit('/').next().unwrap_or(&path).into()).or_default().push(path);
-    }
-    for values in by.values_mut() {
-        values.sort_by_key(|p| (p.matches('/').count(), p.clone()));
-    }
-    (exact, by)
 }
 
 // libappstream's OARS level -> minimum-age table. Columns are none, mild,
@@ -427,19 +461,19 @@ fn component_category_is_gaming_rs(component: &serde_json::Map<String, Value>, c
 
 fn resolve_category_rs(cats:&Value, paths:&[String], cfg:&Value)->Option<String>{
     let set:std::collections::HashSet<&str>=cats.as_array()?.iter().filter_map(Value::as_str).collect();
-    let (exact, by)=category_index_maps(paths);
+    let index=category_index(paths);
     let o=cfg.as_object()?;
     let main_map=o.get("main").and_then(Value::as_object);
     let preferred_main=o.get("main_priority").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).find_map(|key|{
         if !set.contains(key){return None}
         let candidates=main_map?.get(key)?;
-        Some((key,first_category(candidates,&exact,&by)?))
+        Some((key,first_category(candidates,&index)?))
     });
 
     // Emulator is a useful refinement of a game/emulator category, but should
     // not defeat an unrelated, more specific Main category.
     if set.contains("Emulator"){
-        if let Some(category)=first_category(&serde_json::json!(["emu"]),&exact,&by){
+        if let Some(category)=index.first_str("emu"){
             let relevant=preferred_main.as_ref().map_or(true,|(key,parent)|{
                 *key=="Game"||*key=="Emulator"||category_path_is_within_rs(&category,parent)
             });
@@ -455,7 +489,7 @@ fn resolve_category_rs(cats:&Value, paths:&[String], cfg:&Value)->Option<String>
             let required:Option<Vec<&str>>=required.iter().map(Value::as_str).collect();
             let Some(required)=required else{continue};
             if required.is_empty()||!required.iter().all(|category|set.contains(category)){continue}
-            let Some(category)=first_category(destinations,&exact,&by) else{continue};
+            let Some(category)=first_category(destinations,&index) else{continue};
             let relevant=preferred_main.as_ref().map_or(true,|(main_key,main_path)|{
                 required.iter().any(|category|category==main_key)
                     ||category_path_is_within_rs(&category,main_path)
@@ -474,7 +508,7 @@ fn resolve_category_rs(cats:&Value, paths:&[String], cfg:&Value)->Option<String>
                 for key in priority.iter().filter_map(Value::as_str){
                     if !set.contains(key){continue}
                     let Some(candidates)=additional.get(key) else{continue};
-                    if let Some(category)=first_category(candidates,&exact,&by){
+                    if let Some(category)=first_category(candidates,&index){
                         if generic||category_path_is_within_rs(&category,&main_category){return Some(category)}
                     }
                 }
@@ -488,7 +522,7 @@ fn resolve_category_rs(cats:&Value, paths:&[String], cfg:&Value)->Option<String>
             for key in priority.iter().filter_map(Value::as_str){
                 if !set.contains(key){continue}
                 if let Some(candidates)=additional.get(key){
-                    if let Some(category)=first_category(candidates,&exact,&by){return Some(category)}
+                    if let Some(category)=first_category(candidates,&index){return Some(category)}
                 }
             }
         }
@@ -505,16 +539,16 @@ fn resolve_component_category_rs(component:&serde_json::Map<String,Value>, paths
                 .map(str::trim)
                 .filter(|value|!value.is_empty())
             {
-                let (exact, by) = category_index_maps(paths);
-                if let Some(category) = first_category(&serde_json::json!([destination]), &exact, &by) { return Some(category) }
+                let index = category_index(paths);
+                if let Some(category) = index.first_str(destination) { return Some(category) }
             }
         }
     }
     if component.get("source").and_then(Value::as_str) == Some("homebrew") { return Some("homebrew".into()); }
     if component.get("source").and_then(Value::as_str) == Some("nix") {
         if let Some(category)=component.get("nix_category").and_then(Value::as_str).filter(|value|!value.is_empty()) {
-            let (exact, by) = category_index_maps(paths);
-            if let Some(category) = first_category(&serde_json::json!([category]), &exact, &by) { return Some(category) }
+            let index = category_index(paths);
+            if let Some(category) = index.first_str(category) { return Some(category) }
         }
         // Merged Nix cards borrow the group's AppStream categories while the
         // install identity stays Nix. Honour those categories instead of
@@ -568,7 +602,7 @@ fn adapt_appstream_maps_values_with_policy(components:Vec<serde_json::Map<String
         }
         out.push(Value::Object(e));
     }
-    out.sort_by_key(|x|x.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase());out
+    out.sort_by_cached_key(|x|x.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase());out
 }
 
 fn source_option_key_rs(item: &serde_json::Map<String, Value>) -> String {
@@ -1523,7 +1557,21 @@ fn collapse_source_groups_rs(components:Vec<serde_json::Map<String,Value>>,paths
         split
     }else{groups};
     let mut out=pass;
-    for (_,raw) in groups {let mut group=if by_name_pass{expand_source_group_rs(&raw)}else{raw};if let Some(l)=locked_system_flatpak_rs(&group,locks){out.push(l);continue}
+    for (_,raw) in groups {
+        let mut group=if by_name_pass && !(raw.len()==1 && raw[0].get("_source_alternatives").is_none()){expand_source_group_rs(&raw)}else{raw};
+        // A one-provider group needs no source merging or option metadata.
+        // Most catalog rows take this path; skipping the per-source clones and
+        // enrichment keeps the full catalog build well off the UI.
+        if group.len()==1 {
+            let mut single=group.pop().unwrap();
+            if by_name_pass {
+                single.remove("_source_alternatives");
+                single.remove("_source_recommended");
+            }
+            out.push(single);
+            continue;
+        }
+        if let Some(l)=locked_system_flatpak_rs(&group,locks){out.push(l);continue}
         let mut flat:Vec<_>=group.iter().filter(|m|m.get("source").and_then(Value::as_str)==Some("flatpak")).cloned().collect();let natives:Vec<_>=group.iter().filter(|m|m.get("source").and_then(Value::as_str).unwrap_or("native")=="native").cloned().collect();let snaps:Vec<_>=group.iter().filter(|m|m.get("source").and_then(Value::as_str)==Some("snap")).cloned().collect();let appimages:Vec<_>=group.iter().filter(|m|m.get("source").and_then(Value::as_str)==Some("appimage")).cloned().collect();let mut nixes:Vec<_>=group.iter().filter(|m|m.get("source").and_then(Value::as_str)==Some("nix")).cloned().collect();
         // On NixOS the system scope is the native install; elsewhere user-scope
         // Home Manager is the least invasive default.
@@ -1641,6 +1689,26 @@ fn parse_xml_tree(data: &[u8]) -> Result<XmlNode, String> {
             }
             Ok(Event::Text(e)) => { if let Some(node)=stack.last_mut() { if let Ok(t)=e.xml_content() { node.parts.push(XmlPart::Text(t.into_owned())); } } }
             Ok(Event::CData(e)) => { if let Some(node)=stack.last_mut() { if let Ok(t)=e.decode() { node.parts.push(XmlPart::Text(t.into_owned())); } } }
+            Ok(Event::GeneralRef(e)) => {
+                // quick-xml 0.38 splits &entity; references into their own
+                // events; keeping them in the text stream preserves URLs and
+                // description markup from AppStream catalogs.
+                let resolved = match e.resolve_char_ref() {
+                    Ok(Some(ch)) => ch.to_string(),
+                    _ => match e.decode().ok().as_deref() {
+                        Some("amp") => "&".to_string(),
+                        Some("lt") => "<".to_string(),
+                        Some("gt") => ">".to_string(),
+                        Some("quot") => "\"".to_string(),
+                        Some("apos") => "'".to_string(),
+                        Some(other) => format!("&{};", other),
+                        None => String::new(),
+                    },
+                };
+                if let Some(node)=stack.last_mut() {
+                    if !resolved.is_empty() { node.parts.push(XmlPart::Text(resolved)); }
+                }
+            }
             Ok(Event::End(_)) => {
                 if let Some(node)=stack.pop() {
                     if let Some(parent)=stack.last_mut() { parent.parts.push(XmlPart::Child(node)); } else { root=Some(node); }
@@ -1898,6 +1966,478 @@ fn normalize_native_payload_rs(mut m: serde_json::Map<String, Value>) -> Option<
     Some(out)
 }
 
+
+fn escape_markup_text(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn escape_markup_attr(value: &str) -> String {
+    escape_markup_text(value).replace('"', "&quot;")
+}
+
+fn xml_children_markup(node: &XmlNode, out: &mut String) {
+    for part in &node.parts {
+        match part {
+            XmlPart::Text(text) => out.push_str(&escape_markup_text(text)),
+            XmlPart::Child(child) => {
+                out.push('<');
+                out.push_str(&child.name);
+                let mut attrs: Vec<_> = child.attrs.iter().collect();
+                attrs.sort_by(|a, b| a.0.cmp(b.0));
+                for (key, value) in attrs {
+                    out.push(' ');
+                    out.push_str(key);
+                    out.push_str("=\"");
+                    out.push_str(&escape_markup_attr(value));
+                    out.push('"');
+                }
+                if child.parts.is_empty() {
+                    out.push_str("/>");
+                } else {
+                    out.push('>');
+                    xml_children_markup(child, out);
+                    out.push_str("</");
+                    out.push_str(&child.name);
+                    out.push('>');
+                }
+            }
+        }
+    }
+}
+
+fn xml_locale_candidates(lang: &str) -> Vec<String> {
+    if lang.trim().is_empty() {
+        return Vec::new();
+    }
+    let code = lang.trim().replace('_', "-");
+    let language = code.split('-').next().unwrap_or("en").to_lowercase();
+    let mut out: Vec<String> = Vec::new();
+    for value in [code, language] {
+        if !value.is_empty() && !out.iter().any(|existing| existing.eq_ignore_ascii_case(&value)) {
+            out.push(value);
+        }
+    }
+    out
+}
+
+fn xml_localized_text_rs(node: &XmlNode, tag: &str, lang: &str) -> String {
+    let candidates = xml_locale_candidates(lang);
+    for candidate in &candidates {
+        for child in node.children_named(tag) {
+            let key = child.attrs.get("lang").map(String::as_str).unwrap_or("").trim();
+            if key.is_empty() { continue; }
+            // Match libappstream's catalog lookup: XML language keys are
+            // compared literally (case-sensitive), so non-BCP47 underscore or
+            // lowercase region keys fall through to the language-only candidate.
+            if key == candidate {
+                let value = child.text_trimmed();
+                if !value.is_empty() { return value; }
+            }
+        }
+    }
+    let mut fallback = String::new();
+    let mut first = String::new();
+    for child in node.children_named(tag) {
+        let value = child.text_trimmed();
+        if value.is_empty() { continue; }
+        let key = child.attrs.get("lang").map(String::as_str).unwrap_or("").trim();
+        if key.is_empty() {
+            if fallback.is_empty() { fallback = value; }
+        } else if first.is_empty() {
+            first = value;
+        }
+    }
+    if !fallback.is_empty() { fallback } else { first }
+}
+
+fn localized_description_markup(component: &XmlNode, lang: &str) -> String {
+    let candidates = xml_locale_candidates(lang);
+    for candidate in &candidates {
+        for description in component.children_named("description") {
+            let key = description.attrs.get("lang").map(String::as_str).unwrap_or("").trim();
+            if key.is_empty() { continue; }
+            if key == candidate {
+                let mut out = String::new();
+                xml_children_markup(description, &mut out);
+                if !out.trim().is_empty() { return out; }
+            }
+        }
+    }
+    let mut fallback = String::new();
+    let mut first = String::new();
+    for description in component.children_named("description") {
+        let mut out = String::new();
+        xml_children_markup(description, &mut out);
+        if out.trim().is_empty() { continue; }
+        let key = description.attrs.get("lang").map(String::as_str).unwrap_or("").trim();
+        if key.is_empty() {
+            if fallback.is_empty() { fallback = out; }
+        } else if first.is_empty() {
+            first = out;
+        }
+    }
+    if !fallback.is_empty() { fallback } else { first }
+}
+
+fn native_url_rs(component: &XmlNode, kind: &str) -> String {
+    component
+        .children_named("url")
+        .find(|node| node.attrs.get("type").map(String::as_str) == Some(kind))
+        .map(XmlNode::text_trimmed)
+        .unwrap_or_default()
+}
+
+fn native_launchable_id_rs(component: &XmlNode, id: &str) -> String {
+    for launchable in component.children_named("launchable") {
+        let value = launchable.text_trimmed();
+        if value.ends_with(".desktop") {
+            return value;
+        }
+    }
+    if id.ends_with(".desktop") { id.to_string() } else { String::new() }
+}
+
+fn native_content_rating_age_rs(component: &XmlNode) -> u64 {
+    flatpak_content_rating_age_rs(component)
+}
+
+fn native_developer_rs(component: &XmlNode, lang: &str) -> String {
+    if let Some(developer) = component.child("developer") {
+        let name = xml_localized_text_rs(developer, "name", lang);
+        if !name.is_empty() { return name; }
+    }
+    xml_localized_text_rs(component, "developer_name", lang)
+}
+
+fn native_screenshots_rs(component: &XmlNode, media_baseurl: &str) -> Value {
+    let mut screenshots = Vec::new();
+    let Some(shots) = component.child("screenshots") else { return Value::Array(screenshots); };
+    for shot in shots.children_named("screenshot") {
+        let mut variants: Vec<Value> = Vec::new();
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for image in shot.children_named("image") {
+            let text = image.text_trimmed();
+            if text.is_empty() { continue; }
+            let candidate = if text.starts_with("http://") || text.starts_with("https://") {
+                text
+            } else if std::path::Path::new(&text).is_file() {
+                text
+            } else if !media_baseurl.is_empty() {
+                join_url_rs(media_baseurl, &text)
+            } else {
+                continue;
+            };
+            if candidate.is_empty() || !seen.insert(candidate.clone()) { continue; }
+            let valid = candidate.starts_with("http://")
+                || candidate.starts_with("https://")
+                || (std::path::Path::new(&candidate).is_file()
+                    && (candidate.to_lowercase().ends_with(".png")
+                        || candidate.to_lowercase().ends_with(".jpg")
+                        || candidate.to_lowercase().ends_with(".jpeg")
+                        || candidate.to_lowercase().ends_with(".webp")));
+            if !valid { continue; }
+            let width = image.attrs.get("width").and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(0).max(0);
+            let height = image.attrs.get("height").and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(0).max(0);
+            variants.push(serde_json::json!({"url": candidate, "width": width, "height": height}));
+        }
+        if !variants.is_empty() {
+            variants.sort_by_key(|item| (
+                item.get("width").and_then(Value::as_i64).unwrap_or(0),
+                item.get("height").and_then(Value::as_i64).unwrap_or(0),
+            ));
+            screenshots.push(serde_json::json!({"images": variants}));
+        }
+    }
+    Value::Array(screenshots)
+}
+
+fn native_find_icon_candidate(root: &std::path::Path, size: &str, candidate: &str) -> Option<String> {
+    let direct = root.join(size).join(candidate);
+    if direct.is_file() {
+        return Some(direct.to_string_lossy().into_owned());
+    }
+    let Ok(entries) = fs::read_dir(root) else { return None; };
+    let mut names: Vec<_> = entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name())
+        .collect();
+    names.sort();
+    for name in names {
+        let path = root.join(name).join(size).join(candidate);
+        if path.is_file() {
+            return Some(path.to_string_lossy().into_owned());
+        }
+    }
+    None
+}
+
+fn native_icon_rs(component: &XmlNode, origin: &str, icons_cache_dir: &str, id: &str) -> String {
+    let mut cached_roots: Vec<String> = Vec::new();
+    if !origin.is_empty() && !origin.contains('/') && origin != "." && origin != ".." {
+        cached_roots.push(format!(
+            "{}/{}",
+            icons_cache_dir.trim_end_matches('/'),
+            origin
+        ));
+    }
+    for root in [
+        "/usr/share/swcatalog/icons",
+        "/var/cache/swcatalog/icons",
+        "/var/lib/swcatalog/icons",
+        "/usr/share/app-info/icons",
+        "/var/cache/app-info/icons",
+        "/var/lib/app-info/icons",
+    ] {
+        cached_roots.push(root.to_string());
+    }
+    cached_roots.push(icons_cache_dir.to_string());
+
+    let icons: Vec<&XmlNode> = component.children_named("icon").collect();
+
+    // Phase 1 mirrors _icon_value's get_filename()/get_name() resolution:
+    // cached/local icons resolve to real files before remote/stock fallbacks.
+    for icon in &icons {
+        let kind = icon.attrs.get("type").map(String::as_str).unwrap_or("");
+        if kind.is_empty() { continue; }
+        let text = icon.text_trimmed();
+        if text.is_empty() { continue; }
+        if kind == "remote" {
+            // libappstream reports the URL basename as the icon name; cached
+            // lookup happens before the remote get_url() pass.
+            let basename = text.rsplit('/').next().unwrap_or("");
+            if basename.is_empty() { continue; }
+            let width = 0i64;
+            let height = 0i64;
+            let mut sizes: Vec<String> = Vec::new();
+            if width > 0 && height > 0 { sizes.push(format!("{width}x{height}")); }
+            for size in ["128x128", "64x64", "48x48"] {
+                if !sizes.iter().any(|s| s == size) { sizes.push(size.to_string()); }
+            }
+            let value_path = std::path::Path::new(basename);
+            let candidates: Vec<String> = if value_path.extension().is_some() {
+                vec![basename.to_string()]
+            } else {
+                vec![
+                    format!("{basename}.png"),
+                    format!("{basename}.svg"),
+                    format!("{basename}.jxl"),
+                ]
+            };
+            for root in &cached_roots {
+                let root_path = std::path::Path::new(root);
+                if !root_path.is_dir() { continue; }
+                for size in &sizes {
+                    for candidate in &candidates {
+                        if let Some(found) = native_find_icon_candidate(root_path, size, candidate) {
+                            return found;
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        if kind == "local" {
+            let path = std::path::Path::new(&text);
+            if path.is_absolute() && path.is_file() {
+                return text;
+            }
+        }
+        let value_path = std::path::Path::new(&text);
+        if !value_path.is_absolute() {
+            let width = icon.attrs.get("width").and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(0).max(0);
+            let height = icon.attrs.get("height").and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(0).max(0);
+            let mut sizes: Vec<String> = Vec::new();
+            if width > 0 && height > 0 { sizes.push(format!("{width}x{height}")); }
+            for size in ["128x128", "64x64", "48x48"] {
+                if !sizes.iter().any(|s| s == size) { sizes.push(size.to_string()); }
+            }
+            let candidates: Vec<String> = if value_path.extension().is_some() {
+                vec![text.clone()]
+            } else {
+                vec![
+                    format!("{text}.png"),
+                    format!("{text}.svg"),
+                    format!("{text}.jxl"),
+                ]
+            };
+            for root in &cached_roots {
+                let root_path = std::path::Path::new(root);
+                if !root_path.is_dir() { continue; }
+                for size in &sizes {
+                    for candidate in &candidates {
+                        if let Some(found) = native_find_icon_candidate(root_path, size, candidate) {
+                            return found;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Phase 2: remote URLs.
+    for icon in &icons {
+        let kind = icon.attrs.get("type").map(String::as_str).unwrap_or("");
+        if kind == "remote" {
+            let text = icon.text_trimmed();
+            if text.starts_with("https://") || text.starts_with("http://") {
+                return text;
+            }
+        }
+    }
+
+    // Phase 3: stock icon API (legacy <icon type="stock">).
+    for icon in &icons {
+        let kind = icon.attrs.get("type").map(String::as_str).unwrap_or("");
+        if kind == "stock" {
+            let value = icon.text_trimmed();
+            if !value.is_empty() && !std::path::Path::new(&value).is_absolute() {
+                return value;
+            }
+        }
+    }
+
+    // Phase 4: simple extensionless themed names.
+    for icon in &icons {
+        let kind = icon.attrs.get("type").map(String::as_str).unwrap_or("");
+        if kind.is_empty() || kind == "remote" { continue; }
+        let value = icon.text_trimmed();
+        if !value.is_empty()
+            && !std::path::Path::new(&value).is_absolute()
+            && !value.contains('/')
+            && std::path::Path::new(&value).extension().is_none()
+        {
+            return value;
+        }
+    }
+
+    // Phase 5: desktop-id themed fallback.
+    if let Some(themed_id) = id.strip_suffix(".desktop") {
+        if !themed_id.is_empty() && themed_id != "." && themed_id != ".." {
+            return themed_id.to_string();
+        }
+    }
+    "application-x-executable".to_string()
+}
+
+fn native_xml_component_payload(
+    component: &XmlNode,
+    origin: &str,
+    icons_cache_dir: &str,
+    media_baseurl: &str,
+    lang: &str,
+) -> Option<serde_json::Map<String, Value>> {
+    let id = component
+        .children_named("id")
+        .next()
+        .map(XmlNode::text_trimmed)
+        .unwrap_or_default();
+    let name = xml_localized_text_rs(component, "name", lang);
+    let summary = xml_localized_text_rs(component, "summary", lang);
+    let packages: Vec<String> = component
+        .children_named("pkgname")
+        .map(XmlNode::text_trimmed)
+        .filter(|value| !value.is_empty())
+        .collect();
+    let categories: Vec<String> = component
+        .child("categories")
+        .into_iter()
+        .flat_map(|node| node.children_named("category"))
+        .map(XmlNode::text_trimmed)
+        .filter(|value| !value.is_empty())
+        .collect();
+    if id.is_empty() || name.is_empty() || summary.is_empty() || packages.is_empty() || categories.is_empty() {
+        return None;
+    }
+    // libappstream encodes the component's bundle kind in its data id
+    // (`appimage` for AppImage bundles, `package` otherwise).
+    let bundle_kind = component
+        .child("bundle")
+        .and_then(|bundle| bundle.attrs.get("type"))
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("package");
+    let identity = format!(
+        "*/{}/{}/{}/*",
+        bundle_kind,
+        if origin.is_empty() { "*" } else { origin },
+        id
+    );
+    let mut payload = serde_json::Map::new();
+    payload.insert("identity".into(), Value::String(identity));
+    payload.insert("id".into(), Value::String(id.clone()));
+    payload.insert("name".into(), Value::String(name));
+    payload.insert("summary".into(), Value::String(summary));
+    payload.insert("description".into(), Value::String(localized_description_markup(component, lang)));
+    payload.insert(
+        "packages".into(),
+        Value::Array(packages.into_iter().map(Value::String).collect()),
+    );
+    payload.insert(
+        "categories".into(),
+        Value::Array(categories.into_iter().map(Value::String).collect()),
+    );
+    payload.insert(
+        "content_rating_age".into(),
+        Value::Number(native_content_rating_age_rs(component).into()),
+    );
+    payload.insert(
+        "launchable".into(),
+        Value::String(native_launchable_id_rs(component, &id)),
+    );
+    payload.insert(
+        "icon".into(),
+        Value::String(native_icon_rs(component, origin, icons_cache_dir, &id)),
+    );
+    payload.insert(
+        "screenshots".into(),
+        native_screenshots_rs(component, media_baseurl),
+    );
+    payload.insert(
+        "homepage".into(),
+        Value::String(native_url_rs(component, "homepage")),
+    );
+    payload.insert(
+        "donation".into(),
+        Value::String(native_url_rs(component, "donation")),
+    );
+    payload.insert(
+        "license".into(),
+        Value::String(
+            component
+                .children_named("project_license")
+                .next()
+                .map(XmlNode::text_trimmed)
+                .unwrap_or_default(),
+        ),
+    );
+    payload.insert(
+        "developer".into(),
+        Value::String(native_developer_rs(component, lang)),
+    );
+    payload.insert("origin".into(), Value::String(origin.to_string()));
+    // libappstream's Python binding exposes no default-release getter, so the
+    // existing GI path always emitted an empty version for native entries.
+    payload.insert("version".into(), Value::String(String::new()));
+    Some(payload)
+}
+
+fn read_native_xml_bytes(path: &str) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    if path.to_ascii_lowercase().ends_with(".gz") {
+        let file = fs::File::open(path).map_err(|error| error.to_string())?;
+        let mut decoder = flate2::read::GzDecoder::new(file);
+        let mut bytes = Vec::new();
+        decoder.read_to_end(&mut bytes).map_err(|error| error.to_string())?;
+        Ok(bytes)
+    } else {
+        fs::read(path).map_err(|error| error.to_string())
+    }
+}
+
 /// Formula metadata is independent of desktop AppStream identities.
 /// No name-based merging: a CLI formula can share a name with a desktop app.
 fn normalize_homebrew_formula(value: &Value, arch: &str) -> Option<serde_json::Map<String, Value>> {
@@ -2057,6 +2597,8 @@ pub(crate) struct AppStreamGeneration {
     previous: Vec<serde_json::Map<String, Value>>,
     entries: Vec<serde_json::Map<String, Value>>,
     extensions: Vec<serde_json::Map<String, Value>>,
+    native_positions: std::collections::HashMap<String, usize>,
+    native_package_universe: Option<std::collections::HashSet<String>>,
 }
 
 impl AppStreamGeneration {
@@ -2069,6 +2611,39 @@ impl AppStreamGeneration {
             }
         }
         out
+    }
+
+    fn native_payload_allowed(&self, map: &serde_json::Map<String, Value>) -> bool {
+        let Some(universe) = &self.native_package_universe else { return true; };
+        let Some(packages) = map.get("packages").and_then(Value::as_array) else { return true; };
+        let mut saw_package = false;
+        for package in packages.iter().filter_map(Value::as_str) {
+            let trimmed = package.trim();
+            if trimmed.is_empty() { continue; }
+            saw_package = true;
+            if universe.contains(trimmed) { return true; }
+        }
+        !saw_package
+    }
+
+    fn push_native_maps(&mut self, maps: Vec<serde_json::Map<String, Value>>) -> usize {
+        let mut accepted = 0usize;
+        for map in maps {
+            if !self.native_payload_allowed(&map) { continue; }
+            let identity = map.get("identity").and_then(Value::as_str).unwrap_or("").to_string();
+            if !identity.is_empty() {
+                if let Some(index) = self.native_positions.get(&identity).copied() {
+                    self.entries[index] = map;
+                    accepted += 1;
+                    continue;
+                }
+                let index = self.entries.len();
+                self.native_positions.insert(identity, index);
+            }
+            self.entries.push(map);
+            accepted += 1;
+        }
+        accepted
     }
 }
 
@@ -2087,7 +2662,13 @@ impl AppStreamGeneration {
             });
             if parsed { previous } else { Vec::new() }
         });
-        Self { previous, entries: Vec::new(), extensions: Vec::new() }
+        Self {
+            previous,
+            entries: Vec::new(),
+            extensions: Vec::new(),
+            native_positions: std::collections::HashMap::new(),
+            native_package_universe: None,
+        }
     }
 
     fn __len__(&self) -> usize {
@@ -2106,9 +2687,83 @@ impl AppStreamGeneration {
         let normalized = py.allow_threads(move || {
             maps.into_iter().filter_map(normalize_native_payload_rs).collect::<Vec<_>>()
         });
-        let count = normalized.len();
-        self.entries.extend(normalized);
+        let count = self.push_native_maps(normalized);
         Ok(count)
+    }
+
+    fn set_native_package_universe(&mut self, names: Vec<String>) {
+        if names.is_empty() {
+            self.native_package_universe = None;
+        } else {
+            self.native_package_universe = Some(names.into_iter().collect());
+        }
+    }
+
+    fn add_native_xml_source(
+        &mut self,
+        py: Python<'_>,
+        path: &str,
+        origin: &str,
+        icons_cache_dir: &str,
+        lang: &str,
+        skip_ids: Vec<String>,
+    ) -> PyResult<(usize, Vec<String>)> {
+        let path = path.to_string();
+        let origin = origin.to_string();
+        let icons_cache_dir = icons_cache_dir.to_string();
+        let lang = lang.to_string();
+        let skip: std::collections::HashSet<String> =
+            skip_ids.into_iter().map(|value| value.trim().to_lowercase()).collect();
+        let (maps, ids) = py.allow_threads(move || -> (Vec<serde_json::Map<String, Value>>, Vec<String>) {
+            let mut maps = Vec::new();
+            let mut ids = Vec::new();
+            let bytes = match read_native_xml_bytes(&path) {
+                Ok(bytes) => bytes,
+                Err(_) => return (maps, ids),
+            };
+            let root = match parse_xml_tree(&bytes) {
+                Ok(root) => root,
+                Err(_) => return (maps, ids),
+            };
+            let root_origin = root.attrs.get("origin").map(String::as_str).unwrap_or("").trim();
+            let effective_origin = if !root_origin.is_empty() { root_origin.to_string() } else { origin };
+            let media_baseurl = root
+                .attrs
+                .get("media_baseurl")
+                .or_else(|| root.attrs.get("media-baseurl"))
+                .map(String::as_str)
+                .unwrap_or("");
+            let mut seen_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+            for component in root.children_named("component") {
+                let component_id = component
+                    .children_named("id")
+                    .next()
+                    .map(XmlNode::text_trimmed)
+                    .unwrap_or_default();
+                let component_key = component_id.trim().to_lowercase();
+                if !component_key.is_empty() && skip.contains(&component_key) {
+                    continue;
+                }
+                let Some(payload) = native_xml_component_payload(
+                    component,
+                    &effective_origin,
+                    &icons_cache_dir,
+                    media_baseurl,
+                    &lang,
+                ) else {
+                    continue;
+                };
+                if let Some(normalized) = normalize_native_payload_rs(payload) {
+                    if !component_key.is_empty() && seen_ids.insert(component_key.clone()) {
+                        ids.push(component_key);
+                    }
+                    maps.push(normalized);
+                }
+            }
+            (maps, ids)
+        });
+        let count = self.push_native_maps(maps);
+        Ok((count, ids))
     }
 
     #[staticmethod]
@@ -2166,6 +2821,8 @@ impl AppStreamGeneration {
 
     fn release_buffers(&mut self, py: Python<'_>) {
         // Dropping thousands of JSON maps must not stop GTK via the GIL.
+        self.native_positions.clear();
+        self.native_package_universe = None;
         py.allow_threads(|| {
             self.previous.clear();
             self.entries.clear();
@@ -2209,6 +2866,28 @@ impl AppStreamGeneration {
                 }
             }
         }
+        let count = maps.len();
+        self.entries.extend(maps);
+        Ok(count)
+    }
+
+    fn add_appimage_file(&mut self, py: Python<'_>, path: &str) -> PyResult<usize> {
+        // Read the normalized AppImage snapshot entirely off-GIL instead of
+        // converting thousands of Python dicts through PyO3 on the refresh
+        // worker.
+        let path = path.to_string();
+        let maps = py.allow_threads(move || {
+            let mut maps = Vec::new();
+            let Ok(file) = fs::File::open(&path) else { return maps; };
+            let parsed = parse_json_array_stream(std::io::BufReader::new(file), |value| {
+                if let Value::Object(map) = value {
+                    if map.get("source").and_then(Value::as_str) == Some("appimage") {
+                        maps.push(map);
+                    }
+                }
+            });
+            if parsed { maps } else { Vec::new() }
+        });
         let count = maps.len();
         self.entries.extend(maps);
         Ok(count)
@@ -2382,13 +3061,13 @@ impl AppStreamGeneration {
         let output_path = output_path.to_string();
         py.allow_threads(|| -> PyResult<(bool, usize)> {
             let mut previous_by_identity =
-                std::collections::HashMap::<String, serde_json::Map<String, Value>>::new();
+                std::collections::HashMap::<&str, &serde_json::Map<String, Value>>::new();
             if reuse_previous {
                 previous_by_identity.reserve(self.previous.len());
                 for map in &self.previous {
                     let identity = map.get("identity").and_then(Value::as_str).unwrap_or("");
                     if !identity.is_empty() {
-                        previous_by_identity.insert(identity.to_string(), map.clone());
+                        previous_by_identity.insert(identity, map);
                     }
                 }
             }
@@ -2403,7 +3082,7 @@ impl AppStreamGeneration {
                     previous_by_identity.get(identity).filter(|old| {
                         old.get("source").and_then(Value::as_str).unwrap_or("") == source
                             && old.get("_metadata_hash").and_then(Value::as_str).unwrap_or("") == metadata_hash
-                    }).cloned()
+                    }).map(|old| (*old).clone())
                 } else { None };
 
                 if let Some(mut old) = reused {
@@ -2425,19 +3104,26 @@ impl AppStreamGeneration {
                 }).cloned());
             }
 
-            reconciled.sort_by(|a, b| {
-                let an = a.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase();
-                let bn = b.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase();
-                an.cmp(&bn).then_with(|| {
-                    a.get("id").and_then(Value::as_str).unwrap_or("")
-                        .cmp(b.get("id").and_then(Value::as_str).unwrap_or(""))
+            // Precompute sort keys once per entry. Comparing lowercased names
+            // inside sort_by allocated two strings on every comparison.
+            let mut keyed: Vec<(String, String, serde_json::Map<String, Value>)> = reconciled
+                .into_iter()
+                .map(|map| {
+                    let name_lower = map.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase();
+                    let id = map.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+                    (name_lower, id, map)
                 })
-            });
+                .collect();
+            keyed.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            let reconciled: Vec<serde_json::Map<String, Value>> =
+                keyed.into_iter().map(|(_, _, map)| map).collect();
 
             let changed = self.previous != reconciled;
             let count = reconciled.len();
             atomic_write_json_array(&output_path, &reconciled)?;
             self.entries = reconciled;
+            self.native_positions.clear();
+            self.native_package_universe = None;
             Ok((changed, count))
         })
     }
@@ -2481,7 +3167,11 @@ fn update_reused_metadata(old: &mut serde_json::Map<String, Value>, current: &se
 
 fn atomic_write_json_value(path: &str, value: &Value) -> PyResult<()> {
     atomic_write_json_with(path, |file| {
-        serde_json::to_writer(file, value)?;
+        // File writes are unbuffered; buffering avoids one syscall per JSON
+        // token while publishing the large catalog.
+        let mut writer = std::io::BufWriter::with_capacity(1024 * 1024, file);
+        serde_json::to_writer(&mut writer, value)?;
+        writer.flush()?;
         Ok(())
     })
 }
@@ -2491,14 +3181,16 @@ fn atomic_write_json_array(
     entries: &[serde_json::Map<String, Value>],
 ) -> PyResult<()> {
     atomic_write_json_with(path, |file| {
-        file.write_all(b"[")?;
+        let mut writer = std::io::BufWriter::with_capacity(1024 * 1024, file);
+        writer.write_all(b"[")?;
         for (index, entry) in entries.iter().enumerate() {
             if index > 0 {
-                file.write_all(b",")?;
+                writer.write_all(b",")?;
             }
-            serde_json::to_writer(&mut *file, entry)?;
+            serde_json::to_writer(&mut writer, entry)?;
         }
-        file.write_all(b"]")?;
+        writer.write_all(b"]")?;
+        writer.flush()?;
         Ok(())
     })
 }
@@ -3763,6 +4455,26 @@ fn write_binary_catalog_cache(cache_path: &str, cache_key: &str, entries: &[Runt
 }
 
 #[pyfunction]
+pub(crate) fn validate_homebrew_payload(py: Python<'_>, data: Vec<u8>) -> bool {
+    py.allow_threads(move || {
+        let mut count = 0usize;
+        let mut valid = true;
+        let parsed = parse_json_array_stream(std::io::Cursor::new(&data), |row| {
+            count += 1;
+            if !row
+                .as_object()
+                .and_then(|m| m.get("name"))
+                .and_then(Value::as_str)
+                .is_some_and(|name| !name.trim().is_empty())
+            {
+                valid = false;
+            }
+        });
+        parsed && valid && count > 0
+    })
+}
+
+#[pyfunction]
 pub(crate) fn build_appstream_catalog_index(
     py: Python<'_>,
     path: &str,
@@ -3813,9 +4525,23 @@ pub(crate) fn build_appstream_catalog_index(
         }
     }
 
-    let content = match fs::read_to_string(path) { Ok(v) => v, Err(_) => return Ok(AppStreamCatalog::from_values(Vec::new(), cache_key.to_string())) };
-    let parsed: Value = match serde_json::from_str(&content) { Ok(v) => v, Err(_) => return Ok(AppStreamCatalog::from_values(Vec::new(), cache_key.to_string())) };
-    let Some(values) = parsed.as_array() else { return Ok(AppStreamCatalog::from_values(Vec::new(), cache_key.to_string())); };
+    // Stream the published JSON array directly into owned maps. Parsing to a
+    // whole serde_json::Value first and cloning every object doubled memory
+    // and parse time on the 46 MB catalog while the UI was already responsive.
+    let mut vals: Vec<serde_json::Map<String, Value>> = Vec::new();
+    let Ok(file) = fs::File::open(path) else {
+        return Ok(AppStreamCatalog::from_values(Vec::new(), cache_key.to_string()));
+    };
+    let parsed = parse_json_array_stream(std::io::BufReader::new(file), |value| {
+        if let Value::Object(map) = value {
+            if map.get("packages").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
+                vals.push(map);
+            }
+        }
+    });
+    if !parsed && vals.is_empty() {
+        return Ok(AppStreamCatalog::from_values(Vec::new(), cache_key.to_string()));
+    }
     let omit: std::collections::HashSet<String> = omit_keys.into_iter().flat_map(|s| {
         let plain=s.trim().to_lowercase();
         let normalized=normalize_id(&s);
@@ -3823,10 +4549,6 @@ pub(crate) fn build_appstream_catalog_index(
     }).filter(|s|!s.is_empty()).collect();
     let cfg:Value=serde_json::from_str(category_config_json).unwrap_or(Value::Null);
     let overlay_map:Value=serde_json::from_str(overlays_json).unwrap_or_else(|_|serde_json::json!({}));
-    let mut vals:Vec<_>=values.iter().filter_map(|value| {
-        let m=value.as_object()?;
-        m.get("packages").and_then(Value::as_array).is_some_and(|a|!a.is_empty()).then(||m.clone())
-    }).collect();
 
     // Canonicalize Snap identities before applying parser policy. This makes omit,
     // category overrides, source grouping/locks and explicit source preferences see
@@ -5811,7 +6533,7 @@ mod homebrew_binary_tests {
         let previous = serde_json::json!({"identity":"homebrew:gh", "source":"homebrew", "name":"gh"}).as_object().unwrap().clone();
         let mut current = previous.clone();
         current.insert("homebrew_install_count".into(), Value::Number(100.into()));
-        let mut generation = AppStreamGeneration { previous: vec![previous], entries: vec![current.clone()], extensions: vec![] };
+        let mut generation = AppStreamGeneration { previous: vec![previous], entries: vec![current.clone()], extensions: vec![], native_positions: std::collections::HashMap::new(), native_package_universe: None };
         assert!(!homebrew_counts_match(&generation.entries, &generation.previous));
         generation.previous = vec![current];
         assert!(homebrew_counts_match(&generation.entries, &generation.previous));
@@ -6355,5 +7077,91 @@ mod appstream_search_tests {
         let single = normalize_source_filter(vec!["homebrew".into()]);
         assert!(source_filter_allows(&brew, "homebrew", &single, &empty));
         assert!(!source_filter_allows(&nix, "homebrew", &single, &empty));
+    }
+
+    fn native_xml_fixture() -> serde_json::Map<String, Value> {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<components version="0.8" origin="demo">
+<component type="desktop-application">
+<id>demo.desktop</id>
+<pkgname>demo-pkg</pkgname>
+<name xml:lang="pt-BR">Demo PT</name>
+<name>Demo</name>
+<name xml:lang="pt">Demo PT-PT</name>
+<summary>Fast &amp; simple</summary>
+<description><p>First &amp; best</p><p>Second</p></description>
+<launchable type="desktop-id">demo.desktop</launchable>
+<categories><category>Utility</category></categories>
+<project_license>MIT</project_license>
+<developer><name>Dev</name></developer>
+<url type="homepage">https://example.com/?a=1&amp;b=2</url>
+<screenshots><screenshot>
+<image type="source" width="800" height="600">https://example.com/b.png</image>
+<image width="400" height="300">https://example.com/a.png</image>
+</screenshot></screenshots>
+<icon type="stock">demo-icon</icon>
+</component>
+</components>"#;
+        let root = parse_xml_tree(xml.as_bytes()).expect("xml");
+        let component = root.children_named("component").next().expect("component");
+        let payload = native_xml_component_payload(component, "demo", "/nonexistent-icons", "", "pt-BR")
+            .expect("payload");
+        normalize_native_payload_rs(payload).expect("normalized")
+    }
+
+    #[test]
+    fn native_xml_payload_parses_entities_localization_and_media() {
+        let map = native_xml_fixture();
+        assert_eq!(map.get("id").and_then(Value::as_str), Some("demo.desktop"));
+        assert_eq!(map.get("name").and_then(Value::as_str), Some("Demo PT"));
+        assert_eq!(map.get("summary").and_then(Value::as_str), Some("Fast & simple"));
+        assert_eq!(
+            map.get("homepage").and_then(Value::as_str),
+            Some("https://example.com/?a=1&b=2")
+        );
+        assert_eq!(map.get("launchable").and_then(Value::as_str), Some("demo.desktop"));
+        assert_eq!(map.get("developer").and_then(Value::as_str), Some("Dev"));
+        assert_eq!(map.get("icon").and_then(Value::as_str), Some("demo-icon"));
+        assert_eq!(
+            map.get("identity").and_then(Value::as_str),
+            Some("*/package/demo/demo.desktop/*")
+        );
+        let blocks = map.get("description_blocks").and_then(Value::as_array).expect("blocks");
+        assert_eq!(blocks.len(), 2);
+        let screenshots = map.get("screenshots").and_then(Value::as_array).expect("shots");
+        assert_eq!(screenshots.len(), 1);
+        let images = screenshots[0].get("images").and_then(Value::as_array).expect("images");
+        assert_eq!(images.len(), 2);
+        assert_eq!(images[0].get("width").and_then(Value::as_i64), Some(400));
+        assert_eq!(images[1].get("width").and_then(Value::as_i64), Some(800));
+    }
+
+    #[test]
+    fn native_xml_push_filters_package_universe_and_dedupes() {
+        let map = native_xml_fixture();
+        let mut generation = AppStreamGeneration {
+            previous: Vec::new(),
+            entries: Vec::new(),
+            extensions: Vec::new(),
+            native_positions: std::collections::HashMap::new(),
+            native_package_universe: Some(["demo-pkg".to_string()].into_iter().collect()),
+        };
+        assert_eq!(generation.push_native_maps(vec![map.clone(), map.clone()]), 2);
+        assert_eq!(generation.entries.len(), 1);
+        let mut dropped = map;
+        dropped.insert("identity".into(), Value::String("other".into()));
+        dropped.insert("packages".into(), Value::Array(vec![Value::String("missing-pkg".into())]));
+        assert_eq!(generation.push_native_maps(vec![dropped]), 0);
+        assert_eq!(generation.entries.len(), 1);
+    }
+
+    #[test]
+    fn native_xml_locale_matching_mirrors_libappstream() {
+        let xml = r#"<component><name>Default</name><name xml:lang="pt-BR">Brazil</name><name xml:lang="pt">Portugal</name><name xml:lang="de_DE">Underscore</name></component>"#;
+        let root = parse_xml_tree(xml.as_bytes()).expect("xml");
+        assert_eq!(xml_localized_text_rs(&root, "name", "pt-BR"), "Brazil");
+        assert_eq!(xml_localized_text_rs(&root, "name", "pt-PT"), "Portugal");
+        assert_eq!(xml_localized_text_rs(&root, "name", "de-DE"), "Default");
+        assert_eq!(xml_localized_text_rs(&root, "name", ""), "Default");
     }
 }

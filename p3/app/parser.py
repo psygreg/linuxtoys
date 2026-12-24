@@ -1,5 +1,6 @@
 import os
 import threading
+import time
 
 from .compat import (
     get_system_compat_keys,
@@ -414,6 +415,7 @@ def _get_resolved_script_catalog(translations=None):
         host_compatible = {}
         hidden_paths = set()
         negated_by_dir = {}
+        visited = 0
         for directory_path, directory in index["directories"].items():
             negated = set()
             for file_name in directory["scripts"]:
@@ -432,10 +434,17 @@ def _get_resolved_script_catalog(translations=None):
                     negated.update(
                         name.strip() for name in negates_value.split(",") if name.strip()
                     )
+                visited += 1
+                # The policy scan runs off GTK after scripts syncs/catalog
+                # refreshes; yield periodically so main-loop callbacks keep
+                # running while a large scripts tree is resolved.
+                if visited % 64 == 0:
+                    time.sleep(0.0005)
             negated_by_dir[directory_path] = frozenset(negated)
 
         by_path = {}
         visible_by_dir = {}
+        visited = 0
         for directory_path, directory in index["directories"].items():
             visible = []
             negated = negated_by_dir.get(directory_path, ())
@@ -466,6 +475,9 @@ def _get_resolved_script_catalog(translations=None):
                 item["is_subcategory"] = False
                 by_path[file_path] = item
                 visible.append(file_path)
+                visited += 1
+                if visited % 64 == 0:
+                    time.sleep(0.0005)
             visible_by_dir[directory_path] = tuple(visible)
 
         catalog = {

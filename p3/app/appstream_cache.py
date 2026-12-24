@@ -918,7 +918,26 @@ def _native_component_usable(component):
     )
 
 
-def _load_appstream_pool_components():
+_RUST_NATIVE_XML_SUFFIXES = (".xml", ".xml.gz")
+
+
+def _is_rust_native_xml_catalog(path):
+    return str(path).lower().endswith(_RUST_NATIVE_XML_SUFFIXES)
+
+
+def _native_catalog_language():
+    """Match libappstream's system locale lookup for catalog translations."""
+    for key in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        value = os.environ.get(key)
+        if not value:
+            continue
+        value = value.split(".", 1)[0].split("@", 1)[0].strip()
+        if value and value.upper() not in ("C", "POSIX"):
+            return value.replace("_", "-")
+    return ""
+
+
+def _load_appstream_pool_components(include_catalog=True):
     """Load native metadata with explicit current and legacy catalog locations."""
     import gi
 
@@ -928,9 +947,12 @@ def _load_appstream_pool_components():
     pool = AppStream.Pool()
     set_flags = getattr(pool, "set_flags", None)
     if set_flags is not None:
-        set_flags(AppStream.PoolFlags.LOAD_OS_CATALOG | AppStream.PoolFlags.LOAD_OS_METAINFO)
+        flags = AppStream.PoolFlags.LOAD_OS_METAINFO
+        if include_catalog:
+            flags |= AppStream.PoolFlags.LOAD_OS_CATALOG
+        set_flags(flags)
     add_location = getattr(pool, "add_extra_data_location", None)
-    if add_location is not None:
+    if include_catalog and add_location is not None:
         for directory in _native_catalog_dirs():
             try:
                 add_location(os.fspath(directory), AppStream.FormatStyle.CATALOG)
@@ -940,7 +962,7 @@ def _load_appstream_pool_components():
     return _as_list(pool.get_components())
 
 
-def _load_appstream_catalog_components():
+def _load_appstream_catalog_components(catalog_files=None):
     """Parse every native catalog file directly, bypassing pool merging.
 
     The pool re-validates cached icons against all registered origins and
@@ -958,7 +980,9 @@ def _load_appstream_catalog_components():
 
     catalog_components = {}
     seen_files = set()
-    for catalog_path, catalog_origin in _native_catalog_files():
+    if catalog_files is None:
+        catalog_files = _native_catalog_files()
+    for catalog_path, catalog_origin in catalog_files:
         resolved = catalog_path.resolve()
         if resolved in seen_files:
             continue
@@ -1213,6 +1237,158 @@ def _load_appstream_components():
     except (ImportError, AttributeError):
         pass
     return []
+
+
+
+def _load_gi_native_components(known_ids=None):
+    """Load native components that still need GI/libappstream parsing.
+
+    Standard XML catalogs are handled in Rust; this path covers YAML/DEP-11 and
+    xz/zst XML catalog formats plus pool-only metainfo. Pool catalog loading is
+    skipped when direct catalogs already ran so libappstream does not re-parse
+    the same data and hold the GIL twice.
+    """
+    known = {str(value).strip().lower() for value in (known_ids or ())}
+    known.discard("")
+    _extract_zypp_icon_tarballs()
+    catalog_files = [
+        (path, origin)
+        for path, origin in _native_catalog_files()
+        if not _is_rust_native_xml_catalog(path)
+    ]
+    components = _load_appstream_catalog_components(catalog_files) if catalog_files else []
+    if known:
+        components = [
+            component
+            for component in components
+            if str(_safe_call(component, "get_id", "") or "").strip().lower() not in known
+        ]
+    for component in components:
+        component_id = str(_safe_call(component, "get_id", "") or "").strip().lower()
+        if component_id:
+            known.add(component_id)
+    if known:
+        try:
+            for component in _load_appstream_pool_components(include_catalog=False):
+                component_id = str(_safe_call(component, "get_id", "") or "").strip().lower()
+                if component_id and component_id not in known:
+                    components.append(component)
+                    known.add(component_id)
+        except Exception as error:
+            logging.warning("Native AppStream pool failed: %s", error)
+        return components
+
+    # No direct catalog data was usable; fall back to full pool discovery.
+    try:
+        pool_components = _load_appstream_pool_components()
+    except Exception as error:
+        logging.warning("Native AppStream pool failed: %s", error)
+        pool_components = []
+    if any(_native_component_usable(component) for component in pool_components):
+        return pool_components
+
+    # Last resort diagnostics for unavailable pool discovery/merging.
+    logging.warning(
+        "No usable native AppStream repository catalog (%d local catalog files)",
+        len(_native_catalog_files()),
+    )
+    try:
+        from .compat import get_system_compat_keys
+        compat_keys = get_system_compat_keys()
+        if "suse" in compat_keys:
+            provider = Path("/usr/lib/zypp/plugins/appdata/InstallAppdata")
+            logging.warning(
+                "openSUSE AppStream provider %s. Check libzypp-plugin-appdata, "
+                "repository metadata with zypper refresh, and appstreamcli status.",
+                "present" if provider.is_file() else "missing",
+            )
+        elif {"ubuntu", "debian"} & compat_keys:
+            logging.warning(
+                "Debian-family AppStream metadata is fetched from the apt cache "
+                "into %s by the 'appstream' package. Install 'appstream' and "
+                "run 'sudo apt update' to populate it.",
+                "/var/lib/app-info/yaml",
+            )
+    except (ImportError, AttributeError):
+        pass
+    return []
+
+
+def _ingest_native_catalog(generation, *, show_progress=False, checkpoint_partial=True):
+    """Add native AppStream entries to a Rust generation.
+
+    XML catalogs (.xml/.xml.gz) are parsed and normalized in Rust off-GIL. Any
+    remaining catalog formats and pool-only metainfo come from GI, and package
+    universe filtering happens in Rust for both paths.
+    """
+    if not _native_appstream_supported_host():
+        return 0
+    progress_enabled = show_progress or _catalog_progress_enabled()
+    universe = _native_package_universe()
+    if universe:
+        generation.set_native_package_universe(list(universe))
+    seen_files = set()
+    xml_files = []
+    for catalog_path, catalog_origin in _native_catalog_files():
+        resolved = catalog_path.resolve()
+        if resolved in seen_files:
+            continue
+        seen_files.add(resolved)
+        if _is_rust_native_xml_catalog(catalog_path):
+            xml_files.append((catalog_path, catalog_origin))
+    language = _native_catalog_language()
+    known_ids = set()
+    xml_total = 0
+    for catalog_path, catalog_origin in xml_files:
+        try:
+            count, ids = generation.add_native_xml_source(
+                os.fspath(catalog_path),
+                str(catalog_origin or ""),
+                os.fspath(ICONS_CACHE_DIR),
+                language,
+                [],
+            )
+        except Exception as error:
+            logging.warning("Cannot parse native AppStream catalog %s: %s", catalog_path, error)
+            continue
+        xml_total += int(count or 0)
+        known_ids.update(ids or ())
+    if progress_enabled and xml_total:
+        print(
+            f"[linuxtoys] indexed {xml_total} native XML components",
+            file=sys.stderr,
+            flush=True,
+        )
+    components = _load_gi_native_components(known_ids)
+    if components:
+        total = len(components)
+        if progress_enabled:
+            print(
+                f"[linuxtoys] indexing {total} native fallback components",
+                file=sys.stderr,
+                flush=True,
+            )
+        show_batches = progress_enabled and total > CHECKPOINT_EVERY
+        next_partial = 0.0
+        for start in range(0, total, CHECKPOINT_EVERY):
+            batch = components[start:start + CHECKPOINT_EVERY]
+            generation.add_native([_native_component_payload(component) for component in batch])
+            if checkpoint_partial:
+                now = time.monotonic()
+                if now >= next_partial:
+                    generation.write_partial(os.fspath(PARTIAL_PATH), CACHE_SCHEMA)
+                    next_partial = now + 5.0
+            if show_batches:
+                done = min(start + len(batch), total)
+                print(
+                    f"\r[linuxtoys] indexed {done}/{total} native fallback components",
+                    end="",
+                    file=sys.stderr,
+                    flush=True,
+                )
+        if show_batches:
+            print(file=sys.stderr, flush=True)
+    return xml_total + len(components)
 
 
 def _flatpak_installations():
@@ -1975,12 +2151,11 @@ def _build_starter_catalog(status_callback=None):
     if seed == "flatpak":
         _load_flatpak_components(generation, starter=True)
     elif seed == "native":
-        components = _load_appstream_components()
-        for start in range(0, len(components), CHECKPOINT_EVERY):
-            generation.add_native([
-                _native_component_payload(component)
-                for component in components[start:start + CHECKPOINT_EVERY]
-            ])
+        _ingest_native_catalog(
+            generation,
+            show_progress=bool(_catalog_progress_enabled()),
+            checkpoint_partial=False,
+        )
 
     # Give the ratings fetch a short window — it usually completes during the
     # component load. A slow fetch publishes unrated and the enrichment rebuild
@@ -2074,26 +2249,12 @@ def refresh_cache(force=False, status_callback=None, *, starter=False):
 
             native_supported = _native_appstream_supported_host()
             _progress("reading native AppStream catalogs...")
-            components = _load_appstream_components()
             if native_supported:
-                native_total = len(components)
-                _progress(f"indexing {native_total} native components...")
-                show_batches = _catalog_progress_enabled() and native_total > CHECKPOINT_EVERY
-                for start in range(0, len(components), CHECKPOINT_EVERY):
-                    batch = components[start:start + CHECKPOINT_EVERY]
-                    payloads = [_native_component_payload(component) for component in batch]
-                    generation.add_native(payloads)
-                    generation.write_partial(os.fspath(PARTIAL_PATH), CACHE_SCHEMA)
-                    if show_batches:
-                        done = min(start + len(batch), native_total)
-                        print(
-                            f"\r[linuxtoys] indexed {done}/{native_total} native components",
-                            end="",
-                            file=sys.stderr,
-                            flush=True,
-                        )
-                if show_batches:
-                    print(file=sys.stderr, flush=True)
+                _ingest_native_catalog(
+                    generation,
+                    show_progress=bool(_catalog_progress_enabled()),
+                    checkpoint_partial=True,
+                )
 
             _refresh_missing_flatpak_appstream()
             _progress("reading Flatpak AppStream catalogs...")
@@ -2105,11 +2266,11 @@ def refresh_cache(force=False, status_callback=None, *, starter=False):
             # AppImage community discovery is feed-only: no per-app release calls.
             # A failed fetch uses the last valid snapshot and cannot block AppStream.
             _progress("updating the AppImage discovery feed...")
-            appimage_components = appimage_catalog.load_or_refresh(
+            appimage_entries_path = appimage_catalog.normalized_entries_path(
                 APPIMAGE_CATALOG_PATH, force=force
             )
-            if appimage_components:
-                generation.add_appimage(appimage_components)
+            if appimage_entries_path is not None:
+                generation.add_appimage_file(os.fspath(appimage_entries_path))
 
             snap_components = []
             if _snap_supported_host():
