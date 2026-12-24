@@ -12,6 +12,7 @@ Works transparently with both git-synced and bundled scripts:
 import os
 import re
 import threading
+import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from . import (
     adult_content,
@@ -410,14 +411,16 @@ class CategoryCache:
         translations=None,
         top_level_ready=None,
         top_level_ready_min_scripts=0,
-        max_workers=4,
+        max_workers=1,
     ):
-        """Populate category data with bounded parallel filesystem parsing.
+        """Populate category data from the scripts tree.
 
-        The scripts-tree structure is built once before workers start. Top-level
-        categories are then parsed concurrently, followed by dynamically discovered
-        nested categories using the same bounded executor. Only this coordinator
-        thread mutates ``scripts_by_category`` so readers never race worker writes.
+        The scripts-tree structure is built once before the walk. Top-level
+        categories are parsed first and published progressively, followed by
+        dynamically discovered nested categories. The default single worker is
+        intentional: the parse is Python/GIL-bound, so extra workers were both
+        slower on the real cache and starved the GTK main loop's Python
+        callbacks while the user browsed categories during startup/sync.
 
         ``top_level_ready`` retains the progressive startup contract: it receives a
         stable snapshot as soon as enough top-level normal scripts are available, or
@@ -488,6 +491,11 @@ class CategoryCache:
                 include_hidden_adult=True,
             )
             popularity.sort_for_browse(scripts)
+            # Yield briefly between categories. This walk runs off GTK while
+            # the user may already be browsing; a tiny sleep releases the GIL
+            # so the main loop's Python callbacks are not starved by a tight
+            # background bytecode loop.
+            time.sleep(0.001)
             return category_path, scripts
 
         # Phase 1: top-level categories. Completion order is intentionally allowed to

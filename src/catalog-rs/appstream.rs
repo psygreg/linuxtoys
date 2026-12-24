@@ -3225,19 +3225,39 @@ impl AppStreamCatalog {
     }
 
     fn browse_entries_for_category(&self, py: Python<'_>, category: &str, structural: Vec<Py<PyAny>>, known_popular: Vec<String>) -> PyResult<Vec<Py<PyAny>>> {
+        // Structural items are small; convert them while holding the GIL, then
+        // decode/rank the AppStream slice without the GIL so the GTK main loop
+        // stays responsive during a category click.
         let mut values = Vec::with_capacity(structural.len() + self.by_category.get(category.trim_matches('/')).map_or(0, Vec::len));
         for item in structural {
             values.push(py_to_json(item.bind(py))?);
         }
-        if let Some(indices) = self.by_category.get(category.trim_matches('/')) {
-            for &index in indices {
-                if let Some(value) = self.entries.get(index).and_then(RuntimeAppStreamEntry::decode) {
-                    values.push(value);
+        let category_key = category.trim_matches('/').to_string();
+        let values = py.allow_threads(|| {
+            if let Some(indices) = self.by_category.get(category_key.as_str()) {
+                for &index in indices {
+                    if let Some(value) = self.entries.get(index).and_then(RuntimeAppStreamEntry::decode) {
+                        values.push(value);
+                    }
                 }
             }
+            rank_browse_values(&mut values, &known_popular);
+            values
+        });
+        // Convert payloads in bounded batches and release the GIL between them.
+        // A single large category can produce thousands of Python dicts; one
+        // uninterrupted conversion would stall the GTK main loop's Python
+        // callbacks for tens of milliseconds during a category click.
+        let mut out = Vec::with_capacity(values.len());
+        const CONVERSION_CHUNK: usize = 32;
+        for chunk in values.chunks(CONVERSION_CHUNK) {
+            for value in chunk {
+                out.push(json_to_py(py, value)?);
+            }
+            // Give the GTK main loop's Python callbacks a turn between batches.
+            py.allow_threads(|| std::thread::sleep(std::time::Duration::from_micros(200)));
         }
-        rank_browse_values(&mut values, &known_popular);
-        values.iter().map(|value| json_to_py(py, value)).collect()
+        Ok(out)
     }
 
     fn find_by_id(&self, py: Python<'_>, appstream_id: &str) -> PyResult<Option<Py<PyAny>>> {

@@ -52,6 +52,107 @@ class NavCtl:
         import os
         return path if "://" in path else os.path.abspath(path)
 
+    def _create_category_prefetch(self, category_info):
+        """Resolve a category's items and Available/Installed split off GTK.
+
+        Category clicks and Back reconstruction used to call
+        _category_items_for_display()/Rust catalog materialization on the GTK
+        main loop (and _category_has_installed_items() even before the slide
+        started). Building the exact same lists on a worker lets the page appear
+        and animate immediately; the flowboxes consume the finished snapshot as
+        soon as it lands. Synthetic lazy sources keep their existing dedicated
+        paths.
+        """
+        if not isinstance(category_info, dict):
+            return None
+        if any(category_info.get(flag) for flag in (
+            "is_aur_category",
+            "is_homebrew_category",
+            "is_nix_category",
+        )):
+            return None
+        cache = (
+            self._active_category_cache()
+            if hasattr(self, "_active_category_cache")
+            else getattr(self, "category_cache", None)
+        )
+        if category_info.get("is_linuxtoys_specials") and not (
+            cache is not None and getattr(cache, "is_populated", False)
+        ):
+            # Specials waits for the recursive cache through its readiness timer.
+            return None
+
+        state = {
+            "event": threading.Event(),
+            "items": None,
+            "available": None,
+            "installed": None,
+            "has_installed": False,
+            "error": None,
+            "views": [],
+            "visibility_published": False,
+            "category_cache": cache,
+            "script_cache": getattr(self, "script_cache", None),
+            "category_info": category_info,
+        }
+
+        def worker():
+            try:
+                items = self._category_items_for_display(
+                    category_info, category_cache=cache
+                )
+                state["items"] = items
+                state["available"] = items
+                state["installed"] = []
+                checklist = category_info.get("display_mode", "menu") == "checklist"
+                is_other = bool(category_info.get("is_other_packages_category"))
+                if not checklist and not is_other:
+                    available, installed = self._partition_category_items(
+                        category_info,
+                        items,
+                        script_cache=state["script_cache"],
+                    )
+                    state["available"] = available
+                    state["installed"] = installed
+                    state["has_installed"] = bool(installed)
+            except Exception as error:
+                state["error"] = error
+                if state["items"] is None:
+                    state["items"] = []
+                try:
+                    state["has_installed"] = bool(
+                        self._category_has_installed_items(category_info)
+                    )
+                except Exception:
+                    state["has_installed"] = False
+            finally:
+                state["event"].set()
+
+        threading.Thread(
+            target=worker, daemon=True, name="linuxtoys-category-resolve"
+        ).start()
+        return state
+
+    def _publish_category_prefetch_visibility(self, prefetch, category_info):
+        """Show/hide a category's Available/Installed switcher from prefetched data."""
+        if prefetch is None or prefetch.get("visibility_published"):
+            return
+        prefetch["visibility_published"] = True
+        views = list(prefetch.get("views", ()))
+        prefetch["views"] = []
+        has_installed = bool(prefetch.get("has_installed"))
+        for view in views:
+            try:
+                if view.get_parent() is self.main_stack:
+                    self._update_category_tabs_visibility(
+                        view, category_info, has_installed=has_installed
+                    )
+            except Exception:
+                logger.debug(
+                    "Could not publish category tab visibility",
+                    exc_info=True,
+                )
+
     def _retain_current_category_view(self):
         """Keep the current category view alive for zero-rebuild Back navigation."""
         key = self._category_view_key(self.current_category_info)
@@ -201,8 +302,9 @@ class NavCtl:
 
             self.view_counter += 1
             view_name = f"scripts_prewarm_{generation}_{self.view_counter}"
+            prefetch = self._create_category_prefetch(category_info)
             fresh_view, fresh_flowbox = self._create_category_browser_view(
-                category_info, view_name
+                category_info, view_name, prefetch=prefetch
             )
             fresh_view._linuxtoys_primary_flowbox = fresh_flowbox
 
@@ -217,6 +319,7 @@ class NavCtl:
                 category_info,
                 defer_initial=False,
                 animate_initial=False,
+                prefetch=prefetch,
             )
             installed_flowbox = getattr(
                 fresh_view, "_linuxtoys_installed_flowbox", None
@@ -227,6 +330,7 @@ class NavCtl:
                     category_info,
                     defer_initial=False,
                     animate_initial=False,
+                    prefetch=prefetch,
                 )
 
             def publish_when_ready():
@@ -310,7 +414,7 @@ class NavCtl:
                     child, "title", self.translations.get(key, fallback)
                 )
 
-    def _reload_category_view_cards(self, view, defer_initial=True):
+    def _reload_category_view_cards(self, view, defer_initial=True, prefetch=False):
         """Reload a category browser's card lists with current state.
 
         Used when a hidden category view needs its cards refreshed (the
@@ -318,14 +422,28 @@ class NavCtl:
         when its warm parse has landed). defer_initial matches
         _open_category_browser's visible-destination population; the
         hidden-phase swap passes False so cards land before the reveal.
+        prefetch=True resolves the new generation off GTK (used when a
+        background sync/catalog refresh defers the visible reload).
         """
         if view is None or self.current_category_info is None:
             return
         inner_views = getattr(view, "_linuxtoys_nix_views", None)
         if inner_views:
             for inner in inner_views.values():
-                self._reload_category_view_cards(inner, defer_initial)
+                self._reload_category_view_cards(
+                    inner, defer_initial, prefetch=prefetch
+                )
             return
+        prefetch_state = None
+        if prefetch:
+            prefetch_state = self._create_category_prefetch(
+                self.current_category_info
+            )
+            view._linuxtoys_category_prefetch = prefetch_state
+        else:
+            # A synchronous reload invalidates any older prefetched snapshot;
+            # visibility/slider refreshes must not reuse its item list.
+            view._linuxtoys_category_prefetch = None
         available_flowbox = getattr(view, "_linuxtoys_available_flowbox", None)
         if available_flowbox is None and self.scripts_view is view:
             available_flowbox = getattr(self, "scripts_flowbox", None)
@@ -336,6 +454,7 @@ class NavCtl:
                 self.current_category_info,
                 defer_initial=defer_initial,
                 animate_initial=False,
+                prefetch=prefetch_state,
             )
         if installed_flowbox is not None:
             self._load_scripts_into_flowbox(
@@ -343,11 +462,13 @@ class NavCtl:
                 self.current_category_info,
                 defer_initial=defer_initial,
                 animate_initial=False,
+                prefetch=prefetch_state,
             )
         self._refresh_category_slider(
             view,
             getattr(view, "_linuxtoys_category_info", None)
             or self.current_category_info,
+            prefetch=prefetch_state,
         )
 
     def _slider_item_is_installed(self, item_info):
@@ -386,7 +507,7 @@ class NavCtl:
             self._refresh_category_slider(visible, category_info)
         return None
 
-    def _populate_category_slider(self, view, category_info=None):
+    def _populate_category_slider(self, view, category_info=None, items=None):
         """Refresh a category page's responsive slider deck in place."""
         if view is None:
             return None
@@ -400,7 +521,8 @@ class NavCtl:
         if not category_slider.supports_category_slider(category_info):
             return getattr(view, "_linuxtoys_category_slider", None)
 
-        items = self._category_items_for_display(category_info)
+        if items is None:
+            items = self._category_items_for_display(category_info)
         try:
             chosen = category_slider.select_slider_items(
                 items,
@@ -448,7 +570,7 @@ class NavCtl:
         view._linuxtoys_category_slider_items = chosen_ids
         return existing
 
-    def _refresh_category_slider(self, view=None, category_info=None):
+    def _refresh_category_slider(self, view=None, category_info=None, prefetch=None):
         """Refresh the category slider deck after install-state changes."""
         view = view or getattr(self, "scripts_view", None)
         if view is None:
@@ -462,9 +584,20 @@ class NavCtl:
             return self._remove_category_slider(view)
         if not category_slider.supports_category_slider(category_info):
             return getattr(view, "_linuxtoys_category_slider", None)
-        return self._populate_category_slider(view, category_info)
+        items = None
+        prefetch = prefetch or getattr(view, "_linuxtoys_category_prefetch", None)
+        if (
+            prefetch is not None
+            and prefetch.get("event") is not None
+            and prefetch["event"].is_set()
+            and prefetch.get("error") is None
+        ):
+            items = prefetch.get("items")
+        if items is None:
+            return self._populate_category_slider(view, category_info)
+        return self._populate_category_slider(view, category_info, items=items)
 
-    def _schedule_category_slider(self, view, category_info):
+    def _schedule_category_slider(self, view, category_info, prefetch=None):
         """Populate the category slider deck after the page transition."""
         if view is None:
             return
@@ -485,9 +618,27 @@ class NavCtl:
         def populate_after_transition():
             if getattr(view, "_linuxtoys_slider_generation", None) != generation:
                 return False
+            if (
+                prefetch is not None
+                and prefetch.get("event") is not None
+                and not prefetch["event"].is_set()
+            ):
+                # Never block the main loop waiting for the background resolver.
+                GLib.timeout_add(
+                    10, populate_after_transition, priority=GLib.PRIORITY_LOW
+                )
+                return False
+            items = None
+            if (
+                prefetch is not None
+                and prefetch.get("error") is None
+                and prefetch.get("items") is not None
+            ):
+                items = prefetch.get("items")
             self._populate_category_slider(
                 view,
                 getattr(view, "_linuxtoys_category_info", None) or category_info,
+                items=items,
             )
             return False
 
@@ -495,7 +646,7 @@ class NavCtl:
             transition_delay, populate_after_transition, priority=GLib.PRIORITY_LOW
         )
 
-    def _create_category_browser_view(self, category_info, view_name):
+    def _create_category_browser_view(self, category_info, view_name, prefetch=None):
         """Create one complete animated category page: header plus browser content."""
         available_flowbox = self.create_flowbox()
         content_name = f"{view_name}__content"
@@ -522,7 +673,18 @@ class NavCtl:
                 installed_label=self.translations.get("app_page_installed", "Installed"),
             )
 
-            self._update_category_tabs_visibility(content_view, category_info)
+            if prefetch is not None:
+                # Visibility depends on the full category item split, which is
+                # resolved off GTK. Start hidden to avoid a wrong-tab flash.
+                switcher = getattr(content_view, "_linuxtoys_category_switcher", None)
+                tabs = getattr(content_view, "_linuxtoys_category_tabs", None)
+                if switcher is not None:
+                    switcher.hide()
+                    switcher.set_no_show_all(True)
+                if tabs is not None:
+                    tabs.set_visible_child_name("available")
+            else:
+                self._update_category_tabs_visibility(content_view, category_info)
 
         # Detach without destroying: the content is immediately reparented below.
         self.main_stack.remove(content_view)
@@ -535,6 +697,9 @@ class NavCtl:
         page._linuxtoys_category_header = category_header
         page._linuxtoys_category_content = content_view
         page._linuxtoys_category_info = category_info
+        page._linuxtoys_category_prefetch = prefetch
+        if prefetch is not None:
+            prefetch.setdefault("views", []).append(page)
 
         # Preserve the browser attributes consumed elsewhere through scripts_view.
         for attr in (
@@ -622,6 +787,10 @@ class NavCtl:
         # immediately without reparsing or rebuilding its cards.
         self._retain_current_category_view()
 
+        # Resolve the destination's items (including AppStream materialization)
+        # off GTK so the click only builds an empty page and starts its slide.
+        prefetch = self._create_category_prefetch(info)
+
         # Create a new view for the subcategory to enable proper animation
         self.view_counter += 1
         new_view_name = f"scripts_{self.view_counter}"
@@ -630,7 +799,7 @@ class NavCtl:
         # levels. Python retains the configured FlowBox because card loading,
         # callbacks and navigation policy remain here.
         new_scrolled_view, new_flowbox = self._create_category_browser_view(
-            info, new_view_name
+            info, new_view_name, prefetch=prefetch
         )
 
         # The empty destination is attached and shown before the transition.
@@ -649,6 +818,7 @@ class NavCtl:
             new_flowbox,
             info,
             defer_initial=True,
+            prefetch=prefetch,
         )
         installed_flowbox = getattr(
             new_scrolled_view, "_linuxtoys_installed_flowbox", None
@@ -658,9 +828,10 @@ class NavCtl:
                 installed_flowbox,
                 info,
                 defer_initial=True,
+                prefetch=prefetch,
             )
 
-        self._schedule_category_slider(new_scrolled_view, info)
+        self._schedule_category_slider(new_scrolled_view, info, prefetch=prefetch)
 
     def _show_adult_content_warning(self, info):
         """Replace the active page with a full-window 18+ category warning."""
@@ -860,16 +1031,22 @@ class NavCtl:
                 # current category intact.
                 old_view = self.scripts_view
                 self.view_counter += 1
+                prefetch = self._create_category_prefetch(current_info)
                 view, flowbox = self._create_category_browser_view(
-                    current_info, f"scripts_{self.view_counter}"
+                    current_info,
+                    f"scripts_{self.view_counter}",
+                    prefetch=prefetch,
                 )
                 self.scripts_view = view
                 self.scripts_flowbox = flowbox
                 self.main_stack.set_visible_child(view)
                 self._load_scripts_into_flowbox(
-                    flowbox, current_info, defer_initial=True
+                    flowbox,
+                    current_info,
+                    defer_initial=True,
+                    prefetch=prefetch,
                 )
-                self._schedule_category_slider(view, current_info)
+                self._schedule_category_slider(view, current_info, prefetch=prefetch)
                 gui_rs.stack_remove_child(
                     self.main_stack, old_view, destroy=True
                 )
@@ -1619,8 +1796,9 @@ class NavCtl:
                 self.view_counter += 1
                 new_view_name = f"scripts_{self.view_counter}"
 
+                prefetch = self._create_category_prefetch(previous_category)
                 new_scrolled_view, new_flowbox = self._create_category_browser_view(
-                    previous_category, new_view_name
+                    previous_category, new_view_name, prefetch=prefetch
                 )
 
                 self.scripts_flowbox = new_flowbox
@@ -1631,6 +1809,7 @@ class NavCtl:
                     new_flowbox,
                     previous_category,
                     defer_initial=True,
+                    prefetch=prefetch,
                 )
                 installed_flowbox = getattr(
                     new_scrolled_view, "_linuxtoys_installed_flowbox", None
@@ -1640,6 +1819,7 @@ class NavCtl:
                         installed_flowbox,
                         previous_category,
                         defer_initial=True,
+                        prefetch=prefetch,
                     )
 
             category_name = previous_category.get("name", "Unknown")
@@ -1690,7 +1870,11 @@ class NavCtl:
         self._sidebar_expanded_keys.clear()
         self._sidebar_deferred_collapses.clear()
         if getattr(self, "_sidebar_ready", True):
-            self._refresh_sidebar_rows()
+            deferred_refresh = getattr(self, "_sidebar_refresh_deferred", None)
+            if callable(deferred_refresh):
+                deferred_refresh()
+            else:
+                self._refresh_sidebar_rows()
 
         self.main_stack.set_visible_child_name("categories")
 

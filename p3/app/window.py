@@ -146,6 +146,14 @@ class AppWindow(
 
         # Initialize category cache for faster navigation
         self.category_cache = search_helper.CategoryCache()
+        # Last fully-populated generation kept readable while a background
+        # sync/refresh builds its replacement. Foreground navigation must never
+        # wait for (or fall back to the synchronous parser because of) an empty
+        # in-flight cache: the replacement is published atomically instead.
+        self._category_cache_previous = None
+        self._script_cache_previous = None
+        self._pending_source_change_rebuild = None
+        self._source_change_rebuild_source = None
 
         # Random scripts display
         self.all_scripts = []  # Cache of all available scripts from all categories
@@ -1611,7 +1619,16 @@ class AppWindow(
         build there is no published GTK snapshot yet, so the replacement generation
         must perform the normal bootstrap publication and release the startup roller.
         """
-        self._discard_retained_category_views()
+        # Keep the previously published generation readable until the
+        # replacement CategoryCache/ScriptCache finish populating off-thread.
+        # Discarding retained views happens at publication time, not here, so
+        # Back/navigation during the refresh still uses complete data.
+        old_category_cache = self.category_cache
+        if getattr(old_category_cache, "is_populated", False):
+            self._category_cache_previous = old_category_cache
+        old_script_cache = self.script_cache
+        if getattr(old_script_cache, "is_populated", False):
+            self._script_cache_previous = old_script_cache
 
         # Do not clear appstream_parser's runtime cache here. prepare_runtime_cache()
         # just built the new generation off-thread, so invalidating it at the handoff
@@ -1803,7 +1820,7 @@ class AppWindow(
         self._catalog_category_refresh_pending = bool(
             self._catalog_stale_category_views
         )
-        self._reload_category_view_cards(view, defer_initial=False)
+        self._reload_category_view_cards(view, defer_initial=False, prefetch=True)
         return False
 
     def _flush_deferred_installed(self, view):
@@ -1987,6 +2004,10 @@ class AppWindow(
                 defer_ui_refresh
                 and not getattr(self, "_language_transition_active", False)
             ):
+                # The new parser generation is complete now. Retained views from
+                # the old generation can be retired; the visible snapshot stays
+                # coherent until the navigation that enters it refreshes lazily.
+                self._discard_retained_category_views()
                 self._defer_catalog_ui_refresh()
             elif (
                 self.should_start_random_timer
@@ -2000,6 +2021,13 @@ class AppWindow(
             """Refresh only the currently visible secondary view after cache swap."""
             if self.category_cache is not category_cache or self.script_cache is not script_cache:
                 return False
+
+            # The replacement generation is fully populated; the old generation
+            # is no longer needed as a foreground fallback.
+            if getattr(category_cache, "is_populated", False):
+                self._category_cache_previous = None
+            if getattr(script_cache, "is_populated", False):
+                self._script_cache_previous = None
 
             if (
                 defer_ui_refresh
@@ -2208,9 +2236,16 @@ class AppWindow(
                 for item in self.navigation_stack
             ]
 
-        # Retained GTK views reflect the old parser/cache state. Never carry
-        # them across a synchronized scripts-tree update.
-        self._discard_retained_category_views()
+        # Retained GTK views reflect the old parser/cache state; keep them
+        # usable while the replacement generation is built off-thread and
+        # retire them only when that generation is published.
+
+        old_category_cache = self.category_cache
+        if getattr(old_category_cache, "is_populated", False):
+            self._category_cache_previous = old_category_cache
+        old_script_cache = self.script_cache
+        if getattr(old_script_cache, "is_populated", False):
+            self._script_cache_previous = old_script_cache
 
         parser.set_scripts_dir(new_root)
         os.environ["CACHE_DIR"] = new_root
@@ -2221,23 +2256,24 @@ class AppWindow(
         self.category_cache = search_helper.CategoryCache()
         self.search_engine.set_cache(self.script_cache)
 
-        if source_changed:
-            # Card paths identify the previous tree root: the visible menu must
-            # be rebuilt against the new filesystem immediately.
-            self.load_categories()
-            if self.current_category_info is not None:
-                fresh_info = self._get_fresh_category_info_with_translations()
-                if fresh_info:
-                    self.current_category_info = fresh_info
-                self.load_scripts(self.current_category_info)
-                self._update_header(self.current_category_info)
-        # A content-only sync (same tree root) leaves the rendered menu and its
-        # Featured cards valid; rebuild the backing parser/search/Featured data
-        # only. Rendering here — and again from publish_bootstrap — was the
-        # haphazard menu rebuild after the startup sync.
+        # Repopulate all acceleration caches from the new source in one pass. The
+        # already-rendered snapshot stays coherent (and readable through the
+        # previous generation) until the replacement is fully populated.
+        self._populate_runtime_caches(
+            catalog_refresh=True,
+            defer_ui_refresh=True,
+        )
 
-        # Repopulate all acceleration caches from the new source in one pass.
-        self._populate_runtime_caches(catalog_refresh=True)
+        if source_changed:
+            # Card paths identify the previous tree root: rebuild the root menu
+            # and the visible category only after the new cache is usable, so
+            # the switch never blocks navigation or mixes tree generations.
+            self._pending_source_change_rebuild = (
+                self.category_cache,
+                old_root,
+                new_root,
+            )
+            self._schedule_source_change_ui_rebuild()
 
         # If a search is visible, rerun the query once the new search cache is ready.
         if self.main_stack.get_visible_child_name() == "search":
@@ -2253,6 +2289,50 @@ class AppWindow(
             GLib.timeout_add(100, refresh_search_when_ready)
 
         return False
+
+    def _schedule_source_change_ui_rebuild(self):
+        """Publish the root/visible category against a new scripts-tree root.
+
+        The scripts synchronization runs off GTK. Rebuilding the menu/cards
+        synchronously from the idle handoff used to stall navigation and mix the
+        previous tree paths with the new parser root. Poll at low priority until
+        the replacement CategoryCache is populated, then rebuild once.
+        """
+        pending = getattr(self, "_pending_source_change_rebuild", None)
+        if pending is None:
+            return
+        if getattr(self, "_source_change_rebuild_source", None) is not None:
+            return
+
+        def wait_for_cache():
+            pending = getattr(self, "_pending_source_change_rebuild", None)
+            if pending is None:
+                self._source_change_rebuild_source = None
+                return False
+            cache, _old_root, _new_root = pending
+            if self.category_cache is not cache or not getattr(cache, "is_populated", False):
+                return True
+
+            self._pending_source_change_rebuild = None
+            self._source_change_rebuild_source = None
+            self.load_categories()
+            if self.current_category_info is not None:
+                self.current_category_info = (
+                    self._get_fresh_category_info_with_translations()
+                    or self.current_category_info
+                )
+                view = getattr(self, "scripts_view", None)
+                if view is not None:
+                    view._linuxtoys_category_info = self.current_category_info
+                    self._reload_category_view_cards(
+                        view, defer_initial=True, prefetch=True
+                    )
+                self._update_header(self.current_category_info)
+            return False
+
+        self._source_change_rebuild_source = GLib.timeout_add(
+            50, wait_for_cache, priority=GLib.PRIORITY_LOW
+        )
 
     def _start_file_watcher(self):
         """Start the file watcher (only active in DEV_MODE)."""
@@ -4190,7 +4270,17 @@ class AppWindow(
             categories = parser.get_categories(self.translations)
         self._render_categories(categories)
 
-    def _category_items_for_display(self, category_info):
+    def _active_category_cache(self):
+        """Return the readable CategoryCache generation for foreground use."""
+        cache = getattr(self, "category_cache", None)
+        if cache is not None and getattr(cache, "is_populated", False):
+            return cache
+        previous = getattr(self, "_category_cache_previous", None)
+        if previous is not None and getattr(previous, "is_populated", False):
+            return previous
+        return cache
+
+    def _category_items_for_display(self, category_info, *, category_cache=None):
         """Return the exact item list used by normal category browsing."""
         category_path = category_info["path"]
         if category_info.get("is_other_packages_category"):
@@ -4203,18 +4293,21 @@ class AppWindow(
             # Keep AUR as a lazy Rust-backed sequence. Converting this to list()
             # materializes tens of thousands of Python dictionaries at once.
             return aur_cache.browse_entries()
+        cache = category_cache or self._active_category_cache()
         if category_info.get("is_linuxtoys_specials"):
-            return list(
-                self.category_cache.get_linuxtoys_special_categories(self.translations)
-            )
-        if category_info.get("is_linuxtoys_specials_category"):
-            return list(
-                self.category_cache.get_linuxtoys_special_scripts(
-                    category_info.get("specials_category_path", "")
+            if cache is not None and getattr(cache, "is_populated", False):
+                return list(
+                    cache.get_linuxtoys_special_categories(self.translations)
                 )
-            )
-        if self.category_cache.is_populated:
-            scripts = self.category_cache.get_scripts_for_category(category_path)
+        if category_info.get("is_linuxtoys_specials_category"):
+            if cache is not None and getattr(cache, "is_populated", False):
+                return list(
+                    cache.get_linuxtoys_special_scripts(
+                        category_info.get("specials_category_path", "")
+                    )
+                )
+        if cache is not None and getattr(cache, "is_populated", False):
+            scripts = cache.get_scripts_for_category(category_path)
             if scripts:
                 scripts = list(scripts)
                 hardware = nix_hardware.category_hardware_entries(category_path)
@@ -4245,14 +4338,16 @@ class AppWindow(
             if path in by_path
         ]
 
-    def _partition_category_items(self, category_info, items=None):
+    def _partition_category_items(self, category_info, items=None, *, script_cache=None):
         """Split one category into Available and Installed without changing order."""
         available = []
         installed = []
         if items is None:
             items = self._category_items_for_display(category_info)
         for item in items:
-            if item.get("is_script") and self._is_script_removable(item):
+            if item.get("is_script") and self._is_script_removable(
+                item, script_cache=script_cache
+            ):
                 installed.append(item)
             else:
                 # Subcategories, create-script entries and every other structural
@@ -4282,9 +4377,12 @@ class AppWindow(
                 return bool(installed_packages.installed_nix_entries(kind=kind))
             except Exception:
                 return False
+        cache = self._active_category_cache()
         if (
             category_info.get("is_linuxtoys_specials")
-            and not self.category_cache.is_populated
+            and not (
+                cache is not None and getattr(cache, "is_populated", False)
+            )
         ):
             return False
         _available, installed = self._partition_category_items(category_info)
@@ -4296,6 +4394,7 @@ class AppWindow(
         for attr in (
             "_linuxtoys_deferred_population_source",
             "_linuxtoys_specials_readiness_source",
+            "_linuxtoys_prefetch_wait_source",
         ):
             source_id = getattr(flowbox, attr, None)
             if source_id is not None:
@@ -4309,6 +4408,7 @@ class AppWindow(
         defer_initial=False,
         pause_after_initial_ms=0,
         animate_initial=True,
+        prefetch=None,
     ):
         """
         Populate category cards lazily.
@@ -4339,6 +4439,7 @@ class AppWindow(
                     defer_initial=False,
                     pause_after_initial_ms=pause_after_initial_ms,
                     animate_initial=animate_initial,
+                    prefetch=prefetch,
                 )
                 return False
 
@@ -4378,14 +4479,14 @@ class AppWindow(
                 if self.category_cache is not expected_cache:
                     flowbox._linuxtoys_specials_readiness_source = None
                     self._load_scripts_into_flowbox(
-                        flowbox, category_info, defer_initial=False
+                        flowbox, category_info, defer_initial=False, prefetch=prefetch
                     )
                     return False
                 if not expected_cache.is_populated:
                     return True
                 flowbox._linuxtoys_specials_readiness_source = None
                 self._load_scripts_into_flowbox(
-                    flowbox, category_info, defer_initial=False
+                    flowbox, category_info, defer_initial=False, prefetch=prefetch
                 )
                 return False
 
@@ -4394,9 +4495,56 @@ class AppWindow(
             )
             return
 
+        if (
+            prefetch is not None
+            and prefetch.get("event") is not None
+            and not prefetch["event"].is_set()
+        ):
+            # The destination page is already visible/animating. Poll without
+            # blocking GTK until the background category resolver publishes its
+            # snapshot, then continue with the normal lazy card renderer.
+            def retry_with_prefetch():
+                flowbox._linuxtoys_prefetch_wait_source = None
+                if (
+                    getattr(flowbox, "_linuxtoys_population_generation", None)
+                    != generation
+                ):
+                    return False
+                self._load_scripts_into_flowbox(
+                    flowbox,
+                    category_info,
+                    defer_initial=False,
+                    pause_after_initial_ms=pause_after_initial_ms,
+                    animate_initial=animate_initial,
+                    prefetch=prefetch,
+                )
+                return False
+
+            flowbox._linuxtoys_prefetch_wait_source = GLib.timeout_add(
+                10, retry_with_prefetch, priority=GLib.PRIORITY_LOW
+            )
+            return
+
         category_tab = getattr(flowbox, "_linuxtoys_category_tab", None)
         nix_kind = getattr(flowbox, "_linuxtoys_nix_kind", None)
-        if category_info.get("is_nix_category") and nix_kind:
+        if prefetch is not None and prefetch.get("items") is not None:
+            self._publish_category_prefetch_visibility(prefetch, category_info)
+        if (
+            prefetch is not None
+            and prefetch.get("error") is None
+            and prefetch.get("items") is not None
+        ):
+            if category_tab == "available":
+                scripts = prefetch.get("available")
+                if scripts is None:
+                    scripts = prefetch.get("items")
+            elif category_tab == "installed":
+                scripts = prefetch.get("installed")
+                if scripts is None:
+                    scripts = []
+            else:
+                scripts = prefetch.get("items")
+        elif category_info.get("is_nix_category") and nix_kind:
             if category_tab == "installed":
                 scripts = installed_packages.installed_nix_entries(
                     kind=nix_kind
@@ -4811,18 +4959,28 @@ class AppWindow(
             name="linuxtoys-aur-enable",
         ).start()
 
-    def _update_category_tabs_visibility(self, view, category_info):
+    def _update_category_tabs_visibility(self, view, category_info, has_installed=None):
         """Show the Available/Installed switcher only while installed rows exist."""
         switcher = getattr(view, "_linuxtoys_category_switcher", None)
         if switcher is None:
             return
         tabs = getattr(view, "_linuxtoys_category_tabs", None)
-        try:
-            has_installed = self._category_has_installed_items(
-                category_info, getattr(view, "_linuxtoys_nix_kind", None)
-            )
-        except Exception:
-            has_installed = False
+        if has_installed is None:
+            prefetch = getattr(view, "_linuxtoys_category_prefetch", None)
+            if (
+                prefetch is not None
+                and prefetch.get("event") is not None
+                and prefetch["event"].is_set()
+                and prefetch.get("error") is None
+            ):
+                has_installed = bool(prefetch.get("has_installed"))
+            else:
+                try:
+                    has_installed = self._category_has_installed_items(
+                        category_info, getattr(view, "_linuxtoys_nix_kind", None)
+                    )
+                except Exception:
+                    has_installed = False
         if has_installed:
             switcher.set_no_show_all(False)
             switcher.show_all()
@@ -5301,6 +5459,9 @@ class AppWindow(
 
     def load_scripts(self, category_info):
         """Loads scripts for a category and connects their click event. Supports checklist mode."""
+        view = getattr(self, "scripts_view", None)
+        if view is not None:
+            view._linuxtoys_category_prefetch = None
         self._load_scripts_into_flowbox(self.scripts_flowbox, category_info)
         self.scripts_flowbox.show_all()
 

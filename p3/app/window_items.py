@@ -950,7 +950,7 @@ class ItemWidgetFactory:
             raise RuntimeError("Large Featured cards could not be created")
         return widget
 
-    def _is_script_removable(self, item_info):
+    def _is_script_removable(self, item_info, *, script_cache=None):
         """Check if a script item is installed and can be removed."""
         # Entries built by installed_packages.installed_nix_entries() come from
         # the Nix registry/modules, but a completed removal can leave the card
@@ -966,9 +966,16 @@ class ItemWidgetFactory:
             return installed_packages.installed_source(item_info) is not None
         if item_info.get("appstream_source") == "homebrew":
             return installed_packages.installed_source(item_info) is not None
-        # Use the search cache's pre-computed removable state whenever possible
-        if self.script_cache.is_populated:
-            return self.script_cache.is_script_removable(item_info)
+        # Use the search cache's pre-computed removable state whenever possible.
+        # While a background refresh populates its replacement, keep reading the
+        # previous complete generation instead of probing every item individually.
+        cache = script_cache or self.script_cache
+        if not getattr(cache, "is_populated", False):
+            previous = getattr(self, "_script_cache_previous", None)
+            if previous is not None and getattr(previous, "is_populated", False):
+                cache = previous
+        if cache is not None and getattr(cache, "is_populated", False):
+            return cache.is_script_removable(item_info)
         if item_info.get("is_appstream_entry"):
             return installed_packages.installed_source(item_info) is not None
 

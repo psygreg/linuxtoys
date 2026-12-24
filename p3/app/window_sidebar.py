@@ -120,8 +120,13 @@ class SidebarCtl:
             })
             used_keys.add("synthetic:sidebar-main-menu")
 
+        cache = (
+            self._active_category_cache()
+            if hasattr(self, "_active_category_cache")
+            else getattr(self, "category_cache", None)
+        )
         categories = (
-            self.category_cache.get_categories()
+            (cache.get_categories() if cache is not None else None)
             or parser.get_categories(self.translations)
         )
         for category in categories:
@@ -234,11 +239,14 @@ class SidebarCtl:
         scroller.add(self._sidebar_box)
         self._sidebar_revealer.add(scroller)
         self._sidebar_ready = False
+        self._sidebar_rows_dirty = True
         self._sidebar_root_by_key = {}
+        self._sidebar_refresh_deferred()
 
     def _refresh_sidebar_rows(self):
         """Rebuild the native rows from the current catalog snapshot."""
         self._sidebar_ready = True
+        self._sidebar_rows_dirty = False
         self._sync_sidebar_expanded_path()
         for child in self._sidebar_box.get_children():
             self._sidebar_box.remove(child)
@@ -301,9 +309,95 @@ class SidebarCtl:
                 toggle.connect("clicked", self._on_sidebar_expand_toggled, key)
         self._sync_sidebar_selection()
 
+    def _sidebar_rows_visible_preferred(self):
+        """Whether sidebar rows are worth rebuilding during navigation."""
+        if getattr(self, "_sidebar_preferred", False):
+            return True
+        revealer = getattr(self, "_sidebar_revealer", None)
+        try:
+            return bool(revealer is not None and revealer.get_reveal_child())
+        except Exception:
+            return False
+
+    def _sidebar_refresh_deferred(self):
+        """Mark hidden sidebar rows stale instead of parsing on a category click."""
+        if self._sidebar_rows_visible_preferred():
+            self._refresh_sidebar_rows()
+        else:
+            self._sidebar_rows_dirty = True
+        return False
+
+    def _sidebar_main_menu_key(self):
+        return "synthetic:sidebar-main-menu"
+
+    def _sidebar_main_menu_row(self):
+        prefix = "linuxtoys-sidebar-row-"
+        wanted = f"{prefix}{self._sidebar_main_menu_key()}"
+        for child in self._sidebar_box.get_children():
+            if child.get_name() == wanted:
+                return child
+        return None
+
+    def _set_sidebar_main_menu_row(self, visible):
+        """Add or remove only the contextual Main Menu row in place.
+
+        Root<->category crossings only change this one synthetic row. A full
+        _refresh_sidebar_rows() would reparse every root category's subcategory
+        metadata on the category click; insert/remove the native row instead.
+        """
+        key = self._sidebar_main_menu_key()
+        existing = self._sidebar_main_menu_row()
+        if visible:
+            if existing is not None:
+                return
+            info = {
+                "id": "sidebar-main-menu",
+                "name": self.translations.get("main_menu", "Main Menu"),
+                "icon": "linuxtoys.svg",
+                "is_sidebar_main_menu": True,
+            }
+            icon_value = str(info.get("icon") or "").strip()
+            icon_path = get_icon_path(icon_value) or "" if icon_value else ""
+            icon_name = "" if icon_path else (icon_value or "folder")
+            spec = {
+                "key": key,
+                "label": str(info.get("name") or ""),
+                "icon_path": icon_path,
+                "icon_name": icon_name,
+                "depth": 0,
+                "has_children": False,
+                "expanded": False,
+            }
+            temp_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            try:
+                rows = gui_rs.build_sidebar(temp_box, [spec])
+            except Exception:
+                self._sidebar_rows_dirty = True
+                return
+            row = rows.get(key)
+            if row is None:
+                self._sidebar_rows_dirty = True
+                return
+            temp_box.remove(row)
+            self._sidebar_box.pack_start(row, False, False, 0)
+            self._sidebar_box.reorder_child(row, 0)
+            self._sidebar_root_by_key[key] = key
+            action = self._sidebar_row_action(row, key)
+            if action is not None:
+                action.connect(
+                    "clicked", self._on_sidebar_row_clicked, info, ()
+                )
+        elif existing is not None:
+            self._sidebar_box.remove(existing)
+            existing.destroy()
+            self._sidebar_root_by_key.pop(key, None)
+
     def _ensure_sidebar_rows(self):
-        """Build the initial rows once, after the bootstrap publication."""
-        if not getattr(self, "_sidebar_ready", True):
+        """Build the rows when needed, including after hidden refreshes."""
+        if (
+            not getattr(self, "_sidebar_ready", True)
+            or getattr(self, "_sidebar_rows_dirty", False)
+        ):
             self._refresh_sidebar_rows()
         return None
 
@@ -694,8 +788,23 @@ class SidebarCtl:
         )
 
         if before != self._sidebar_expanded_keys or wants_main_menu != has_main_menu:
-            self._refresh_sidebar_rows()
-        else:
+            if not self._sidebar_rows_visible_preferred():
+                # Building every row (and its subcategory files) while the
+                # drawer is hidden only competes with the category click. Mark
+                # stale and rebuild the first time the sidebar is opened.
+                self._sidebar_rows_dirty = True
+            elif (
+                before == self._sidebar_expanded_keys
+                and getattr(self, "_sidebar_ready", False)
+                and not getattr(self, "_sidebar_rows_dirty", False)
+            ):
+                # Root<->category crossings only toggle the contextual Main
+                # Menu row; avoid reparsing the whole category tree.
+                self._set_sidebar_main_menu_row(wants_main_menu)
+                self._sync_sidebar_selection()
+            else:
+                self._refresh_sidebar_rows()
+        elif self._sidebar_rows_visible_preferred():
             self._sync_sidebar_selection()
 
         # Any AppStream publication held back during the previous view is now
