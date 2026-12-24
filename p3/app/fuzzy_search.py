@@ -75,7 +75,7 @@ def _token_score(token: str, candidate: str, weight: int) -> int:
     if token_len < MIN_QUERY_CHARS or candidate_len == 0:
         return 0
     allowed = _max_distance(token_len, candidate_len)
-    if allowed == 0:
+    if allowed == 0 or abs(token_len - candidate_len) > allowed:
         return 0
     distance = _osa_distance(token, candidate)
     if distance > allowed:
@@ -106,6 +106,7 @@ class FuzzyQuery:
         if not candidates:
             return 0
 
+        text_len = len(text)
         total = 0
         for token in self.tokens:
             best = 0
@@ -114,7 +115,7 @@ class FuzzyQuery:
             # Compare against the complete field too, so a query typed without
             # separators ("obsstudio") still finds "OBS Studio". Long
             # descriptions are skipped to keep the fallback cheap.
-            if len(text) <= 80:
+            if text_len <= 80:
                 best = max(best, _token_score(token, text, weight))
             if best == 0:
                 return 0

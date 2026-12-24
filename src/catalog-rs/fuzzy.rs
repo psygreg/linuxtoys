@@ -75,7 +75,7 @@ fn token_score(token: &str, candidate: &str, weight: i64) -> i64 {
         return 0;
     }
     let allowed = max_distance(token_len, candidate_len);
-    if allowed == 0 {
+    if allowed == 0 || token_len.abs_diff(candidate_len) > allowed {
         return 0;
     }
     let distance = osa_distance(token, candidate);
@@ -99,6 +99,7 @@ fn score_prepared(tokens: &[String], value: &str, weight: i64) -> i64 {
         return 0;
     }
 
+    let value_len = value.chars().count();
     let mut total = 0i64;
     for token in tokens {
         let mut best = 0i64;
@@ -109,7 +110,7 @@ fn score_prepared(tokens: &[String], value: &str, weight: i64) -> i64 {
         // separators ("obsstudio") still finds "OBS Studio". Long descriptions
         // are skipped: their own token list is enough and the full comparison
         // would be needlessly expensive.
-        if value.chars().count() <= 80 {
+        if value_len <= 80 {
             best = best.max(token_score(token, value, weight));
         }
         if best == 0 {
@@ -215,5 +216,12 @@ mod tests {
     fn ignores_unrelated_text() {
         let query = prepared("gimp");
         assert_eq!(score_field(&query, "firefox", 100), 0);
+    }
+
+    #[test]
+    fn skips_candidates_outside_the_length_window() {
+        let query = prepared("nonexistenttxz");
+        assert_eq!(score_field(&query, "firefox", 30), 0);
+        assert_eq!(score_field(&query, "tiny", 100), 0);
     }
 }

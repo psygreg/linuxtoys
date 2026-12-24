@@ -2959,6 +2959,32 @@ fn appstream_word_bonus(entry: &RuntimeAppStreamEntry, query: &str) -> i64 {
     }
 }
 
+fn normalize_source_filter(values: Vec<String>) -> std::collections::HashSet<String> {
+    values
+        .into_iter()
+        .map(|value| value.trim().to_lowercase())
+        .filter(|value| !value.is_empty())
+        .collect()
+}
+
+fn source_filter_allows(
+    entry: &RuntimeAppStreamEntry,
+    source: &str,
+    included: &std::collections::HashSet<String>,
+    excluded: &std::collections::HashSet<String>,
+) -> bool {
+    if !source.is_empty() && entry.source != source {
+        return false;
+    }
+    if !included.is_empty() && !included.contains(entry.source.as_str()) {
+        return false;
+    }
+    if excluded.contains(entry.source.as_str()) {
+        return false;
+    }
+    true
+}
+
 fn appstream_bucket(entry: &RuntimeAppStreamEntry) -> &str {
     let category = entry.category.trim().trim_matches('/');
     if entry.source == "homebrew" {
@@ -3241,16 +3267,19 @@ impl AppStreamCatalog {
         }
     }
 
-    #[pyo3(signature = (query, translated_new, translated_official, source=""))]
-    fn search(&self, py: Python<'_>, query: &str, translated_new: &str, translated_official: &str, source: &str) -> PyResult<Vec<(Py<PyAny>, i64)>> {
+    #[pyo3(signature = (query, translated_new, translated_official, source="", included_sources=Vec::new(), excluded_sources=Vec::new()))]
+    fn search(&self, py: Python<'_>, query: &str, translated_new: &str, translated_official: &str, source: &str, included_sources: Vec<String>, excluded_sources: Vec<String>) -> PyResult<Vec<(Py<PyAny>, i64)>> {
         let query = query.trim().to_lowercase();
         if query.is_empty() { return Ok(Vec::new()); }
         let translated_new = translated_new.trim().to_lowercase();
         let _translated_official = translated_official.trim().to_lowercase();
+        let source = source.trim().to_lowercase();
+        let included = normalize_source_filter(included_sources);
+        let excluded = normalize_source_filter(excluded_sources);
         let mut matches = Vec::new();
 
         for (index, entry) in self.entries.iter().enumerate() {
-            if !source.is_empty() && entry.source != source { continue; }
+            if !source_filter_allows(entry, &source, &included, &excluded) { continue; }
             let score = score_appstream_entry(entry, &query, &translated_new);
             if score > 0 { matches.push((index, score)); }
         }
@@ -3269,13 +3298,16 @@ impl AppStreamCatalog {
     /// keeping the best ``max_per_category`` rows then happens before decoding
     /// payloads. A final display group can merge several category keys, so a
     /// per-key bound still preserves the exact top rows of the merged group.
-    #[pyo3(signature = (query, translated_new, translated_official, max_per_category, excluded_nix_attrs=Vec::new(), source=""))]
-    fn search_ranked(&self, py: Python<'_>, query: &str, translated_new: &str, translated_official: &str, max_per_category: usize, excluded_nix_attrs: Vec<String>, source: &str) -> PyResult<Vec<(Py<PyAny>, i64)>> {
+    #[pyo3(signature = (query, translated_new, translated_official, max_per_category, excluded_nix_attrs=Vec::new(), source="", included_sources=Vec::new(), excluded_sources=Vec::new()))]
+    fn search_ranked(&self, py: Python<'_>, query: &str, translated_new: &str, translated_official: &str, max_per_category: usize, excluded_nix_attrs: Vec<String>, source: &str, included_sources: Vec<String>, excluded_sources: Vec<String>) -> PyResult<Vec<(Py<PyAny>, i64)>> {
         let query = query.trim().to_lowercase();
         if query.is_empty() || max_per_category == 0 { return Ok(Vec::new()); }
         let translated_new = translated_new.trim().to_lowercase();
         let _translated_official = translated_official.trim().to_lowercase();
-        let excluded: std::collections::HashSet<String> = excluded_nix_attrs
+        let source = source.trim().to_lowercase();
+        let included = normalize_source_filter(included_sources);
+        let excluded = normalize_source_filter(excluded_sources);
+        let excluded_nix: std::collections::HashSet<String> = excluded_nix_attrs
             .into_iter()
             .map(|attr| attr.trim().to_lowercase())
             .filter(|attr| !attr.is_empty())
@@ -3283,12 +3315,12 @@ impl AppStreamCatalog {
         let mut buckets: std::collections::HashMap<&str, Vec<(usize, i64)>> = std::collections::HashMap::new();
 
         for (index, entry) in self.entries.iter().enumerate() {
-            if !source.is_empty() && entry.source != source { continue; }
+            if !source_filter_allows(entry, &source, &included, &excluded) { continue; }
             if entry.is_adult { continue; }
             if entry.source == "nix"
-                && !excluded.is_empty()
+                && !excluded_nix.is_empty()
                 && !entry.nix_name.is_empty()
-                && excluded.contains(&entry.nix_name.to_lowercase())
+                && excluded_nix.contains(&entry.nix_name.to_lowercase())
             {
                 continue;
             }
@@ -3329,18 +3361,21 @@ impl AppStreamCatalog {
     }
 
     /// Typo-tolerant fallback used only when ``search`` returned nothing.
-    #[pyo3(signature = (query, translated_new, translated_official, source=""))]
-    fn search_fuzzy(&self, py: Python<'_>, query: &str, translated_new: &str, translated_official: &str, source: &str) -> PyResult<Vec<(Py<PyAny>, i64)>> {
+    #[pyo3(signature = (query, translated_new, translated_official, source="", included_sources=Vec::new(), excluded_sources=Vec::new()))]
+    fn search_fuzzy(&self, py: Python<'_>, query: &str, translated_new: &str, translated_official: &str, source: &str, included_sources: Vec<String>, excluded_sources: Vec<String>) -> PyResult<Vec<(Py<PyAny>, i64)>> {
         let Some(tokens) = crate::fuzzy::prepare(query) else {
             return Ok(Vec::new());
         };
         let new_match = crate::fuzzy::score_field(&tokens, "new", 100) > 0
             || crate::fuzzy::score_field(&tokens, translated_new, 100) > 0;
         let _ = translated_official;
+        let source = source.trim().to_lowercase();
+        let included = normalize_source_filter(included_sources);
+        let excluded = normalize_source_filter(excluded_sources);
 
         let mut matches = Vec::new();
         for (index, entry) in self.entries.iter().enumerate() {
-            if !source.is_empty() && entry.source != source { continue; }
+            if !source_filter_allows(entry, &source, &included, &excluded) { continue; }
             let mut score = 0i64;
             if new_match && entry.is_new { score += 90; }
 
@@ -6276,5 +6311,29 @@ mod appstream_search_tests {
         assert_eq!(decoded.nix_name, "example");
         assert_eq!(decoded.bonus_name_lower, "example");
         assert_eq!(decoded.bonus_description_lower, "example description");
+    }
+
+    #[test]
+    fn source_filters_include_and_exclude_catalog_entries() {
+        let flatpak = runtime(serde_json::json!({"name": "x", "appstream_source": "flatpak"}));
+        let appimage = runtime(serde_json::json!({"name": "x", "appstream_source": "appimage"}));
+        let nix = runtime(serde_json::json!({"name": "x", "appstream_source": "nix"}));
+        let brew = runtime(serde_json::json!({"name": "x", "appstream_source": "homebrew"}));
+        let empty = std::collections::HashSet::new();
+
+        let excluded = normalize_source_filter(vec!["NIX".into(), " homebrew ".into(), "".into()]);
+        assert!(source_filter_allows(&flatpak, "", &empty, &excluded));
+        assert!(source_filter_allows(&appimage, "", &empty, &excluded));
+        assert!(!source_filter_allows(&nix, "", &empty, &excluded));
+        assert!(!source_filter_allows(&brew, "", &empty, &excluded));
+
+        let included = normalize_source_filter(vec!["nix".into(), "homebrew".into()]);
+        assert!(source_filter_allows(&nix, "", &included, &empty));
+        assert!(source_filter_allows(&brew, "", &included, &empty));
+        assert!(!source_filter_allows(&flatpak, "", &included, &empty));
+
+        let single = normalize_source_filter(vec!["homebrew".into()]);
+        assert!(source_filter_allows(&brew, "homebrew", &single, &empty));
+        assert!(!source_filter_allows(&nix, "homebrew", &single, &empty));
     }
 }

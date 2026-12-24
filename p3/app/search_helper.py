@@ -39,6 +39,20 @@ from .revert_helper import _get_executed_script_names
 from .official_index import is_verified_script, is_verified_name
 
 
+DEFAULT_MAX_RESULTS_PER_CATEGORY = 5
+OTHER_PACKAGE_SOURCES = frozenset({"aur", "nix", "homebrew"})
+
+
+def _source_filter_requests_other_source(value):
+    """Return True/False for an explicit source filter, None when unset."""
+    source = str(value or "").strip().casefold()
+    if not source:
+        return None
+    if source in OTHER_PACKAGE_SOURCES:
+        return True
+    return any(source.startswith(f"{name}:") for name in OTHER_PACKAGE_SOURCES)
+
+
 def _iter_completed_futures(future_map):
     """Yield futures as they finish without importing another public iterator."""
     pending = set(future_map)
@@ -810,10 +824,24 @@ class SearchEngine:
         self._rust_search_items = indexed_items
         self._rust_search_index_token = token
 
-    def search(self, query, max_results=50, filters=None):
+    @staticmethod
+    def _is_other_package_source(script_info):
+        """Return whether an entry belongs to AUR/Nix/Homebrew fallback sources."""
+        if script_info.get("is_aur_entry"):
+            return True
+        source = str(
+            script_info.get("appstream_source") or script_info.get("source") or ""
+        ).strip().casefold()
+        return source in OTHER_PACKAGE_SOURCES
+
+    def search(self, query, max_results=DEFAULT_MAX_RESULTS_PER_CATEGORY, filters=None):
         """
         Search for scripts matching the query using the cache.
         Returns results grouped by category for improved UX.
+
+        Standard LinuxToys/AppStream/AppImage results are searched first.
+        AUR, Nix and Homebrew ("Other Packages") sources are only consulted
+        when no standard result matches the query and active filters.
 
         Args:
             query: Search string
@@ -842,31 +870,78 @@ class SearchEngine:
         # LinuxToys, plus AppStream entries explicitly selected as KNOWN_POPULAR.
         if query == "linuxtoys":
             self._search_linuxtoys_entries(results)
+            results = self._filter_results(
+                results, filters, search_filters.SCOPE_STANDARD
+            )
         else:
-            # Search through cached scripts (much faster than directory traversal)
+            active_scope_filters = search_filters.filters_for_scope(
+                filters, search_filters.SCOPE_STANDARD
+            )
             active_filters = search_filters.has_active_filters(
-                search_filters.filters_for_scope(
-                    filters, search_filters.SCOPE_STANDARD
-                )
+                active_scope_filters
             )
-            self._search_cached_scripts(
-                query,
-                results,
-                max_results if max_results > 0 and not active_filters else 0,
+            max_per_category = (
+                max_results if max_results > 0 and not active_filters else 0
             )
-            if not results:
-                # Direct search found no exact or partial match anywhere;
-                # fall back to typo-tolerant matching across every source.
-                self._search_cached_scripts_fuzzy(query, results)
+            source_filter_kind = _source_filter_requests_other_source(
+                active_scope_filters.get("source", "")
+            )
+            other_source_filter = source_filter_kind is True
+            standard_source_filter = source_filter_kind is False
 
-        results = self._filter_results(
-            results, filters, search_filters.SCOPE_STANDARD
-        )
+            # Standard sources: LinuxToys scripts/repositories plus standard
+            # AppStream/AppImage/Flatpak/Snap entries. An explicit Other
+            # Packages source filter skips this pass entirely.
+            if not other_source_filter:
+                self._search_cached_scripts(
+                    query,
+                    results,
+                    max_per_category,
+                    other_sources=False,
+                )
+                results = self._filter_results(
+                    results, filters, search_filters.SCOPE_STANDARD
+                )
+
+            # Other Packages fallback: AUR, Nix and Homebrew are only shown
+            # when the standard catalog has no matching entries.
+            if not results and not standard_source_filter:
+                other_results = []
+                self._search_cached_scripts(
+                    query,
+                    other_results,
+                    max_per_category,
+                    other_sources=True,
+                )
+                results = self._filter_results(
+                    other_results, filters, search_filters.SCOPE_STANDARD
+                )
+
+            # Direct search found no exact or partial match anywhere;
+            # fall back to typo-tolerant matching, still preferring standard
+            # sources over Other Packages.
+            if not results and not other_source_filter:
+                fuzzy_results = []
+                self._search_cached_scripts_fuzzy(
+                    query, fuzzy_results, other_sources=False
+                )
+                results = self._filter_results(
+                    fuzzy_results, filters, search_filters.SCOPE_STANDARD
+                )
+            if not results and not standard_source_filter:
+                fuzzy_other_results = []
+                self._search_cached_scripts_fuzzy(
+                    query, fuzzy_other_results, other_sources=True
+                )
+                results = self._filter_results(
+                    fuzzy_other_results, filters, search_filters.SCOPE_STANDARD
+                )
+
         grouped = self._group_results_by_category(results, max_results)
 
         return grouped
 
-    def search_aur_only(self, query, max_results=50, filters=None):
+    def search_aur_only(self, query, max_results=DEFAULT_MAX_RESULTS_PER_CATEGORY, filters=None):
         """Search only the enabled AUR catalog.
 
         This is used while the user is browsing the AUR pseudo-category. It
@@ -892,7 +967,7 @@ class SearchEngine:
         results = self._filter_results(results, filters, search_filters.SCOPE_AUR)
         return self._group_results_by_category(results, max_results)
 
-    def search_homebrew_only(self, query, max_results=50, filters=None):
+    def search_homebrew_only(self, query, max_results=DEFAULT_MAX_RESULTS_PER_CATEGORY, filters=None):
         """Filter the current Homebrew category without global discovery/navigation."""
         if not query or len(query.strip()) < 2:
             return []
@@ -909,7 +984,7 @@ class SearchEngine:
         )
         return self._group_results_by_category(results, max_results)
 
-    def search_nix_only(self, query, max_results=50, kind=None, filters=None):
+    def search_nix_only(self, query, max_results=DEFAULT_MAX_RESULTS_PER_CATEGORY, kind=None, filters=None):
         """Filter the current Nix category without global discovery/navigation."""
         if not query or len(query.strip()) < 2:
             return []
@@ -947,7 +1022,7 @@ class SearchEngine:
     def search_other_packages_only(
         self,
         query: str,
-        max_results: int = 50,
+        max_results: int = DEFAULT_MAX_RESULTS_PER_CATEGORY,
         filters: dict[str, str] | None = None,
     ) -> list[dict]:
         """Search AUR, Homebrew and Nix sources together for Other Packages.
@@ -1140,7 +1215,13 @@ class SearchEngine:
             ):
                 results.append(SearchResult(script_info, "script", 100))
 
-    def _search_cached_scripts(self, query, results, max_per_category=10):
+    def _search_cached_scripts(
+        self,
+        query,
+        results,
+        max_per_category=DEFAULT_MAX_RESULTS_PER_CATEGORY,
+        other_sources=False,
+    ):
         """Search cached scripts through the prebuilt Rust index."""
         if not self.script_cache.is_populated:
             return  # Cache not ready
@@ -1150,6 +1231,7 @@ class SearchEngine:
         translated_official = self.translations.get(
             "official_spec_key", "official"
         ).casefold()
+        word_pattern = re.compile(r"\b" + re.escape(query) + r"\b")
 
         for index, base_score in _catalog_rs.search_index(
             self._rust_search_index,
@@ -1158,6 +1240,8 @@ class SearchEngine:
             translated_official,
         ):
             script_info = self._rust_search_items[index]
+            if self._is_other_package_source(script_info) != bool(other_sources):
+                continue
             score = base_score
 
             # Preserve Python re's Unicode word-boundary semantics exactly while
@@ -1165,12 +1249,11 @@ class SearchEngine:
             name = str(script_info.get("name", "") or "").casefold()
             developer = str(script_info.get("developer", "") or "").casefold()
             description = str(script_info.get("description", "") or "").casefold()
-            word_pattern = r"\b" + re.escape(query) + r"\b"
-            if re.search(word_pattern, name):
+            if word_pattern.search(name):
                 score += 20
-            elif re.search(word_pattern, developer):
+            elif word_pattern.search(developer):
                 score += 15
-            elif re.search(word_pattern, description):
+            elif word_pattern.search(description):
                 score += 10
 
             results.append(SearchResult(script_info, "script", score))
@@ -1180,33 +1263,41 @@ class SearchEngine:
         # decodes only the rows the result groups can keep, applying the same
         # word-boundary bonus in place. Filtered queries keep the complete scan so
         # filtering after ranking can never drop a valid lower-ranked match.
+        source_filter = (
+            {"included_sources": tuple(OTHER_PACKAGE_SOURCES)}
+            if other_sources
+            else {"excluded_sources": tuple(OTHER_PACKAGE_SOURCES)}
+        )
         for script_info, base_score in parser.search_appstream_entries(
             query,
             self.translations,
             translated_new,
             translated_official,
             max_per_category=max_per_category,
+            **source_filter,
         ):
             score = base_score
             if not max_per_category:
                 name = str(script_info.get("name", "") or "").casefold()
                 developer = str(script_info.get("developer", "") or "").casefold()
                 description = str(script_info.get("description", "") or "").casefold()
-                word_pattern = r"\b" + re.escape(query) + r"\b"
-                if re.search(word_pattern, name):
+                if word_pattern.search(name):
                     score += 20
-                elif re.search(word_pattern, developer):
+                elif word_pattern.search(developer):
                     score += 15
-                elif re.search(word_pattern, description):
+                elif word_pattern.search(description):
                     score += 10
             results.append(SearchResult(script_info, "script", score))
 
-        # AUR is strictly opt-in. Once enabled it participates in normal search,
-        # but remains its own pseudo-category and is ordered last below.
-        for script_info, base_score in parser.search_aur_entries(query):
-            results.append(SearchResult(script_info, "script", int(base_score)))
+        # AUR is strictly opt-in and belongs to Other Packages: it only
+        # participates in the fallback pass when standard sources had no match.
+        if other_sources:
+            for script_info, base_score in parser.search_aur_entries(query):
+                results.append(
+                    SearchResult(script_info, "script", int(base_score))
+                )
 
-    def _search_cached_scripts_fuzzy(self, query, results):
+    def _search_cached_scripts_fuzzy(self, query, results, other_sources=False):
         """Typo-tolerant fallback across scripts, AppStream and AUR.
 
         Only called when the direct pass produced no results, so weak matches
@@ -1231,21 +1322,32 @@ class SearchEngine:
             translated_official,
         ):
             script_info = self._rust_search_items[index]
+            if self._is_other_package_source(script_info) != bool(other_sources):
+                continue
             results.append(SearchResult(script_info, "script", int(base_score)))
 
+        source_filter = (
+            {"included_sources": tuple(OTHER_PACKAGE_SOURCES)}
+            if other_sources
+            else {"excluded_sources": tuple(OTHER_PACKAGE_SOURCES)}
+        )
         for script_info, base_score in parser.search_appstream_entries(
             query,
             self.translations,
             translated_new,
             translated_official,
             fuzzy=True,
+            **source_filter,
         ):
             results.append(SearchResult(script_info, "script", int(base_score)))
 
-        for script_info, base_score in parser.search_aur_entries(
-            query, fuzzy=True
-        ):
-            results.append(SearchResult(script_info, "script", int(base_score)))
+        if other_sources:
+            for script_info, base_score in parser.search_aur_entries(
+                query, fuzzy=True
+            ):
+                results.append(
+                    SearchResult(script_info, "script", int(base_score))
+                )
 
     @staticmethod
     def _searchable_package_names(item_info):

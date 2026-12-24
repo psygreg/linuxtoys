@@ -712,7 +712,7 @@ def get_installed_appstream_entries(native_packages, flatpak_ids, executed_names
     return entries
 
 
-def search_appstream_entries(query, translations=None, translated_new="new", translated_official="official", fuzzy=False, max_per_category=10):
+def search_appstream_entries(query, translations=None, translated_new="new", translated_official="official", fuzzy=False, max_per_category=10, included_sources=None, excluded_sources=None):
     """Search the Rust-owned AppStream catalog without materializing unrelated entries.
 
     Plugin packages are excluded from the catalog. A query matching a Nix
@@ -721,7 +721,9 @@ def search_appstream_entries(query, translations=None, translated_new="new", tra
     typo-tolerant fallback and must only follow a direct search with no hits.
     ``max_per_category`` caps direct matches per category in Rust after full
     ranking (word-boundary bonus included and adult/unavailable rows excluded);
-    zero preserves the full scan.
+    zero preserves the full scan. ``included_sources``/``excluded_sources``
+    restrict AppStream catalog sources (for example nix/homebrew vs standard
+    flatpak/appimage entries) before scoring.
     """
     from . import nix_services
 
@@ -729,6 +731,25 @@ def search_appstream_entries(query, translations=None, translated_new="new", tra
     excluded.update(
         name.casefold() for name in nix_services.unavailable_service_attrs()
     )
+    included_sources = tuple(
+        str(source or "").strip().casefold()
+        for source in (included_sources or ())
+        if str(source or "").strip()
+    )
+    excluded_sources = tuple(
+        str(source or "").strip().casefold()
+        for source in (excluded_sources or ())
+        if str(source or "").strip()
+    )
+
+    def source_allowed(info):
+        source = str(info.get("appstream_source") or info.get("source") or "").strip().casefold()
+        if included_sources and source not in included_sources:
+            return False
+        if source and source in excluded_sources:
+            return False
+        return True
+
     results = list(
         appstream_parser.search_entries(
             SCRIPTS_DIR, query, translated_new, translated_official,
@@ -737,6 +758,8 @@ def search_appstream_entries(query, translations=None, translated_new="new", tra
             fuzzy=fuzzy,
             max_per_category=max_per_category,
             excluded_nix_attrs=sorted(excluded),
+            included_sources=included_sources,
+            excluded_sources=excluded_sources,
         )
     )
     target = str(query or "").strip().casefold()
@@ -746,6 +769,8 @@ def search_appstream_entries(query, translations=None, translated_new="new", tra
     for info, score in results:
         attr = str(info.get("nix_name") or "").casefold()
         if attr and attr in excluded:
+            continue
+        if not source_allowed(info):
             continue
         filtered.append((info, score))
         if attr:
@@ -760,7 +785,7 @@ def search_appstream_entries(query, translations=None, translated_new="new", tra
         entry = appstream_parser.find_appstream_entry_by_nix_attr(host)
         if entry is None:
             entry = appstream_parser.find_nix_entry(host)
-        if entry is None:
+        if entry is None or not source_allowed(entry):
             continue
         entry_id = str(entry.get("appstream_id") or "")
         if entry_id and entry_id in seen_ids:

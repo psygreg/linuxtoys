@@ -1535,6 +1535,8 @@ def search_entries(
     fuzzy=False,
     max_per_category=0,
     excluded_nix_attrs=None,
+    included_sources=None,
+    excluded_sources=None,
 ):
     """Search AppStream without blocking on a derived-catalog rebuild.
 
@@ -1557,11 +1559,23 @@ def search_entries(
         curated_entries,
         category_paths,
     )
+    included = [
+        str(source or "").strip().lower()
+        for source in (included_sources or ())
+        if str(source or "").strip()
+    ]
+    excluded = [
+        str(source or "").strip().lower()
+        for source in (excluded_sources or ())
+        if str(source or "").strip()
+    ]
     if fuzzy:
         results = catalog.search_fuzzy(
             str(query or ""),
             str(translated_new or ""),
             str(translated_official or ""),
+            included_sources=included,
+            excluded_sources=excluded,
         )
     elif max_per_category > 0:
         results = catalog.search_ranked(
@@ -1574,12 +1588,16 @@ def search_entries(
                 for attr in (excluded_nix_attrs or ())
                 if str(attr or "").strip()
             ],
+            included_sources=included,
+            excluded_sources=excluded,
         )
     else:
         results = catalog.search(
             str(query or ""),
             str(translated_new or ""),
             str(translated_official or ""),
+            included_sources=included,
+            excluded_sources=excluded,
         )
     return [
         (
