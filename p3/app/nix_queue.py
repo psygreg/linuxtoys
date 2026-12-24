@@ -564,14 +564,47 @@ def removal_pending(info):
         return False
     return any(
         record.get("action") == "remove"
-        for record in pending_for(attr)
-    ) or any(
-        record.get("action") == "remove"
-        for record in pending_service_for(attr)
-    ) or any(
-        record.get("action") == "remove"
-        for record in pending_hardware_for(attr)
+        and (
+            (record.get("kind") == "package" and record.get("attr") == attr)
+            or (
+                record.get("kind") == "service"
+                and str(record.get("service") or record.get("attr") or "")
+                == attr
+            )
+            or (
+                record.get("kind") == "hardware"
+                and str(record.get("hardware") or record.get("attr") or "")
+                == attr
+            )
+        )
+        for record in snapshot()
     )
+
+
+def install_queued(info):
+    """Whether a Nix package/service/extension install for this item is pending."""
+    if not isinstance(info, dict):
+        return False
+    attr = str(info.get("nix_name") or info.get("package-name") or "").strip()
+    if not attr:
+        return False
+    scope = str(info.get("nix_scope") or "").strip()
+    for record in snapshot():
+        kind = record.get("kind")
+        if kind == "package":
+            if record.get("attr") == attr:
+                return True
+        elif kind == "service":
+            if str(record.get("service") or record.get("attr") or "") == attr:
+                return True
+        elif kind == "extension":
+            if (
+                record.get("action") == "install"
+                and str(record.get("host") or "") == attr
+                and (not scope or str(record.get("scope") or "").strip() == scope)
+            ):
+                return True
+    return False
 
 
 def removal_scopes(info):

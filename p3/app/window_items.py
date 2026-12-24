@@ -1070,7 +1070,7 @@ class ItemWidgetFactory:
         source = str(item_info.get("appstream_source") or "").strip()
         if source == "nix":
             try:
-                return nix_queue.install_state(item_info) == "nix_queued"
+                return nix_queue.install_queued(item_info)
             except Exception:
                 return False
         runner = getattr(self, "_appstream_runner", None)

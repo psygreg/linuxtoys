@@ -987,12 +987,19 @@ class FeaturedCtl:
 
         self._featured_history = history
 
-        sensed_categories = self._personalized_featured_category_paths()
+        sensed_categories = tuple(self._personalized_featured_category_paths())
+        affinity_cache = {}
 
         def sensed_affinity(script):
-            return category_affinity.affinity_from_sources(
-                sensed_categories, script.get("category")
-            )
+            category = str(script.get("category") or "")
+            try:
+                return affinity_cache[category]
+            except KeyError:
+                value = category_affinity.affinity_from_sources(
+                    sensed_categories, category
+                )
+                affinity_cache[category] = value
+                return value
 
         # The personalized share is no longer a binary exact-category pool. Myket's
         # offline co-installation prior expands it to statistically related areas.

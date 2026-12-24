@@ -148,6 +148,7 @@ class AppPageView(Gtk.Box):
         self._featured_fill_grid = None
         self._featured_flow_columns = None
         self._featured_flow_width = 0
+        self._featured_fill_measuring_retry = False
         self._remote_screenshots_pending = 0
         self._responsive_textviews = []
         self._description_translation_button = None
@@ -562,6 +563,7 @@ class AppPageView(Gtk.Box):
         # latched merely because it was previously locked to four children.
         if columns != self._featured_flow_columns:
             self._featured_flow_columns = columns
+            self._featured_fill_measuring_retry = False
             flowbox.set_min_children_per_line(columns)
             flowbox.set_max_children_per_line(columns)
             self._featured_fill_signature = None
@@ -683,6 +685,23 @@ class AppPageView(Gtk.Box):
         if not eligible:
             self._clear_featured_fill()
             self._featured_fill_signature = None
+            return False
+
+        # On the first pass the FlowBox has not reported its width yet. Expose
+        # the empty section transparently once so its size-allocate handler can
+        # derive the real column count without building throwaway cards; fall
+        # back to the legacy measuring population if no allocation arrives.
+        if (
+            self._featured_flow_columns is None
+            and not self._featured_fill_measuring_retry
+        ):
+            self._featured_fill_measuring_retry = True
+            self._featured_fill_box.set_opacity(0.0)
+            for child in self._featured_fill_box.get_children():
+                child.show_all()
+            self._featured_fill_box.show()
+            self._featured_fill_flowbox.queue_resize()
+            self._schedule_featured_fill()
             return False
 
         children = self._featured_fill_box.get_children()
@@ -815,12 +834,21 @@ class AppPageView(Gtk.Box):
             big_count = 0
         else:
             planned_big_count = big_count
+            scripts = []
+            selected_keys = {current_key}
             for _ in range(3):
-                scripts = parent.select_featured_scripts_for_app_page(
-                    count,
-                    exclude_keys={current_key},
-                    category=self.script_info.get("category"),
-                )
+                remaining_count = count - len(scripts)
+                if remaining_count > 0:
+                    extra = parent.select_featured_scripts_for_app_page(
+                        remaining_count,
+                        exclude_keys=selected_keys,
+                        category=self.script_info.get("category"),
+                    )
+                    if not extra:
+                        break
+                    for script in extra:
+                        selected_keys.add(parent._featured_script_key(script))
+                    scripts.extend(extra)
                 if not scripts:
                     break
 
@@ -891,9 +919,10 @@ class AppPageView(Gtk.Box):
             geometry == previous_geometry
             and self._featured_fill_flowbox.get_children()
         ):
-            for child in self._featured_fill_box.get_children():
-                child.show_all()
-            self._featured_fill_box.show()
+            if not self._featured_fill_box.get_visible():
+                for child in self._featured_fill_box.get_children():
+                    child.show_all()
+                self._featured_fill_box.show()
 
             # The first populated layout is deliberately rendered at opacity 0 so
             # GTK can account for its real height without flashing the provisional

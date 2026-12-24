@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import os
+import queue
 import tempfile
 import threading
 import uuid
+from collections import OrderedDict
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 from urllib.request import Request, urlopen
 
 from . import adult_content
-from .atomic_io import atomic_write_bytes
 from .gtk_common import Gdk, GdkPixbuf, GLib, Gtk, Pango, resolve_symbolic_icon
 
 
@@ -240,6 +241,158 @@ def _decode_pixbuf(path):
         return None
 
 
+_SHOT_DECODE_WIDTH = 900
+_SHOT_DECODE_HEIGHT = 500
+_SHOT_CACHE_MAX_ENTRIES = 12
+_SHOT_CACHE_MAX_BYTES = 24 * 1024 * 1024
+_SHOT_FETCH_MAX_BYTES = 12 * 1024 * 1024
+_SHOT_DECODE_WORKERS = 2
+
+_SHOT_PIXBUF_CACHE = OrderedDict()
+_SHOT_PIXBUF_CACHE_BYTES = 0
+_SHOT_PIXBUF_CACHE_LOCK = threading.Lock()
+_SHOT_JOB_QUEUE = queue.Queue()
+_SHOT_WORKERS_LOCK = threading.Lock()
+_SHOT_WORKERS_STARTED = False
+
+
+def _shot_cache_key(path):
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    if stat.st_size <= 0:
+        return None
+    return (
+        str(path),
+        stat.st_mtime_ns,
+        stat.st_size,
+        _SHOT_DECODE_WIDTH,
+        _SHOT_DECODE_HEIGHT,
+    )
+
+
+def _shot_cache_get(key):
+    if key is None:
+        return None
+    with _SHOT_PIXBUF_CACHE_LOCK:
+        pixbuf = _SHOT_PIXBUF_CACHE.get(key)
+        if pixbuf is not None:
+            _SHOT_PIXBUF_CACHE.move_to_end(key)
+        return pixbuf
+
+
+def _shot_cache_put(key, pixbuf):
+    global _SHOT_PIXBUF_CACHE_BYTES
+    if key is None or pixbuf is None:
+        return
+    size = max(1, pixbuf.get_rowstride() * pixbuf.get_height())
+    with _SHOT_PIXBUF_CACHE_LOCK:
+        existing = _SHOT_PIXBUF_CACHE.pop(key, None)
+        if existing is not None:
+            _SHOT_PIXBUF_CACHE_BYTES -= max(
+                1, existing.get_rowstride() * existing.get_height()
+            )
+        _SHOT_PIXBUF_CACHE[key] = pixbuf
+        _SHOT_PIXBUF_CACHE_BYTES += size
+        while (
+            len(_SHOT_PIXBUF_CACHE) > _SHOT_CACHE_MAX_ENTRIES
+            or _SHOT_PIXBUF_CACHE_BYTES > _SHOT_CACHE_MAX_BYTES
+        ):
+            _old_key, old_pixbuf = _SHOT_PIXBUF_CACHE.popitem(last=False)
+            _SHOT_PIXBUF_CACHE_BYTES -= max(
+                1, old_pixbuf.get_rowstride() * old_pixbuf.get_height()
+            )
+        _SHOT_PIXBUF_CACHE_BYTES = max(0, _SHOT_PIXBUF_CACHE_BYTES)
+
+
+def _download_and_decode_shot(url, cache_path, cancel_event):
+    """Fetch one screenshot and decode it off the GTK thread."""
+    cache_path = Path(cache_path)
+    temp_path = cache_path.parent / f".{uuid.uuid4().hex}.tmp"
+    try:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        request = Request(url, headers={"User-Agent": "LinuxToys AppStream"})
+        total = 0
+        with urlopen(request, timeout=20) as response, open(temp_path, "wb") as handle:
+            while True:
+                if cancel_event.is_set():
+                    return None
+                chunk = response.read(64 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > _SHOT_FETCH_MAX_BYTES:
+                    raise ValueError("screenshot exceeds size limit")
+                handle.write(chunk)
+        if cancel_event.is_set():
+            return None
+        if total <= 0:
+            raise ValueError("empty screenshot")
+        pixbuf = _decode_pixbuf(str(temp_path))
+        if pixbuf is None:
+            return None
+        try:
+            os.replace(temp_path, cache_path)
+        except OSError:
+            pass
+        else:
+            temp_path = None
+            _shot_cache_put(_shot_cache_key(str(cache_path)), pixbuf)
+        return pixbuf
+    except Exception:
+        return None
+    finally:
+        if temp_path is not None:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+
+
+def _shot_worker_loop():
+    while True:
+        job, callback, cancel_event = _SHOT_JOB_QUEUE.get()
+        try:
+            if cancel_event.is_set():
+                continue
+            if job[0] == "local":
+                path = job[1]
+                key = _shot_cache_key(path)
+                pixbuf = _shot_cache_get(key)
+                if pixbuf is None:
+                    pixbuf = _decode_pixbuf(path)
+                    if pixbuf is not None:
+                        _shot_cache_put(key, pixbuf)
+            else:
+                pixbuf = _download_and_decode_shot(
+                    job[1], job[2], cancel_event
+                )
+            if cancel_event.is_set() or callback is None:
+                continue
+            GLib.idle_add(callback, pixbuf)
+        except Exception:
+            if not cancel_event.is_set() and callback is not None:
+                GLib.idle_add(callback, None)
+
+
+def _submit_shot_job(job, callback, cancel_event):
+    global _SHOT_WORKERS_STARTED
+    if cancel_event.is_set():
+        return
+    if not _SHOT_WORKERS_STARTED:
+        with _SHOT_WORKERS_LOCK:
+            if not _SHOT_WORKERS_STARTED:
+                for index in range(_SHOT_DECODE_WORKERS):
+                    threading.Thread(
+                        target=_shot_worker_loop,
+                        daemon=True,
+                        name=f"linuxtoys-featured-shot-{index}",
+                    ).start()
+                _SHOT_WORKERS_STARTED = True
+    _SHOT_JOB_QUEUE.put((job, callback, cancel_event))
+
+
 def build_featured_big_card(item_info, height, translations=None):
     """Build a 5x2 Featured card with header, screenshot viewer, and summary."""
     item_info = item_info if isinstance(item_info, dict) else {}
@@ -253,6 +406,7 @@ def build_featured_big_card(item_info, height, translations=None):
         "request_id": 0,
         "master": None,
         "scaled": None,
+        "cancel_event": threading.Event(),
     }
 
     event_box = Gtk.EventBox()
@@ -452,12 +606,6 @@ def build_featured_big_card(item_info, height, translations=None):
         spinner.stop()
         spinner.hide()
 
-    def _drop_temp(path):
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
-
     def _clear_slide(request_id):
         if not _matches(request_id):
             return False
@@ -481,6 +629,40 @@ def build_featured_big_card(item_info, height, translations=None):
             return _clear_slide(request_id)
         return _start_candidate(slide_index, next_index, request_id)
 
+    def _load_async(slide_index, candidate_index, request_id, path, on_fail):
+        key = _shot_cache_key(path)
+        cached = _shot_cache_get(key)
+        if cached is not None:
+            _apply_pixbuf(cached, request_id)
+            return False
+
+        def done(pixbuf):
+            if not _matches(request_id) or slide_index != state["index"]:
+                return
+            if pixbuf is not None:
+                _apply_pixbuf(pixbuf, request_id)
+            else:
+                on_fail()
+
+        _submit_shot_job(("local", path), done, state["cancel_event"])
+        return False
+
+    def _fetch_remote(url, cache_path, slide_index, candidate_index, request_id):
+        def done(pixbuf):
+            if not _matches(request_id) or slide_index != state["index"]:
+                return
+            if pixbuf is None:
+                _advance_candidate(slide_index, candidate_index, request_id)
+            else:
+                _apply_pixbuf(pixbuf, request_id)
+
+        _submit_shot_job(
+            ("remote", url, cache_path),
+            done,
+            state["cancel_event"],
+        )
+        return False
+
     def _start_candidate(slide_index, candidate_index, request_id):
         if not _matches(request_id) or slide_index != state["index"]:
             return False
@@ -490,83 +672,29 @@ def build_featured_big_card(item_info, height, translations=None):
         url = urls_in_group[candidate_index]
         local_path = _local_path_for_url(url)
         if local_path:
-            pixbuf = _decode_pixbuf(local_path)
-            if pixbuf is not None:
-                return _apply_pixbuf(pixbuf, request_id)
-            return _advance_candidate(slide_index, candidate_index, request_id)
+            return _load_async(
+                slide_index, candidate_index, request_id, local_path,
+                lambda: _advance_candidate(slide_index, candidate_index, request_id),
+            )
         if not url.startswith(("http://", "https://")):
             return _advance_candidate(slide_index, candidate_index, request_id)
         cache_path = _cache_path_for_url(url)
         if cache_path.is_file():
-            pixbuf = _decode_pixbuf(cache_path)
-            if pixbuf is not None:
-                return _apply_pixbuf(pixbuf, request_id)
-            try:
-                cache_path.unlink(missing_ok=True)
-            except OSError:
-                pass
-        _fetch_remote(url, cache_path, slide_index, candidate_index, request_id)
-        return False
-
-    def _finish_fetch(temp_path, cache_path, slide_index, candidate_index, request_id):
-        if not _matches(request_id):
-            _drop_temp(temp_path)
-            return False
-        pixbuf = _decode_pixbuf(temp_path)
-        if pixbuf is None:
-            _drop_temp(temp_path)
-            return _advance_candidate(slide_index, candidate_index, request_id)
-        try:
-            os.replace(temp_path, cache_path)
-        except OSError:
-            _drop_temp(temp_path)
-        _apply_pixbuf(pixbuf, request_id)
-        return False
-
-    def _finish_fetch_failed(
-        temp_path, slide_index, candidate_index, request_id
-    ):
-        _drop_temp(temp_path)
-        if not _matches(request_id):
-            return False
-        return _advance_candidate(slide_index, candidate_index, request_id)
-
-    def _fetch_remote(url, cache_path, slide_index, candidate_index, request_id):
-        # Stage the payload beside the cache entry so a bad download never
-        # replaces a previously decoded screenshot.
-        temp_path = cache_path.parent / (
-            f".{request_id}-{candidate_index}-{uuid.uuid4().hex}.tmp"
+            def retry_remote():
+                try:
+                    cache_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                _fetch_remote(
+                    url, cache_path, slide_index, candidate_index, request_id
+                )
+            return _load_async(
+                slide_index, candidate_index, request_id, str(cache_path),
+                retry_remote,
+            )
+        return _fetch_remote(
+            url, cache_path, slide_index, candidate_index, request_id
         )
-
-        def worker():
-            try:
-                request = Request(url, headers={"User-Agent": "LinuxToys AppStream"})
-                with urlopen(request, timeout=20) as response:
-                    payload = response.read(12 * 1024 * 1024 + 1)
-                if not payload:
-                    raise ValueError("empty screenshot")
-                if len(payload) > 12 * 1024 * 1024:
-                    raise ValueError("screenshot exceeds size limit")
-                cache_path.parent.mkdir(parents=True, exist_ok=True)
-                atomic_write_bytes(temp_path, payload)
-                GLib.idle_add(
-                    _finish_fetch,
-                    str(temp_path),
-                    cache_path,
-                    slide_index,
-                    candidate_index,
-                    request_id,
-                )
-            except Exception:
-                GLib.idle_add(
-                    _finish_fetch_failed,
-                    str(temp_path),
-                    slide_index,
-                    candidate_index,
-                    request_id,
-                )
-
-        threading.Thread(target=worker, daemon=True).start()
 
     def on_viewer_scroll(_widget, event):
         if len(groups) <= 1:
@@ -592,6 +720,7 @@ def build_featured_big_card(item_info, height, translations=None):
 
     def on_destroy(_widget):
         state["destroyed"] = True
+        state["cancel_event"].set()
 
     event_box.connect("destroy", on_destroy)
     if groups:
