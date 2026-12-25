@@ -1097,6 +1097,20 @@ def _native_universe_arch():
     return frozenset(names) if names else None
 
 
+def _native_universe_suse():
+    """Package universe on zypper-driven hosts, or None when it is unreliable."""
+    packages = native_catalog._suse_packages()
+    names = {name for name in packages if str(name).strip()}
+    return frozenset(names) if names else None
+
+
+def _native_universe_solus():
+    """Package universe on eopkg-driven hosts, or None when it is unreliable."""
+    packages = native_catalog._solus_packages()
+    names = {name for name in packages if str(name).strip()}
+    return frozenset(names) if names else None
+
+
 _NATIVE_UNIVERSE_BUILDERS = {
     "debian": _native_universe_debian,
     "ubuntu": _native_universe_debian,
@@ -1106,6 +1120,8 @@ _NATIVE_UNIVERSE_BUILDERS = {
     "arch": _native_universe_arch,
     "cachy": _native_universe_arch,
     "manjaro": _native_universe_arch,
+    "suse": _native_universe_suse,
+    "solus": _native_universe_solus,
 }
 
 _NATIVE_UNIVERSE_CACHE: dict[str, frozenset] = {}
@@ -1117,9 +1133,9 @@ def _native_package_universe():
 
     The set lists every package name a local native install could resolve
     (repository availability plus installed evidence). ``None`` means the host
-    family has no trustworthy listing — unknown distros, SUSE's
-    libzypp-generated catalogs, or a manager whose query failed — and native
-    components must not be filtered, preserving the previous behavior there.
+    family has no trustworthy listing — unknown distros, or a manager whose
+    query failed — and native components must not be filtered, preserving the
+    previous behavior there.
     """
     try:
         from .compat import get_system_compat_keys

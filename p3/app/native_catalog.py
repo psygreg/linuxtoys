@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from . import _catalog_rs
@@ -39,7 +41,10 @@ _NATIVE_FAMILIES = {
     "arch": "_arch_packages",
     "cachy": "_arch_packages",
     "manjaro": "_arch_packages",
+    "suse": "_suse_packages",
+    "solus": "_solus_packages",
 }
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _BLOCKED_HOST_KEYS = frozenset({
     "ostree",
     "ublue",
@@ -266,10 +271,122 @@ def _arch_packages() -> dict:
     return packages
 
 
+def _strip_ansi(text: str) -> str:
+    return _ANSI_ESCAPE_RE.sub("", text)
+
+
+def _suse_packages() -> dict:
+    packages: dict[str, dict] = {}
+    command = [
+        "zypper",
+        "--xmlout",
+        "--non-interactive",
+        "--no-refresh",
+        "search",
+        "--type",
+        "package",
+        "--details",
+    ]
+    output = _run(command, timeout=QUERY_TIMEOUT)
+    if not output or not output.strip():
+        output = _run(
+            [
+                "zypper",
+                "--xmlout",
+                "--non-interactive",
+                "search",
+                "--type",
+                "package",
+                "--details",
+            ],
+            timeout=QUERY_TIMEOUT,
+        )
+    if output:
+        try:
+            root = ET.fromstring(output)
+        except ET.ParseError:
+            root = None
+        if root is not None:
+            for solvable in root.iter("solvable"):
+                if str(solvable.get("kind") or "").strip().lower() not in ("", "package"):
+                    continue
+                name = solvable.get("name") or ""
+                summary = solvable.get("summary") or ""
+                edition = solvable.get("edition") or solvable.get("version") or ""
+                _record(packages, name, summary, edition)
+    if not packages:
+        # Plain output fallback: status | name | summary | type.
+        output = _run(
+            [
+                "zypper",
+                "--non-interactive",
+                "--no-refresh",
+                "search",
+                "--type",
+                "package",
+            ],
+            timeout=QUERY_TIMEOUT,
+        ) or ""
+        for line in output.splitlines():
+            if "|" not in line:
+                continue
+            columns = [column.strip() for column in line.split("|")]
+            if len(columns) < 3:
+                continue
+            name = columns[1]
+            summary = columns[2]
+            if name.lower() in ("name", "solvable"):
+                continue
+            _record(packages, name, summary)
+    installed = _run(
+        ["rpm", "-qa", "--qf", "%{NAME}\t%{VERSION}\t%{SUMMARY}\n"], timeout=60
+    ) or ""
+    for line in installed.splitlines():
+        parts = line.split("\t")
+        if not parts:
+            continue
+        name = parts[0].strip()
+        version = parts[1].strip() if len(parts) > 1 else ""
+        summary = "\t".join(parts[2:]).strip() if len(parts) > 2 else ""
+        _record(packages, name, summary, version)
+    return packages
+
+
+def _eopkg_list(command: str) -> list[tuple[str, str]]:
+    output = _run(["eopkg", "--no-color", command], timeout=QUERY_TIMEOUT)
+    if not output:
+        output = _run(["eopkg", command], timeout=QUERY_TIMEOUT)
+    rows: list[tuple[str, str]] = []
+    for raw_line in _strip_ansi(output or "").splitlines():
+        line = raw_line.strip()
+        if not line or line.lower().startswith("repository :"):
+            continue
+        if " - " in line:
+            name, summary = line.split(" - ", 1)
+        else:
+            name, summary = line, ""
+        name = name.strip()
+        if not name or " " in name:
+            continue
+        rows.append((name, summary.strip()))
+    return rows
+
+
+def _solus_packages() -> dict:
+    packages: dict[str, dict] = {}
+    for name, summary in _eopkg_list("list-available"):
+        _record(packages, name, summary)
+    for name, summary in _eopkg_list("list-installed"):
+        _record(packages, name, summary)
+    return packages
+
+
 _BUILDERS = {
     "_debian_packages": _debian_packages,
     "_fedora_packages": _fedora_packages,
     "_arch_packages": _arch_packages,
+    "_suse_packages": _suse_packages,
+    "_solus_packages": _solus_packages,
 }
 
 
