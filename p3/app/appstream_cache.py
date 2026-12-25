@@ -26,7 +26,7 @@ from .atomic_io import atomic_write_json
 from pathlib import Path
 
 from . import popularity
-from . import snap_catalog, homebrew_catalog, appimage_catalog
+from . import snap_catalog, homebrew_catalog, appimage_catalog, native_catalog
 from . import _catalog_rs as _catalog_rs
 from . import flatpark_verified
 from .compat import get_linuxtoys_cache_dir
@@ -2233,6 +2233,16 @@ def refresh_cache(force=False, status_callback=None, *, starter=False):
             )
             generation = _catalog_rs.AppStreamGeneration(os.fspath(CATALOG_PATH))
 
+            native_packages_changed = False
+            if native_catalog.supported():
+                try:
+                    native_result = native_catalog.load_or_refresh(force=force)
+                    native_packages_changed = bool(native_result.get("changed"))
+                except Exception as error:
+                    logging.warning(
+                        "Could not refresh the native package catalog: %s", error
+                    )
+
             ratings_box = {"value": None, "done": False}
 
             def fetch_ratings():
@@ -2361,7 +2371,11 @@ def refresh_cache(force=False, status_callback=None, *, starter=False):
             if status_callback:
                 status_callback("ready")
             _progress(f"AppStream catalog ready ({int(published_count)} components).")
-            return {"success": True, "changed": bool(changed), "count": int(published_count)}
+            return {
+                "success": True,
+                "changed": bool(changed or native_packages_changed),
+                "count": int(published_count),
+            }
         except Exception as error:
             # The published catalog/state were never invalidated, so a failed delta
             # leaves the last complete catalog authoritative. The partial checkpoint

@@ -69,6 +69,7 @@ from .helper import (
     ScriptResult,
     _classify_exit_code,
     get_homebrew_items,
+    get_native_items,
     get_nix_items,
     get_other_packages_items,
     get_scripts_for_category_cached,
@@ -76,6 +77,7 @@ from .helper import (
     is_homebrew_catalog_valid,
     is_homebrew_path,
     is_installed_entry,
+    is_native_path,
     is_nix_path,
     is_other_packages_path,
     is_registered_entry,
@@ -86,6 +88,7 @@ from .helper import (
     refresh_removable_state,
     search_aur_items,
     search_homebrew_items,
+    search_native_items,
     search_nix_items,
     search_other_packages_items,
     translations,
@@ -335,6 +338,10 @@ class ScriptRunnerMixin:
             await self._open_other_packages_category(button)
             return
 
+        if is_native_path(button.path):
+            await self._open_native_category(button)
+            return
+
         self._nav_stack.append((button.path, str(button.label)))
         await self._render_items(self._items_for_path(button.path))
         self._update_breadcrumb()
@@ -350,6 +357,8 @@ class ScriptRunnerMixin:
             return get_nix_items(kind=kind)
         if is_other_packages_path(path):
             return get_other_packages_items(path, translations)
+        if is_native_path(path):
+            return get_native_items(path, translations)
         scripts = get_scripts_for_category_cached(path)
         hardware = nix_hardware.category_hardware_entries(path)
         return [*hardware, *scripts] if hardware else scripts
@@ -1613,6 +1622,12 @@ class ScriptRunnerMixin:
             )
             return
 
+        if is_native_path(current_path):
+            panel.border_title = current_name or translations.get(
+                "native_category", "Native Packages"
+            )
+            return
+
         if is_homebrew_path(current_path):
             panel.border_title = current_name or "Homebrew"
             return
@@ -1814,6 +1829,74 @@ class ScriptRunnerMixin:
             ),
             empty_text=translations.get(
                 "other_packages_no_results", "No other packages found."
+            ),
+        )
+
+    def _native_view_active(self) -> bool:
+        return bool(self._nav_stack) and is_native_path(
+            self._nav_stack[-1][0]
+        )
+
+    async def _open_native_category(self, button: InfoButton) -> None:
+        self._nav_stack.append((button.path, str(button.label)))
+        self._update_breadcrumb()
+        await self._render_items([])
+        if self._native_view_active():
+            self._set_items_loading(True)
+        self._load_native_items()
+
+    def _load_native_items(self) -> None:
+        self.run_worker(
+            self._load_native_items_async(),
+            exclusive=True,
+            group="native-items",
+        )
+
+    async def _load_native_items_async(self) -> None:
+        if not self._native_view_active():
+            return
+        path = self._nav_stack[-1][0]
+        await self._catalog_load_async(
+            view_active=self._native_view_active,
+            fetch=partial(get_native_items, path, translations),
+            unavailable_text=translations.get(
+                "native_unavailable", "Native package catalog is unavailable."
+            ),
+            empty_text=translations.get(
+                "native_no_items", "No native packages found."
+            ),
+            nav_path=path,
+        )
+
+    def _schedule_native_search(self, query: str) -> None:
+        if self._native_search_timer:
+            self._native_search_timer.stop()
+        self._native_search_timer = self.set_timer(
+            SEARCH_DEBOUNCE_SECONDS,
+            partial(self._run_native_search, query),
+        )
+
+    def _run_native_search(self, query: str) -> None:
+        if not self._native_view_active():
+            return
+        self.run_worker(
+            self._native_search_async(query),
+            exclusive=True,
+            group="native-items",
+        )
+
+    async def _native_search_async(self, query: str) -> None:
+        filters = self._active_search_filters()
+        await self._catalog_search_async(
+            query=query,
+            view_active=self._native_view_active,
+            search=partial(search_native_items, filters=filters),
+            load=self._load_native_items_async,
+            unavailable_text=translations.get(
+                "native_unavailable", "Native package catalog is unavailable."
+            ),
+            empty_text=translations.get(
+                "native_no_results", "No native packages found."
             ),
         )
 

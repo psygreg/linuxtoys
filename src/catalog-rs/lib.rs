@@ -12,6 +12,7 @@ mod search;
 mod scripts;
 mod snap_ratings;
 mod aur;
+mod native;
 mod nix;
 mod nix_services;
 
@@ -52,6 +53,7 @@ fn _catalog_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(aur::refresh_aur_archive, m)?)?;
     m.add_function(wrap_pyfunction!(aur::load_aur_catalog, m)?)?;
     m.add_class::<aur::AurCatalog>()?;
+    m.add_class::<native::NativeCatalog>()?;
     m.add_function(wrap_pyfunction!(nix::nix_snapshot_valid, m)?)?;
     m.add_class::<nix::NixCatalog>()?;
     m.add_class::<nix_services::NixServiceCatalog>()?;

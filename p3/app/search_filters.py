@@ -20,6 +20,7 @@ from . import (
     aur_cache,
     homebrew_catalog,
     installed_packages,
+    native_catalog,
     nix_catalog,
     package_sources,
     parser,
@@ -34,6 +35,7 @@ SCOPE_STANDARD = "standard"
 SCOPE_AUR = "aur"
 SCOPE_HOMEBREW = "homebrew"
 SCOPE_NIX = "nix"
+SCOPE_NATIVE = "native"
 SCOPE_NONE = "none"
 SCOPE_OTHER = "other"
 
@@ -72,6 +74,8 @@ def scope_from_category_info(category_info) -> str:
         return SCOPE_HOMEBREW
     if category_info.get("is_nix_category"):
         return SCOPE_NIX
+    if category_info.get("is_native_category"):
+        return SCOPE_NATIVE
     return SCOPE_STANDARD
 
 
@@ -85,6 +89,7 @@ def availability(scope: str) -> dict[str, bool]:
             SCOPE_AUR,
             SCOPE_HOMEBREW,
             SCOPE_NIX,
+            SCOPE_NATIVE,
             SCOPE_OTHER,
         ),
     }
@@ -168,6 +173,7 @@ def available_category_options(category_cache=None, translations=None) -> list[d
             for flag in (
                 "is_aur_category",
                 "is_homebrew_category",
+                "is_native_category",
                 "is_nix_category",
                 "is_other_packages_category",
             )
@@ -320,6 +326,15 @@ def available_source_options(translations=None) -> list[dict]:
         options.setdefault(
             "nix",
             {"key": "nix", "label": "Nix", "rank": 6},
+        )
+    if native_catalog.enabled():
+        options.setdefault(
+            "native",
+            {
+                "key": "native",
+                "label": translations.get("app_page_source_native", "Native"),
+                "rank": 1,
+            },
         )
 
     # Fallback for a cold/unavailable runtime catalog: the source families the
@@ -552,6 +567,7 @@ __all__ = [
     "INSTALLATION_INSTALLED",
     "SCOPE_AUR",
     "SCOPE_HOMEBREW",
+    "SCOPE_NATIVE",
     "SCOPE_NONE",
     "SCOPE_NIX",
     "SCOPE_OTHER",

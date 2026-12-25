@@ -1459,7 +1459,9 @@ class AppStreamRunner:
         # background script starts.  The generated AppStream script consumes
         # this value instead of asking pkg_install to reinterpret its argument.
         env.pop("LINUXTOYS_APPSTREAM_PACKAGE", None)
-        if script_info.get("appstream_source") == "native":
+        if script_info.get("appstream_source") == "native" and not script_info.get(
+            "native_package_only"
+        ):
             package_value = script_info.get("package-name")
             if isinstance(package_value, str):
                 packages = [package_value.strip()] if package_value.strip() else []

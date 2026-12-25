@@ -3713,7 +3713,9 @@ class JobManager:
 
             # Semantic resolution for single-package native AppStream entries,
             # mirroring the GUI runner.
-            if script_info.get("appstream_source") == "native":
+            if script_info.get("appstream_source") == "native" and not script_info.get(
+                "native_package_only"
+            ):
                 from .appstream_resolver import resolve_native_appstream_package
                 value = script_info.get("package-name")
                 packages = (

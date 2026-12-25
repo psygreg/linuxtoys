@@ -50,6 +50,7 @@ from app import (
     adult_content,
     appstream_parser,
     homebrew_catalog,
+    native_catalog,
     nix_catalog,
     nix_hardware,
     package_sources,
@@ -75,10 +76,12 @@ from .helper import (
     homebrew_category_info,
     invalidate_search_caches,
     is_installed_entry,
+    is_native_path,
     is_nix_path,
     is_other_packages_path,
     is_search_ready,
     make_widget_id,
+    native_category_info,
     nix_category_info,
     search_scripts_fast,
     translations,
@@ -218,6 +221,7 @@ class HomeScreen(
         self._homebrew_search_timer = None
         self._aur_search_timer = None
         self._other_packages_search_timer = None
+        self._native_search_timer = None
         self._skills_prev_display: dict[str, bool] = {}
         self._skills_prev_placeholder = ""
         self._skills_prev_panel_title = ""
@@ -566,6 +570,7 @@ class HomeScreen(
             # Nix category rows come from the standalone Nix snapshot. Keep the
             # merged app's other sources available while selecting Nix here.
             info = appstream_parser.nix_entry_with_source_options(info)
+            info = appstream_parser.native_entry_with_source_options(info)
             await show_app_page(
                 self,
                 info,
@@ -658,6 +663,8 @@ class HomeScreen(
             return search_filters.SCOPE_NONE
         if self._other_packages_view_active():
             return search_filters.SCOPE_OTHER
+        if self._native_view_active():
+            return search_filters.SCOPE_NATIVE
         if self._homebrew_view_active():
             return search_filters.SCOPE_HOMEBREW
         if self._nix_view_active():
@@ -795,6 +802,8 @@ class HomeScreen(
             return
         if self._other_packages_view_active():
             self._schedule_other_packages_search(query)
+        elif self._native_view_active():
+            self._schedule_native_search(query)
         elif self._homebrew_view_active():
             self._schedule_homebrew_search(query)
         elif self._nix_view_active():
@@ -829,6 +838,10 @@ class HomeScreen(
 
         if self._other_packages_view_active():
             self._schedule_other_packages_search(query)
+            return
+
+        if self._native_view_active():
+            self._schedule_native_search(query)
             return
 
         if self._homebrew_view_active():
@@ -950,6 +963,8 @@ class HomeScreen(
             category_snapshot.append(homebrew_category_info())
         if nix_catalog.enabled():
             category_snapshot.append(nix_category_info())
+        if native_catalog.enabled():
+            category_snapshot.append(native_category_info())
         return package_sources.group_package_source_categories(
             category_snapshot, translations
         )
@@ -985,6 +1000,12 @@ class HomeScreen(
                 await self._render_items([])
                 self._set_items_loading(True)
                 self._load_other_packages_items()
+                return
+            if is_native_path(current_path):
+                self._update_breadcrumb()
+                await self._render_items([])
+                self._set_items_loading(True)
+                self._load_native_items()
                 return
             await self._render_items(self._items_for_path(current_path))
         else:
@@ -1198,6 +1219,15 @@ class LinuxToys(App):
         except Exception as e:  # noqa: BLE001
             self.log.error(f"appstream cache refresh failed: {e}")
         finally:
+            try:
+                if native_catalog.supported():
+                    native_changed = bool(
+                        native_catalog.load_or_refresh().get("changed")
+                    )
+                    if native_changed:
+                        self.call_from_thread(self._refresh_home_after_sync)
+            except Exception as e:  # noqa: BLE001
+                self.log.error(f"native package catalog refresh failed: {e}")
             # Nix package/service/extension discovery is independent from the
             # AppStream starter. Refresh it in its own daemon thread so a slow
             # nixpkgs evaluation never delays the first usable catalog.

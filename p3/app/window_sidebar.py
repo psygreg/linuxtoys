@@ -14,7 +14,7 @@ import os
 import logging
 
 from .gtk_common import GLib, Gtk
-from . import get_icon_path, gui_rs, homebrew_catalog, nix_catalog, package_sources, parser
+from . import get_icon_path, gui_rs, homebrew_catalog, native_catalog, nix_catalog, package_sources, parser
 
 SIDEBAR_EXCLUDED_VIEWS = frozenset({
     "app_page",
@@ -45,6 +45,11 @@ class SidebarCtl:
             return os.path.abspath(path)
         if info.get("is_other_packages_category"):
             return "synthetic:other-packages"
+        if info.get("is_native_category"):
+            if info.get("is_native_other_category"):
+                return "synthetic:native:other"
+            relative = str(info.get("native_relative_category") or "").strip("/")
+            return "synthetic:native:" + (relative or "root")
         if info.get("is_homebrew_category"):
             return "synthetic:homebrew"
         if info.get("is_nix_category"):
@@ -144,6 +149,8 @@ class SidebarCtl:
             extra_sources.append(self._homebrew_category_info())
         if nix_catalog.enabled():
             extra_sources.append(self._nix_category_info())
+        if native_catalog.enabled():
+            extra_sources.append(self._native_category_info())
         sources = [
             *package_sources.package_source_categories(categories),
             *extra_sources,
@@ -164,6 +171,19 @@ class SidebarCtl:
                 return package_sources.other_packages_source_infos(
                     category, self.translations
                 )
+            if category.get("is_native_category"):
+                if category.get("is_native_other_category"):
+                    return []
+                try:
+                    return [
+                        item
+                        for item in self._native_category_items(category)
+                        if item.get("is_native_category")
+                        and item.get("is_subcategory")
+                    ]
+                except Exception:
+                    logging.exception("Unable to populate Native Packages subcategories")
+                    return []
             return []  # synthetic categories have no file-backed children
         try:
             subcategories = parser.get_subcategories_for_category(
@@ -194,7 +214,9 @@ class SidebarCtl:
         children = None
         if depth >= SIDEBAR_MAX_DEPTH:
             has_children = False
-        elif package_sources.is_other_packages_category(info):
+        elif package_sources.is_other_packages_category(info) or info.get(
+            "is_native_category"
+        ):
             children = self._sidebar_subcategories(info, depth)
             has_children = bool(children)
         else:
@@ -579,6 +601,8 @@ class SidebarCtl:
             extra_sources.append(self._homebrew_category_info())
         if nix_catalog.enabled():
             extra_sources.append(self._nix_category_info())
+        if native_catalog.enabled():
+            extra_sources.append(self._native_category_info())
         sources = [
             *package_sources.package_source_categories(categories),
             *extra_sources,

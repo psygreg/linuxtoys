@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from enum import Enum, auto
 from typing import Any
 
-from app import appstream_cache, installed_packages, package_sources, search_filters
+from app import appstream_cache, installed_packages, native_catalog, package_sources, search_filters
 from app.lang_utils import load_translations
 from app.search_helper import (
     CategoryCache,
@@ -55,6 +55,8 @@ SEARCH_DEBOUNCE_SECONDS = 0.5
 SPECIALS_PREFIX = "specials://"
 SPECIALS_ROOT = "specials://root"
 HOMEBREW_PREFIX = "homebrew://"
+NATIVE_PREFIX = "native://"
+NATIVE_CATALOG_PATH = package_sources.NATIVE_CATEGORY_PATH
 NIX_PREFIX = "nix://"
 
 
@@ -254,6 +256,10 @@ def is_nix_path(path: str) -> bool:
     return path.startswith(NIX_PREFIX)
 
 
+def is_native_path(path: str) -> bool:
+    return path.startswith(NATIVE_PREFIX)
+
+
 def is_other_packages_path(path: str) -> bool:
     return package_sources.is_other_packages_path(path)
 
@@ -350,7 +356,7 @@ def get_other_packages_items(path: str = "", translations_snapshot=None) -> list
 
     BLOCKING: call from a worker thread.
     """
-    from app import homebrew_catalog, nix_catalog
+    from app import homebrew_catalog, native_catalog, nix_catalog
 
     active_translations = translations_snapshot or translations
     sources = []
@@ -358,6 +364,8 @@ def get_other_packages_items(path: str = "", translations_snapshot=None) -> list
         sources.append(homebrew_category_info(active_translations))
     if nix_catalog.enabled():
         sources.append(nix_category_info(active_translations))
+    if native_catalog.enabled():
+        sources.append(native_category_info(active_translations))
     sources = [
         *package_sources.package_source_categories(get_categories(active_translations)),
         *sources,
@@ -456,6 +464,111 @@ def ensure_homebrew_context() -> bool:
     except Exception:
         return False
     return True
+
+
+def native_category_info(trans=None) -> dict:
+    active_translations = trans or translations
+    return package_sources.native_category_info(active_translations)
+
+
+def native_subcategory_info(relative: str, *, other: bool = False, trans=None) -> dict:
+    active_translations = trans or translations
+    if other:
+        return {
+            "name": active_translations.get(
+                "native_other_packages", "Other Packages"
+            ),
+            "description": active_translations.get(
+                "native_other_packages_desc",
+                "Native packages without AppStream metadata.",
+            ),
+            "icon": "others.svg",
+            "path": f"{NATIVE_CATALOG_PATH}/other",
+            "type": "category",
+            "is_script": False,
+            "is_subcategory": True,
+            "is_native_category": True,
+            "is_native_other_category": True,
+            "native_relative_category": "other",
+        }
+    relative = str(relative or "").strip("/")
+    leaf = relative.rsplit("/", 1)[-1]
+    return {
+        "name": active_translations.get(
+            leaf, leaf.replace("_", " ").title()
+        ),
+        "description": "",
+        "icon": "folder-open",
+        "path": f"{NATIVE_CATALOG_PATH}/{relative}",
+        "type": "category",
+        "is_script": False,
+        "is_subcategory": True,
+        "is_native_category": True,
+        "native_relative_category": relative,
+    }
+
+
+def get_native_items(path: str = "", translations_snapshot=None) -> list[dict]:
+    """Return subcategory cards or package cards for a Native Packages path.
+
+    BLOCKING: call from a worker thread.
+    """
+    from app import appstream_parser
+
+    active_translations = translations_snapshot or translations
+    path = str(path or "")
+    relative = ""
+    if path.startswith(NATIVE_CATALOG_PATH):
+        relative = path[len(NATIVE_CATALOG_PATH):].strip("/")
+    if relative == "other":
+        return native_catalog.browse_entries()
+    children = [
+        native_subcategory_info(child, trans=active_translations)
+        for child in appstream_parser.get_native_subcategories(relative)
+    ]
+    children.sort(key=lambda item: str(item.get("name") or "").casefold())
+    items = list(children)
+    if not relative:
+        items.append(
+            native_subcategory_info("", other=True, trans=active_translations)
+        )
+    entries = [
+        item
+        for item in (
+            appstream_parser.get_native_entries(relative) if relative else []
+        )
+        if str(item.get("category") or "").strip("/") == relative
+    ]
+    entries.sort(key=lambda item: str(item.get("name") or "").casefold())
+    items.extend(entries)
+    return items
+
+
+def search_native_items(
+    query: str, filters: dict[str, str] | None = None
+) -> list[dict]:
+    """Search the Native Packages catalog only.
+
+    BLOCKING: call from a worker thread.
+    """
+    from app import appstream_parser
+
+    normalized = query.strip()
+    if len(normalized) < 2:
+        return []
+    results = list(appstream_parser.search_native_entries(normalized))
+    results.extend(native_catalog.search_entries(normalized, limit=200))
+    if not results:
+        results = list(
+            appstream_parser.search_native_entries(normalized, fuzzy=True)
+        )
+        results.extend(
+            native_catalog.search_entries(normalized, limit=200, fuzzy=True)
+        )
+    results = search_filters.filter_scored_entries(
+        results, filters, scope=search_filters.SCOPE_NATIVE
+    )
+    return _unwrap_entries(results)
 
 
 def nix_category_info(trans=None) -> dict:
@@ -583,6 +696,7 @@ def search_other_packages_items(
         *search_aur_items(normalized, filters),
         *search_homebrew_items(normalized, filters),
         *search_nix_items(normalized, kind="package", filters=filters),
+        *search_native_items(normalized, filters),
     ]
     seen_keys = set()
     unique = []

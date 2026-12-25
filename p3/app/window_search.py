@@ -56,6 +56,10 @@ class SearchCtl:
         category = getattr(self, "current_category_info", None)
         return bool(category and category.get("is_nix_category"))
 
+    def _native_search_mode_active(self):
+        category = getattr(self, "current_category_info", None)
+        return bool(category and category.get("is_native_category"))
+
     def _nix_search_kind(self):
         """Return the Nix Packages top tab currently in use, if any."""
         view = getattr(self, "scripts_view", None)
@@ -668,7 +672,7 @@ class SearchCtl:
             # smart navigation or activate the first installed row.
             return
         query = search_entry.get_text().strip()
-        if not (self._aur_search_mode_active() or self._homebrew_search_mode_active() or self._nix_search_mode_active() or self._other_packages_search_mode_active()):
+        if not (self._aur_search_mode_active() or self._homebrew_search_mode_active() or self._nix_search_mode_active() or self._native_search_mode_active() or self._other_packages_search_mode_active()):
             if self._try_smart_search_navigation(query):
                 return
 
@@ -788,6 +792,8 @@ class SearchCtl:
                     self._activate_aur_category(category)
                 elif category.get("is_nix_category"):
                     self._activate_nix_category(category)
+                elif category.get("is_native_category"):
+                    self._open_category_browser(category)
                 else:
                     self.on_category_clicked(target, None)
                 return True
@@ -838,6 +844,10 @@ class SearchCtl:
         elif self._nix_search_mode_active():
             self.search_results = self.search_engine.search_nix_only(
                 query, kind=self._nix_search_kind(), filters=filters
+            )
+        elif self._native_search_mode_active():
+            self.search_results = self.search_engine.search_native_only(
+                query, filters=filters
             )
         elif self._other_packages_search_mode_active():
             self.search_results = self.search_engine.search_other_packages_only(

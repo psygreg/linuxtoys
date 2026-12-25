@@ -5,12 +5,38 @@ from typing import Any
 
 OTHER_PACKAGES_PREFIX = "otherpackages://"
 OTHER_PACKAGES_PATH = "otherpackages://catalog"
+NATIVE_CATEGORY_PATH = "native://catalog"
 
 _SOURCE_FLAGS = (
     "is_aur_category",
     "is_homebrew_category",
+    "is_native_category",
     "is_nix_category",
 )
+
+
+def is_native_category(info: Mapping[str, Any] | None) -> bool:
+    """Return whether info belongs to the Native Packages synthetic category."""
+    return bool(info and info.get("is_native_category"))
+
+
+def native_category_info(
+    translations: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build the Native Packages synthetic category card."""
+    active = translations or {}
+    return {
+        "name": active.get("native_category", "Native Packages"),
+        "description": active.get(
+            "native_category_desc", "Browse native distribution packages."
+        ),
+        "icon": "nativepkg.svg",
+        "path": NATIVE_CATEGORY_PATH,
+        "type": "category",
+        "is_script": False,
+        "is_subcategory": False,
+        "is_native_category": True,
+    }
 
 
 def is_package_source_category(info: Mapping[str, Any] | None) -> bool:
@@ -87,6 +113,8 @@ def package_source_category_info(path: str, translations: Mapping[str, Any] | No
             "is_subcategory": False,
             "is_homebrew_category": True,
         }
+    if path == NATIVE_CATEGORY_PATH:
+        return native_category_info(active)
     if path == "nix://catalog":
         return {
             "name": active.get("nix_category", "Nix Packages"),

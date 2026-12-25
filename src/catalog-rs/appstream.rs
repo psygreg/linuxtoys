@@ -3276,6 +3276,10 @@ struct RuntimeAppStreamEntry {
     source_descriptors: Vec<Value>,
     #[serde(default)]
     install_descriptors: Vec<Value>,
+    #[serde(default)]
+    native_available: bool,
+    #[serde(default)]
+    native_package_names: Vec<String>,
     #[serde(with = "serde_bytes")]
     payload: Vec<u8>,
 }
@@ -3305,6 +3309,19 @@ impl RuntimeAppStreamEntry {
                 }
             }
         }
+        let mut native_package_names = Vec::new();
+        if source == "native" {
+            native_package_names.extend(package_names.iter().cloned());
+        }
+        let mut native_available = source == "native";
+        if let Some(options) = value.get("source_options").and_then(Value::as_array) {
+            for option in options {
+                if option.get("appstream_source").and_then(Value::as_str) == Some("native") {
+                    native_available = true;
+                    collect_search_packages(option.get("package-name"), &mut native_package_names);
+                }
+            }
+        }
         let nix_name = value.get("nix_name").and_then(Value::as_str).unwrap_or("").to_string();
         let description_lower = value.get("description").and_then(Value::as_str).unwrap_or("").to_lowercase();
         let bonus_name_lower = name_lower.clone();
@@ -3323,7 +3340,8 @@ impl RuntimeAppStreamEntry {
             category, appstream_id, name, name_lower, canonical_name, source, package_names,
             search_packages, nix_packages, nix_name, description_lower, bonus_name_lower, bonus_description_lower, developer_lower, is_new, is_adult,
             review_rating, review_subscore, category_review_score, homebrew_install_count,
-            source_descriptors, install_descriptors, payload,
+            source_descriptors, install_descriptors,
+            native_available, native_package_names, payload,
         })
     }
 
@@ -3665,13 +3683,20 @@ fn source_filter_allows(
     included: &std::collections::HashSet<String>,
     excluded: &std::collections::HashSet<String>,
 ) -> bool {
-    if !source.is_empty() && entry.source != source {
+    let matches = |token: &str| {
+        if token == "native" {
+            entry.native_available
+        } else {
+            entry.source == token
+        }
+    };
+    if !source.is_empty() && !matches(source) {
         return false;
     }
-    if !included.is_empty() && !included.contains(entry.source.as_str()) {
+    if !included.is_empty() && !included.iter().any(|token| matches(token)) {
         return false;
     }
-    if excluded.contains(entry.source.as_str()) {
+    if excluded.iter().any(|token| matches(token)) {
         return false;
     }
     true
@@ -3843,6 +3868,63 @@ impl AppStreamCatalog {
             }
         }
         children.into_iter().collect()
+    }
+
+    fn native_entries_for_category(&self, py: Python<'_>, relative: &str, root: &str) -> PyResult<Vec<Py<PyAny>>> {
+        let relative = relative.trim_matches('/');
+        let root = root.trim_matches('/');
+        let mut indices = Vec::new();
+        for (index, entry) in self.entries.iter().enumerate() {
+            if !entry.native_available || entry.is_adult { continue; }
+            let cat = entry.category.trim_matches('/');
+            if cat.is_empty() || category_path_is_adult_rs(cat) { continue; }
+            let rel_cat = if root.is_empty() { cat } else { cat.strip_prefix(&format!("{root}/")).unwrap_or(cat) };
+            let within = relative.is_empty()
+                || rel_cat == relative
+                || rel_cat.strip_prefix(&format!("{relative}/")).is_some();
+            if within { indices.push(index); }
+        }
+        self.materialize_indices(py, &indices)
+    }
+
+    fn native_subcategory_paths(&self, relative: &str, root: &str) -> Vec<String> {
+        let relative = relative.trim_matches('/');
+        let root = root.trim_matches('/');
+        let mut children: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        for entry in &self.entries {
+            if !entry.native_available || entry.is_adult { continue; }
+            let cat = entry.category.trim_matches('/');
+            if cat.is_empty() || category_path_is_adult_rs(cat) { continue; }
+            let rel_cat = if root.is_empty() { cat } else { cat.strip_prefix(&format!("{root}/")).unwrap_or(cat) };
+            let rest = if relative.is_empty() {
+                Some(rel_cat)
+            } else {
+                rel_cat.strip_prefix(&format!("{relative}/"))
+            };
+            if let Some(rest) = rest {
+                if let Some(first) = rest.split('/').next() {
+                    if !first.is_empty() {
+                        children.insert(if relative.is_empty() {
+                            first.to_string()
+                        } else {
+                            format!("{relative}/{first}")
+                        });
+                    }
+                }
+            }
+        }
+        children.into_iter().collect()
+    }
+
+    fn native_package_names(&self) -> Vec<String> {
+        let mut names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        for entry in &self.entries {
+            if !entry.native_available { continue; }
+            for package in &entry.native_package_names {
+                if !package.is_empty() { names.insert(package.clone()); }
+            }
+        }
+        names.into_iter().collect()
     }
 
     fn category_entry_count(&self, category: &str) -> usize {
@@ -4217,7 +4299,7 @@ impl AppStreamCatalog {
     }
 }
 
-const RUNTIME_CACHE_SCHEMA: u32 = 25;
+const RUNTIME_CACHE_SCHEMA: u32 = 26;
 
 fn source_descriptor_from_map(
     object: &serde_json::Map<String, Value>,
@@ -6438,6 +6520,8 @@ mod featured_eligibility_tests {
             homebrew_install_count: 0,
             source_descriptors: Vec::new(),
             install_descriptors: Vec::new(),
+            native_available: false,
+            native_package_names: Vec::new(),
             payload: Vec::new(),
         }
     }

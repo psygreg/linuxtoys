@@ -26,6 +26,7 @@ def supports_category_slider(category_info) -> bool:
     pseudo_flags = (
         "is_aur_category",
         "is_homebrew_category",
+        "is_native_category",
         "is_nix_category",
         "is_other_packages_category",
         "is_linuxtoys_specials",
@@ -39,6 +40,7 @@ def supports_category_slider(category_info) -> bool:
     uri_schemes = (
         "aur://",
         "homebrew://",
+        "native://",
         "nix://",
         "otherpackages://",
         "specials://",

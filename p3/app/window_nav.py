@@ -106,7 +106,11 @@ class NavCtl:
                 state["installed"] = []
                 checklist = category_info.get("display_mode", "menu") == "checklist"
                 is_other = bool(category_info.get("is_other_packages_category"))
-                if not checklist and not is_other:
+                if (
+                    not checklist
+                    and not is_other
+                    and not category_info.get("is_native_category")
+                ):
                     available, installed = self._partition_category_items(
                         category_info,
                         items,
@@ -1068,6 +1072,7 @@ class NavCtl:
         # source. Resolve the merged AppStream entry so the page can offer the
         # other sources too, with the Nix source still selected by default.
         info = appstream_parser.nix_entry_with_source_options(info)
+        info = appstream_parser.native_entry_with_source_options(info)
         if nix_metadata.entry_has_nix(info):
             info = nix_metadata.enrich(info)
         old_page = self.main_stack.get_child_by_name("app_page")

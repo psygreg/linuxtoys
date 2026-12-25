@@ -23,7 +23,7 @@ _NIX_RUNTIME_CACHE = {}  # (path, scopes, stat) -> Rust NixCatalog
 # Persistent acceleration cache for the final LinuxToys-ready AppStream entries.
 # catalog.json remains authoritative; this file is disposable and regenerated
 # whenever any input represented by the runtime cache key changes.
-RUNTIME_CACHE_SCHEMA = 53
+RUNTIME_CACHE_SCHEMA = 54
 RUNTIME_CACHE_PATH = appstream_cache.CACHE_DIR / "runtime-entries-rs.bin"
 
 # Most recent inputs used to build the live runtime catalog. This is process-local
@@ -1338,9 +1338,31 @@ def find_entry_by_id(scripts_dir, appstream_id, curated_entries=None, category_p
     if not target:
         return None
 
-    return _enrich_nix_match(
+    entry = _enrich_nix_match(
         _runtime_catalog(scripts_dir, curated_entries, category_paths).find_by_id(target)
     )
+    if entry is not None:
+        return entry
+    return _find_native_package_entry(target)
+
+
+def _find_native_package_entry(target):
+    """Resolve standalone native package rows by package/appstream ID."""
+    try:
+        from . import native_catalog
+    except Exception:
+        return None
+    try:
+        for entry, _score in native_catalog.search_entries(target, limit=25):
+            if target in (
+                str(entry.get("appstream_id") or "").strip().casefold(),
+                str(entry.get("repo_app_id") or "").strip().casefold(),
+                str(entry.get("name") or "").strip().casefold(),
+            ):
+                return entry
+    except Exception:
+        return None
+    return None
 
 
 def find_entry_by_name(scripts_dir, name, curated_entries=None, category_paths=None):
@@ -1353,9 +1375,12 @@ def find_entry_by_name(scripts_dir, name, curated_entries=None, category_paths=N
     if not target:
         return None
 
-    return _enrich_nix_match(
+    entry = _enrich_nix_match(
         _runtime_catalog(scripts_dir, curated_entries, category_paths).find_by_name(target)
     )
+    if entry is not None:
+        return entry
+    return _find_native_package_entry(target)
 
 
 def find_entry_by_nix_attr(attr):
@@ -1378,6 +1403,43 @@ def _is_nix_source_entry(entry):
     return str(
         entry.get("appstream_source") or entry.get("source") or ""
     ).strip() == "nix"
+
+
+def _is_native_source_entry(entry):
+    return str(
+        entry.get("appstream_source") or entry.get("source") or ""
+    ).strip() == "native"
+
+
+def native_entry_with_source_options(info):
+    """Return a Native category row with the native source selected.
+
+    Native Packages lists merged applications by their AppStream category, but
+    opening the page from that category must behave like the merged entry with
+    the native option preselected (the same way the standalone Nix browser
+    promotes its Nix source). Native package-only rows have no alternatives and
+    pass through unchanged.
+    """
+    if not isinstance(info, dict):
+        return info
+    if _is_native_source_entry(info):
+        return info
+    options = [
+        option
+        for option in (info.get("source_options") or ())
+        if isinstance(option, dict)
+    ]
+    native_option = next(
+        (option for option in options if _is_native_source_entry(option)),
+        None,
+    )
+    if native_option is None:
+        return info
+    result = dict(native_option)
+    if options:
+        result["source_options"] = options
+    result["recommended_source"] = source_option_key(native_option)
+    return result
 
 
 def nix_entry_with_source_options(info):
@@ -2289,6 +2351,73 @@ def get_appimage_subcategories(relative_category=""):
                     str(relative_category or "").strip("/"),
                     os.path.realpath(scripts_dir),
                 ))
+
+def get_native_entries(relative_category=""):
+    """AppStream-backed native entries under one relative category prefix."""
+    with _CACHE_LOCK:
+        context = _LAST_LOAD_CONTEXT
+    if context is None:
+        return []
+    scripts_dir, curated_entries, category_paths = context
+    entries = _runtime_catalog(scripts_dir, curated_entries, category_paths) \
+        .native_entries_for_category(
+            str(relative_category or "").strip("/"),
+            os.path.realpath(scripts_dir),
+        )
+    return [native_entry_with_source_options(entry) for entry in entries]
+
+
+def get_native_subcategories(relative_category=""):
+    """Populated child native category paths under one relative prefix."""
+    with _CACHE_LOCK:
+        context = _LAST_LOAD_CONTEXT
+    if context is None:
+        return []
+    scripts_dir, curated_entries, category_paths = context
+    return list(
+        _runtime_catalog(scripts_dir, curated_entries, category_paths)
+        .native_subcategory_paths(
+            str(relative_category or "").strip("/"),
+            os.path.realpath(scripts_dir),
+        )
+    )
+
+
+def search_native_entries(query, fuzzy=False, max_per_category=0):
+    """Search AppStream native offers, promoting each result's native option."""
+    with _CACHE_LOCK:
+        context = _LAST_LOAD_CONTEXT
+    if context is None:
+        return []
+    scripts_dir, curated_entries, category_paths = context
+    catalog = _runtime_catalog(scripts_dir, curated_entries, category_paths)
+    if fuzzy:
+        results = catalog.search_fuzzy(
+            str(query or ""),
+            "new",
+            "official",
+            included_sources=["native"],
+        )
+    elif max_per_category > 0:
+        results = catalog.search_ranked(
+            str(query or ""),
+            "new",
+            "official",
+            int(max_per_category),
+            included_sources=["native"],
+        )
+    else:
+        results = catalog.search(
+            str(query or ""),
+            "new",
+            "official",
+            included_sources=["native"],
+        )
+    return [
+        (native_entry_with_source_options(info), int(score))
+        for info, score in results
+    ]
+
 
 def search_appimage_entries(query, fuzzy=False):
     """Search only AppImage offers, preserving the Rust ranking."""

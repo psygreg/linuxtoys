@@ -13,6 +13,7 @@ from . import (
     appstream_cache,
     disk_space,
     homebrew_catalog,
+    native_catalog,
     nix_catalog,
     nix_extensions,
     nix_hardware,
@@ -993,6 +994,112 @@ class AppWindow(
             "icon": "nix.svg", "path": "nix://catalog", "type": "category",
             "is_script": False, "is_subcategory": False, "is_nix_category": True,
         }
+
+    # ---- Native Packages subsystem -------------------------------------
+
+    def _native_category_info(self, relative="", *, other=False):
+        """Build a Native Packages category/subcategory card."""
+        relative = str(relative or "").strip("/")
+        if other:
+            return {
+                "name": self.translations.get(
+                    "native_other_packages", "Other Packages"
+                ),
+                "description": self.translations.get(
+                    "native_other_packages_desc",
+                    "Native packages without AppStream metadata.",
+                ),
+                "icon": "others.svg",
+                "path": f"{package_sources.NATIVE_CATEGORY_PATH}/other",
+                "type": "category",
+                "is_script": False,
+                "is_subcategory": True,
+                "is_native_category": True,
+                "is_native_other_category": True,
+                "native_relative_category": "other",
+            }
+        if not relative:
+            return package_sources.native_category_info(self.translations)
+        leaf = relative.rsplit("/", 1)[-1]
+        category_dir = os.path.join(parser.SCRIPTS_DIR, *relative.split("/"))
+        metadata = parser._parse_metadata_file(
+            os.path.join(category_dir, "category-info.txt"),
+            {"icon": "folder-open", "description": ""},
+            self.translations,
+        )
+        return {
+            "name": self.translations.get(
+                leaf, metadata.get("name") or leaf.replace("_", " ").title()
+            ),
+            "description": metadata.get("description") or "",
+            "icon": metadata.get("icon") or "folder-open",
+            "path": f"{package_sources.NATIVE_CATEGORY_PATH}/{relative}",
+            "type": "category",
+            "is_script": False,
+            "is_subcategory": True,
+            "is_native_category": True,
+            "native_relative_category": relative,
+        }
+
+    def _native_category_items(self, category_info):
+        """Show AppStream categories plus an Other Packages subcategory."""
+        if category_info.get("is_native_other_category"):
+            return native_catalog.browse_entries()
+        prefix = str(
+            category_info.get("native_relative_category") or ""
+        ).strip("/")
+        children = [
+            self._native_category_info(child)
+            for child in appstream_parser.get_native_subcategories(prefix)
+        ]
+        children.sort(key=lambda item: str(item.get("name") or "").casefold())
+        items = list(children)
+        if not prefix:
+            items.append(self._native_category_info("", other=True))
+        entries = appstream_parser.get_native_entries(prefix) if prefix else []
+        selected = [
+            item
+            for item in entries
+            if str(item.get("category") or "").strip("/") == prefix
+        ]
+        selected.sort(key=lambda item: str(item.get("name") or "").casefold())
+        items.extend(selected)
+        return items
+
+    def _native_category_available(self):
+        return native_catalog.enabled()
+
+    def _refresh_native_catalog_after_startup(self):
+        if getattr(self, "_native_refresh_started", False):
+            return False
+        self._native_refresh_started = True
+        if not native_catalog.supported():
+            return False
+
+        def worker():
+            changed = False
+            try:
+                result = native_catalog.load_or_refresh()
+                changed = bool(result.get("changed"))
+            except Exception as error:
+                logger.warning("Native package catalog refresh failed: %s", error)
+            if changed:
+                GLib.idle_add(self._on_native_catalog_changed)
+
+        threading.Thread(
+            target=worker,
+            daemon=True,
+            name="linuxtoys-native-catalog",
+        ).start()
+        return False
+
+    def _on_native_catalog_changed(self):
+        self.load_categories()
+        if getattr(self, "current_category_info", None):
+            reload_cards = getattr(self, "_reload_category_view_cards", None)
+            if callable(reload_cards):
+                reload_cards(self.scripts_view)
+        return False
 
     def _stop_nix_watch(self, _window):
         if self._nix_watch_id is not None:
@@ -4027,6 +4134,7 @@ class AppWindow(
         # Nix discovery is a daemon-thread refresh after the main menu is
         # painted; it never participates in the AppStream starter gate.
         GLib.timeout_add_seconds(1, self._refresh_nix_catalogs_after_startup)
+        GLib.timeout_add_seconds(2, self._refresh_native_catalog_after_startup)
         return False
 
     def _start_startup_watermark_flush(self):
@@ -4185,6 +4293,8 @@ class AppWindow(
             extra_sources.append(self._homebrew_category_info())
         if nix_catalog.enabled():
             extra_sources.append(self._nix_category_info())
+        if native_catalog.enabled():
+            extra_sources.append(self._native_category_info())
         category_snapshot = package_sources.group_package_source_categories(
             [specials_category, *categories, *extra_sources], self.translations
         )
@@ -4333,6 +4443,8 @@ class AppWindow(
     def _category_items_for_display(self, category_info, *, category_cache=None):
         """Return the exact item list used by normal category browsing."""
         category_path = category_info["path"]
+        if category_info.get("is_native_category"):
+            return self._native_category_items(category_info)
         if category_info.get("is_other_packages_category"):
             return self._other_packages_category_items(category_info)
         if category_info.get("is_homebrew_category"):
@@ -4377,6 +4489,8 @@ class AppWindow(
             sources.append(self._homebrew_category_info())
         if nix_catalog.enabled():
             sources.append(self._nix_category_info())
+        if native_catalog.enabled():
+            sources.append(self._native_category_info())
         by_path = {
             str(info.get("path", "")): info
             for info in sources
@@ -4416,6 +4530,8 @@ class AppWindow(
         if category_info.get("is_aur_category"):
             return False
         if category_info.get("is_other_packages_category"):
+            return False
+        if category_info.get("is_native_category"):
             return False
         if category_info.get("is_homebrew_category"):
             try:
@@ -4610,6 +4726,7 @@ class AppWindow(
             elif category_tab in ("available", "installed") and not (
                 category_info.get("is_homebrew_category")
                 or category_info.get("is_nix_category")
+                or category_info.get("is_native_category")
             ):
                 available, installed = self._partition_category_items(
                     category_info, scripts
@@ -7366,6 +7483,15 @@ class AppWindow(
         if self.current_category_info.get("is_nix_category"):
             return self._nix_category_info() if nix_catalog.enabled() else None
 
+        if self.current_category_info.get("is_native_category"):
+            if not native_catalog.enabled():
+                return None
+            if self.current_category_info.get("is_native_other_category"):
+                return self._native_category_info("", other=True)
+            return self._native_category_info(
+                self.current_category_info.get("native_relative_category", "")
+            )
+
         if (
             self.current_category_info.get("is_aur_category")
             or current_path == "aur://catalog"
@@ -7457,6 +7583,17 @@ class AppWindow(
                     category_info.get("package_source_categories", ()) or ()
                 )
                 self.navigation_stack[i] = refreshed
+                continue
+
+            if category_info.get("is_native_category"):
+                if category_info.get("is_native_other_category"):
+                    self.navigation_stack[i] = self._native_category_info(
+                        "", other=True
+                    )
+                else:
+                    self.navigation_stack[i] = self._native_category_info(
+                        category_info.get("native_relative_category", "")
+                    )
                 continue
 
             from . import parser

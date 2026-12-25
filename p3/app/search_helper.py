@@ -19,6 +19,7 @@ from . import (
     appstream_parser,
     fuzzy_search,
     installed_packages,
+    native_catalog,
     parser,
     popularity,
     registry_utils,
@@ -1076,13 +1077,52 @@ class SearchEngine:
         # application category.
         return self._group_results_by_category(results, limit, force_nix_group=True)
 
+    def search_native_only(self, query, max_results=DEFAULT_MAX_RESULTS_PER_CATEGORY, filters=None):
+        """Filter the Native Packages category without global discovery/navigation.
+
+        Native Packages contains both AppStream-backed applications with a
+        native source and standalone native packages without AppStream metadata.
+        Results stay in the Native Packages group, matching the source-scoped
+        search behavior of AUR/Homebrew/Nix in Other Packages.
+        """
+        if not query or len(query.strip()) < 2:
+            return []
+        normalized = query.strip().casefold()
+        results = [
+            SearchResult(info, "script", int(score))
+            for info, score in appstream_parser.search_native_entries(normalized)
+        ]
+        results.extend(
+            SearchResult(info, "script", int(score))
+            for info, score in native_catalog.search_entries(normalized, limit=200)
+        )
+        if not results:
+            results = [
+                SearchResult(info, "script", int(score))
+                for info, score in appstream_parser.search_native_entries(
+                    normalized, fuzzy=True
+                )
+            ]
+            results.extend(
+                SearchResult(info, "script", int(score))
+                for info, score in native_catalog.search_entries(
+                    normalized, limit=200, fuzzy=True
+                )
+            )
+        results = self._filter_results(
+            results, filters, search_filters.SCOPE_NATIVE
+        )
+        return self._group_results_by_category(
+            results, max_results, force_native_group=True
+        )
+
     def search_other_packages_only(
         self,
         query: str,
         max_results: int = DEFAULT_MAX_RESULTS_PER_CATEGORY,
         filters: dict[str, str] | None = None,
     ) -> list[dict]:
-        """Search AUR, Homebrew and Nix sources together for Other Packages.
+        """Search AUR, Homebrew, Nix and Native sources together for Other Packages.
 
         max_results is applied per source so no single large catalog starves
         the others. Each source keeps its existing result-group shape, including
@@ -1091,9 +1131,9 @@ class SearchEngine:
         """
         if not query or len(query.strip()) < 2:
             return []
-        # Keep the same AUR, Homebrew, Nix order as the category's source cards.
-        # Other Packages contains the Nix package catalog only; services and
-        # hardware live inside the Nix category itself.
+        # Keep the same AUR, Homebrew, Nix, Native order as the category's source
+        # cards. Other Packages contains the Nix package catalog only; services
+        # and hardware live inside the Nix category itself.
         return [
             *self.search_aur_only(query, max_results=max_results, filters=filters),
             *self.search_homebrew_only(
@@ -1101,6 +1141,9 @@ class SearchEngine:
             ),
             *self.search_nix_only(
                 query, max_results=max_results, kind="package", filters=filters
+            ),
+            *self.search_native_only(
+                query, max_results=max_results, filters=filters
             ),
         ]
 
@@ -1131,7 +1174,11 @@ class SearchEngine:
         return visible
 
     def _group_results_by_category(
-        self, results, max_results_per_category, force_nix_group=False
+        self,
+        results,
+        max_results_per_category,
+        force_nix_group=False,
+        force_native_group=False,
     ):
         """
         Group search results by category and sort appropriately.
@@ -1164,7 +1211,12 @@ class SearchEngine:
                 and category_key != "nix"
                 else ""
             )
-            if item_info.get("appstream_source") == "homebrew":
+            if force_native_group or item_info.get("native_package_only"):
+                category_name = self.translations.get(
+                    "native_category", "Native Packages"
+                )
+                category_path = "native://catalog"
+            elif item_info.get("appstream_source") == "homebrew":
                 category_name = "Homebrew"
                 category_path = "homebrew://catalog"
             elif item_info.get("appstream_source") == "nix" and (
@@ -1231,6 +1283,7 @@ class SearchEngine:
                     "scripts": [],
                     "is_aur_group": category_path == "aur://catalog",
                     "is_homebrew_group": category_path == "homebrew://catalog",
+                    "is_native_group": category_path == "native://catalog",
                     "is_nix_group": category_path == "nix://catalog",
                     "show_header": (
                         category_name
@@ -1253,7 +1306,7 @@ class SearchEngine:
         grouped_list = list(category_groups.values())
         grouped_list.sort(
             key=lambda g: (
-                3 if g.get("is_nix_group") else 2 if g.get("is_aur_group") else 1 if g.get("is_homebrew_group") else 0,
+                4 if g.get("is_native_group") else 3 if g.get("is_nix_group") else 2 if g.get("is_aur_group") else 1 if g.get("is_homebrew_group") else 0,
                 -g["best_match_score"],
             )
         )
@@ -1353,6 +1406,10 @@ class SearchEngine:
                 results.append(
                     SearchResult(script_info, "script", int(base_score))
                 )
+            for script_info, base_score in native_catalog.search_entries(query):
+                results.append(
+                    SearchResult(script_info, "script", int(base_score))
+                )
 
     def _search_cached_scripts_fuzzy(self, query, results, other_sources=False):
         """Typo-tolerant fallback across scripts, AppStream and AUR.
@@ -1400,6 +1457,12 @@ class SearchEngine:
 
         if other_sources:
             for script_info, base_score in parser.search_aur_entries(
+                query, fuzzy=True
+            ):
+                results.append(
+                    SearchResult(script_info, "script", int(base_score))
+                )
+            for script_info, base_score in native_catalog.search_entries(
                 query, fuzzy=True
             ):
                 results.append(
