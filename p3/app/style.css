@@ -318,6 +318,11 @@ button.linuxtoys-app-privacy-toggle {
 }
 .linuxtoys-app-privacy-directory-grid { margin-top: 0; }
 .linuxtoys-app-privacy-directory { padding: 12px; }
+.linuxtoys-app-pkgbuild-text {
+    padding: 8px 10px;
+    border-radius: 6px;
+    background-color: rgba(128, 128, 128, 0.08);
+}
 
 .linuxtoys-screenshot-frame {
   border: 1px solid alpha(currentColor, 0.14);

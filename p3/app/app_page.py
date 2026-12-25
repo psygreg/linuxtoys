@@ -13,6 +13,7 @@ from .atomic_io import atomic_write_bytes
 from .term_header import InfosHead
 from . import (
     adult_content,
+    aur_pkgbuild,
     get_icon_path,
     appstream_cache,
     appstream_extensions,
@@ -163,6 +164,19 @@ class AppPageView(Gtk.Box):
         self._privacy_request_generation = 0
         self._privacy_source_key = None
         self._privacy_fallback_widget = None
+        self._pkgbuild_holder = None
+        self._pkgbuild_request_generation = 0
+        self._pkgbuild_package = None
+        self._pkgbuild_expanded = False
+        self._pkgbuild_toggle_icon = None
+        self._pkgbuild_toggle_label = None
+        self._pkgbuild_revealer = None
+        self._pkgbuild_status = None
+        self._pkgbuild_spinner = None
+        self._pkgbuild_scroller = None
+        self._pkgbuild_view = None
+        self._pkgbuild_tags = {}
+        self._pkgbuild_collapse_label = "Collapse"
         self._deferred_has_description = False
         self._description_widget = None
         self._body_holder = None
@@ -332,6 +346,10 @@ class AppPageView(Gtk.Box):
             self._description_widget = description
             self._last_content_widget = description
             self._deferred_has_description = True
+        self._pkgbuild_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self._pkgbuild_holder.set_no_show_all(True)
+        self._deferred_body_box.pack_start(self._pkgbuild_holder, False, False, 0)
+        self._refresh_pkgbuild_holder()
         if self._deferred_body_box.get_children():
             self._deferred_body_box.set_no_show_all(False)
             self._deferred_body_box.show_all()
@@ -468,6 +486,264 @@ class AppPageView(Gtk.Box):
         holder.show_all()
         if not has_red_rows or not self._deferred_has_description:
             self._last_content_widget = holder
+        self._schedule_featured_fill()
+        return False
+
+    def _pkgbuild_entry(self):
+        candidates = [self._selected_install_info or {}, self.script_info or {}]
+        for entry in candidates:
+            if aur_pkgbuild.is_aur_entry(entry) and aur_pkgbuild.package_name(entry):
+                return dict(entry)
+        return None
+
+    def _clear_pkgbuild_holder(self):
+        holder = self._pkgbuild_holder
+        self._pkgbuild_request_generation += 1
+        self._pkgbuild_expanded = False
+        self._pkgbuild_package = None
+        self._pkgbuild_toggle_icon = None
+        self._pkgbuild_toggle_label = None
+        self._pkgbuild_revealer = None
+        self._pkgbuild_status = None
+        self._pkgbuild_spinner = None
+        self._pkgbuild_scroller = None
+        self._pkgbuild_view = None
+        self._pkgbuild_tags = {}
+        if holder is None:
+            return
+        for child in holder.get_children():
+            holder.remove(child)
+            child.destroy()
+        holder.set_no_show_all(True)
+        holder.hide()
+
+    def _refresh_pkgbuild_holder(self):
+        holder = self._pkgbuild_holder
+        if holder is None:
+            return
+        self._clear_pkgbuild_holder()
+        entry = self._pkgbuild_entry()
+        if entry is None:
+            return
+        package = aur_pkgbuild.package_name(entry)
+        if not package:
+            return
+        self._pkgbuild_package = package
+        self._pkgbuild_holder.set_no_show_all(False)
+        holder.pack_start(self._build_pkgbuild_card(), False, False, 0)
+        holder.show_all()
+        self._schedule_featured_fill()
+
+    def _build_pkgbuild_card(self):
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        for css_class in ("linuxtoys-app-privacy-notice", "linuxtoys-app-pkgbuild"):
+            card.get_style_context().add_class(css_class)
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        header.set_halign(Gtk.Align.CENTER)
+        icon = Gtk.Image.new_from_icon_name(
+            resolve_symbolic_icon("text-x-generic-symbolic"), Gtk.IconSize.BUTTON
+        )
+        header.pack_start(icon, False, False, 0)
+        title = Gtk.Label()
+        title.set_markup('<span weight="bold" size="large">PKGBUILD</span>')
+        header.pack_start(title, False, False, 0)
+        card.pack_start(header, False, False, 0)
+
+        expand_label = self.translations.get("sidebar_expand", "Expand")
+        collapse_label = self.translations.get("sidebar_collapse", "Collapse")
+        toggle = Gtk.Button()
+        toggle.set_relief(Gtk.ReliefStyle.NONE)
+        toggle.set_halign(Gtk.Align.CENTER)
+        toggle.get_style_context().add_class("linuxtoys-app-privacy-toggle")
+        toggle_content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        toggle_content.set_halign(Gtk.Align.CENTER)
+        toggle_content.set_valign(Gtk.Align.CENTER)
+        toggle_icon = Gtk.Image.new_from_icon_name(
+            resolve_symbolic_icon("pan-down-symbolic"), Gtk.IconSize.BUTTON
+        )
+        toggle_label = Gtk.Label(label=expand_label)
+        toggle_content.pack_start(toggle_icon, False, False, 0)
+        toggle_content.pack_start(toggle_label, False, False, 0)
+        toggle.add(toggle_content)
+        toggle.set_tooltip_text(expand_label)
+        toggle.connect("clicked", self._on_pkgbuild_toggle)
+        card.pack_start(toggle, False, False, 0)
+        self._pkgbuild_toggle_icon = toggle_icon
+        self._pkgbuild_toggle_label = toggle_label
+        self._pkgbuild_collapse_label = collapse_label
+
+        status = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        status.set_halign(Gtk.Align.CENTER)
+        spinner = Gtk.Spinner()
+        spinner.set_size_request(18, 18)
+        status.pack_start(spinner, False, False, 0)
+        self._pkgbuild_status = status
+        self._pkgbuild_spinner = spinner
+
+        view = Gtk.TextView()
+        view.set_editable(False)
+        view.set_cursor_visible(False)
+        view.set_monospace(True)
+        view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        view.get_style_context().add_class("linuxtoys-app-pkgbuild-text")
+        self._create_pkgbuild_tags(view.get_buffer())
+        self._pkgbuild_view = view
+
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_min_content_height(120)
+        scroller.set_max_content_height(420)
+        scroller.set_propagate_natural_height(True)
+        scroller.add(view)
+        scroller.set_no_show_all(True)
+        self._pkgbuild_scroller = scroller
+
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        body.pack_start(status, False, False, 0)
+        body.pack_start(scroller, False, False, 0)
+
+        revealer = Gtk.Revealer()
+        revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        revealer.add(body)
+        revealer.set_reveal_child(False)
+        revealer.set_no_show_all(True)
+        card.pack_start(revealer, False, False, 0)
+        self._pkgbuild_revealer = revealer
+        return card
+
+    def _create_pkgbuild_tags(self, buffer):
+        settings = Gtk.Settings.get_default()
+        dark = False
+        if settings is not None:
+            theme = str(settings.props.gtk_theme_name or "").lower()
+            dark = bool(settings.props.gtk_application_prefer_dark_theme) or theme.endswith(
+                ("-dark", ":dark", "dark")
+            )
+        if dark:
+            palette = {
+                "comment": "#8b949e",
+                "string": "#98c379",
+                "variable": "#61afef",
+                "keyword": "#c678dd",
+                "function": "#e5c07b",
+                "number": "#d19a66",
+            }
+        else:
+            palette = {
+                "comment": "#6a737d",
+                "string": "#22863a",
+                "variable": "#005cc5",
+                "keyword": "#6f42c1",
+                "function": "#b35900",
+                "number": "#b35900",
+            }
+        tags = {}
+        for kind, color in palette.items():
+            tag = Gtk.TextTag.new(f"pkgbuild-{kind}")
+            tag.set_property("foreground", color)
+            if kind == "comment":
+                tag.set_property("style", Pango.Style.ITALIC)
+            elif kind in ("keyword", "function"):
+                tag.set_property("weight", Pango.Weight.BOLD)
+            buffer.get_tag_table().add(tag)
+            tags[kind] = tag
+        self._pkgbuild_tags = tags
+
+    def _apply_pkgbuild_highlight(self):
+        view = self._pkgbuild_view
+        if view is None or not self._pkgbuild_tags:
+            return
+        buffer = view.get_buffer()
+        text = buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False)
+        for start, end, kind in aur_pkgbuild.highlight_spans(text):
+            tag = self._pkgbuild_tags.get(kind)
+            if tag is None:
+                continue
+            buffer.apply_tag(
+                tag,
+                buffer.get_iter_at_offset(start),
+                buffer.get_iter_at_offset(end),
+            )
+
+    def _on_pkgbuild_toggle(self, button):
+        self._set_pkgbuild_expanded(not self._pkgbuild_expanded, button)
+
+    def _set_pkgbuild_expanded(self, expanded, button=None):
+        if self._pkgbuild_revealer is None:
+            return
+        self._pkgbuild_expanded = expanded
+        collapse_label = getattr(self, "_pkgbuild_collapse_label", "Collapse")
+        expand_label = self.translations.get("sidebar_expand", "Expand")
+        if self._pkgbuild_toggle_icon is not None:
+            icon_name = "pan-up-symbolic" if expanded else "pan-down-symbolic"
+            self._pkgbuild_toggle_icon.set_from_icon_name(
+                resolve_symbolic_icon(icon_name), Gtk.IconSize.BUTTON
+            )
+        if self._pkgbuild_toggle_label is not None:
+            self._pkgbuild_toggle_label.set_label(collapse_label if expanded else expand_label)
+        if button is not None:
+            button.set_tooltip_text(collapse_label if expanded else expand_label)
+
+        if expanded:
+            self._pkgbuild_revealer.set_no_show_all(False)
+            self._pkgbuild_revealer.show_all()
+            self._pkgbuild_revealer.set_reveal_child(True)
+            self._load_pkgbuild()
+        else:
+            self._pkgbuild_request_generation += 1
+            self._pkgbuild_revealer.set_reveal_child(False)
+            if self._pkgbuild_spinner is not None:
+                self._pkgbuild_spinner.stop()
+            if self._pkgbuild_status is not None:
+                self._pkgbuild_status.hide()
+            if self._pkgbuild_scroller is not None:
+                self._pkgbuild_scroller.hide()
+            if self._pkgbuild_view is not None:
+                self._pkgbuild_view.get_buffer().set_text("")
+        self._schedule_featured_fill()
+
+    def _load_pkgbuild(self):
+        package = self._pkgbuild_package
+        if not package or self._pkgbuild_view is None:
+            return
+        self._pkgbuild_request_generation += 1
+        generation = self._pkgbuild_request_generation
+        self._pkgbuild_view.get_buffer().set_text("")
+        self._pkgbuild_scroller.hide()
+        self._pkgbuild_status.show_all()
+        self._pkgbuild_spinner.start()
+
+        def worker():
+            try:
+                text = aur_pkgbuild.fetch_pkgbuild(package)
+                error = None
+            except Exception as exc:
+                text = ""
+                error = str(exc)
+            GLib.idle_add(self._finish_pkgbuild_load, generation, text, error)
+
+        threading.Thread(
+            target=worker,
+            daemon=True,
+            name="linuxtoys-aur-pkgbuild",
+        ).start()
+
+    def _finish_pkgbuild_load(self, generation, text, error):
+        if self._destroyed or generation != self._pkgbuild_request_generation:
+            return False
+        if not self._pkgbuild_expanded or self._pkgbuild_view is None:
+            return False
+        if self._pkgbuild_spinner is not None:
+            self._pkgbuild_spinner.stop()
+        if self._pkgbuild_status is not None:
+            self._pkgbuild_status.hide()
+        if error is not None:
+            label = self.translations.get("error_label", "Error")
+            text = f"{label}: {error}"
+        self._pkgbuild_view.get_buffer().set_text(text)
+        self._apply_pkgbuild_highlight()
+        self._pkgbuild_scroller.show_all()
         self._schedule_featured_fill()
         return False
 
@@ -657,6 +933,9 @@ class AppPageView(Gtk.Box):
         # size-allocation, which schedules another refresh and briefly destroys the
         # pointer/tooltip state of the cards.
         last_widget = self._last_content_widget
+        pkgbuild_holder = self._pkgbuild_holder
+        if pkgbuild_holder is not None and pkgbuild_holder.get_visible():
+            last_widget = pkgbuild_holder
         if last_widget is not None:
             allocation = last_widget.get_allocation()
             used_bottom = allocation.y + allocation.height
@@ -2373,6 +2652,7 @@ class AppPageView(Gtk.Box):
         self.refresh_install_state()
         if self._deferred_content_built:
             self._refresh_privacy_notice()
+            self._refresh_pkgbuild_holder()
 
         # Re-measure only after the new body hierarchy has been attached and GTK has
         # had an idle turn to allocate the persistent content scroller in its new
