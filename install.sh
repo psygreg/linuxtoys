@@ -1303,18 +1303,18 @@ osnix() {
 
     _lt_note "Installing LinuxToys from the upstream Nix flake..."
     if ! nix --extra-experimental-features "nix-command flakes" \
-        profile install "$_ref"; then
+        profile add "$_ref"; then
         if [ -n "$_tag" ]; then
             _lt_warn "Could not install release ${_tag}; trying the default branch (it carries the flake)."
             _ref="github:psygreg/linuxtoys#linuxtoys"
             nix --extra-experimental-features "nix-command flakes" \
-                profile install "$_ref" || error "Failed to install LinuxToys with Nix."
+                profile add "$_ref" || error "Failed to install LinuxToys with Nix."
         else
             error "Failed to install LinuxToys with Nix."
         fi
     fi
 
-    # `nix profile install` is a no-op when the flake is already present, so
+    # `nix profile add` is a no-op when the flake is already present, so
     # ask for an explicit upgrade as well. It is harmless on a fresh install.
     nix --extra-experimental-features "nix-command flakes" \
         profile upgrade linuxtoys >/dev/null 2>&1 || true
