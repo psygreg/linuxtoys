@@ -12,6 +12,7 @@ import subprocess
 import shlex
 
 from .compat import get_linuxtoys_cache_dir
+from .container_guard import filter_removable_packages
 from .registry_utils import normalize_registry_content, load_registry_transactions
 from .architecture_files import flatpak_bundle_ref
 
@@ -338,12 +339,13 @@ def _parse_operation(op_line):
     return op_type, []
 
 
-def _reverse_package_install(packages, package_manager):
+def _reverse_package_install(packages, package_manager, excluded_containers=()):
     """Reverse a package installation by removing it(s).
 
     Args:
         packages: list of package names or single package name string
         package_manager: detected package manager
+        excluded_containers: containers the same reversal will remove
 
     Returns:
         list of shell commands to reverse the package installation
@@ -355,6 +357,11 @@ def _reverse_package_install(packages, package_manager):
     if isinstance(packages, str):
         packages = [packages]
 
+    if not packages:
+        return []
+
+    # Keep container runtimes that other containers still rely on.
+    packages = filter_removable_packages(packages, excluded_containers)
     if not packages:
         return []
 
@@ -400,7 +407,7 @@ def _flatpak_remove_command(app_id):
     )
 
 
-def _reverse_package_fromfile(file_paths):
+def _reverse_package_fromfile(file_paths, excluded_containers=()):
     """Reverse a package-from-file installation by removing it(s).
 
     Attempts to extract package name from file path and remove it.
@@ -458,6 +465,10 @@ def _reverse_package_fromfile(file_paths):
     # Build reversal commands
     reversal_commands = []
 
+    if packages_to_remove:
+        packages_to_remove = filter_removable_packages(
+            packages_to_remove, excluded_containers
+        )
     if packages_to_remove:
         # Use pkg_remove library function to safely remove the packages
         pkg_args = " ".join(packages_to_remove)
@@ -949,7 +960,7 @@ def _reverse_exec_operation(command_parts):
     return []
 
 
-def _reverse_operation(op_line, package_manager):
+def _reverse_operation(op_line, package_manager, excluded_containers=()):
     """
     Generate shell command(s) to reverse a single operation.
 
@@ -964,7 +975,9 @@ def _reverse_operation(op_line, package_manager):
 
     elif op_type == "pkg install" and operands:
         # Reverse package installation by removing
-        return _reverse_package_install(operands, package_manager)
+        return _reverse_package_install(
+            operands, package_manager, excluded_containers
+        )
 
     elif op_type == "nix install" and operands:
         # Nix packages are declarative: remove the attribute from every
@@ -990,7 +1003,7 @@ def _reverse_operation(op_line, package_manager):
 
     elif op_type == "pkg file" and operands:
         # Reverse package-from-file installation by removing
-        return _reverse_package_fromfile(operands)
+        return _reverse_package_fromfile(operands, excluded_containers)
 
     elif op_type == "pkg make" and operands:
         return _reverse_make_installation(operands)
@@ -1324,13 +1337,16 @@ def build_uninstall_script_entry(script_info, translations=None):
 
     package_manager = _detect_package_manager()
 
+    excluded_containers = _collect_planned_container_removals(
+        parent_entry["operations"], registry_entries, parent_index
+    )
     reverse_commands, child_indices = _build_reverse_commands(
         parent_entry["operations"],
         package_manager,
         registry_entries,
         parent_index,
+        excluded_containers,
     )
-
     if not reverse_commands:
         return None
 
@@ -1399,11 +1415,15 @@ def build_auto_revert_script_entry(script_info, transmap_path, translations=None
     package_manager = _detect_package_manager()
     registry_entries = _load_registry_entries()
 
+    excluded_containers = _collect_planned_container_removals(
+        operations, registry_entries, len(registry_entries)
+    )
     reverse_commands, child_indices = _build_reverse_commands(
         operations,
         package_manager,
         registry_entries,
         len(registry_entries),
+        excluded_containers,
     )
 
     if not reverse_commands:
@@ -1451,6 +1471,7 @@ def _build_reverse_commands(
     package_manager,
     registry_entries,
     before_index,
+    excluded_containers=frozenset(),
 ):
     """
     Generate reversal commands, recursively expanding called-script
@@ -1486,6 +1507,7 @@ def _build_reverse_commands(
                 package_manager,
                 registry_entries,
                 child_index,
+                excluded_containers,
             )
 
             reverse_commands.extend(child_commands)
@@ -1496,11 +1518,39 @@ def _build_reverse_commands(
             cursor = child_index
             continue
 
-        cmds = _reverse_operation(op_line, package_manager)
+        cmds = _reverse_operation(
+            op_line, package_manager, excluded_containers
+        )
         if cmds:
             reverse_commands.extend(cmds)
 
     return reverse_commands, consumed
+
+
+def _collect_planned_container_removals(operations, registry_entries, before_index):
+    """Names of Distrobox containers that the same reversal will delete."""
+    names = set()
+    cursor = before_index
+    for op_line in reversed(operations):
+        op_type, operands = _parse_operation(op_line)
+        if op_type == "distrobox" and operands:
+            names.add(operands[0])
+            continue
+        if op_type != "called" or not operands:
+            continue
+        child_index, child_entry = _find_registry_execution(
+            registry_entries, operands[0], cursor
+        )
+        if child_entry is None:
+            continue
+        names.update(
+            _collect_planned_container_removals(
+                child_entry["operations"], registry_entries, child_index
+            )
+        )
+        cursor = child_index
+    return names
+
 
 def _reverse_flatpak_override(operands):
     """Reset Flatpak overrides previously applied by LinuxToys."""
