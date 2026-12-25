@@ -11,6 +11,7 @@ Native Packages "Other Packages" subcategory.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -53,6 +54,8 @@ _BLOCKED_HOST_KEYS = frozenset({
     "gnomeos",
     "kde-linux",
 })
+
+_LOGGER = logging.getLogger(__name__)
 
 _LOCK = threading.RLock()
 _CATALOG = None
@@ -111,15 +114,30 @@ def enabled() -> bool:
     return supported() and _snapshot_valid()
 
 
-def _run(command: list[str], timeout: int = QUERY_TIMEOUT) -> str | None:
+def _run(
+    command: list[str], timeout: int = QUERY_TIMEOUT, *, utf8: bool = False
+) -> str | None:
     env = os.environ.copy()
-    env["LC_ALL"] = "C"
-    env["LANG"] = "C"
+    if utf8:
+        # eopkg 4.x/5.x encodes its output using the locale; a forced C locale
+        # aborts on any non-ASCII package summary instead of listing packages.
+        locale_value = (
+            env.get("LC_ALL") or env.get("LC_CTYPE") or env.get("LANG") or ""
+        )
+        if "utf" not in locale_value.lower():
+            env["LC_ALL"] = "C.UTF-8"
+            env["LANG"] = "C.UTF-8"
+        env["PYTHONIOENCODING"] = "utf-8"
+    else:
+        env["LC_ALL"] = "C"
+        env["LANG"] = "C"
     try:
         result = subprocess.run(
             command,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
             check=False,
             env=env,
@@ -353,9 +371,11 @@ def _suse_packages() -> dict:
 
 
 def _eopkg_list(command: str) -> list[tuple[str, str]]:
-    output = _run(["eopkg", "--no-color", command], timeout=QUERY_TIMEOUT)
+    output = _run(
+        ["eopkg", "--no-color", command], timeout=QUERY_TIMEOUT, utf8=True
+    )
     if not output:
-        output = _run(["eopkg", command], timeout=QUERY_TIMEOUT)
+        output = _run(["eopkg", command], timeout=QUERY_TIMEOUT, utf8=True)
     rows: list[tuple[str, str]] = []
     for raw_line in _strip_ansi(output or "").splitlines():
         line = raw_line.strip()
@@ -420,6 +440,10 @@ def load_or_refresh(force: bool = False) -> dict:
         packages = _discover_packages()
         now = int(time.time())
         if not packages:
+            _LOGGER.warning(
+                "Native package discovery returned no packages for compat keys %s",
+                sorted(_compat_keys()),
+            )
             try:
                 CACHE_DIR.mkdir(parents=True, exist_ok=True)
                 atomic_write_json(
