@@ -5,7 +5,7 @@ Version 1.0 — 21 December 2026
 Copyright (C) 2026 Gregory Software
 License Steward: Gregory Software — https://github.com/psygreg/GSPL
 
-Notice: This is a new source-available license adapted from the principles of the GNU General Public License, version 2 (GPL-2.0), with restrictions on the use of the Program for AI/LLM Training. It does **not** meet the Open Source Initiative's Open Source Definition because it restricts use for AI/LLM training, and it is not an open source license. It is not the GNU GPL, is not affiliated with or endorsed by the Free Software Foundation, and must not be identified as the GNU GPL.
+Notice: This is a new source-available license adapted from the principles of the GNU General Public License, version 2 (GPL-2.0), with restrictions on the use of the Program for AI/LLM Training. It does not meet the Open Source Initiative's Open Source Definition because it restricts use for AI/LLM training, and it is not an open source license. It is not the GNU GPL, is not affiliated with or endorsed by the Free Software Foundation, and must not be identified as the GNU GPL.
 Everyone is permitted to copy and distribute verbatim copies of this license document, but changing it is not allowed.
 
 Preamble
