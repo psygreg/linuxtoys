@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
-"""Residual user data of uninstalled Flatpak apps: ~/.var/app/<AppID>.
+"""Residual user data of uninstalled apps.
 
-Uninstalling a Flatpak app never removes its per-user data directory under
-~/.var/app, so apps the user no longer has installed keep littering personal
-storage. The GUI offers a "Remove data" action on such an app's page
-(app_page.py), and the MCP server exposes the same cleanup to AI agents
-(mcp_server.py). This module is the single source of truth for that cleanup's
-safety rules — both callers import it so their behavior never drifts apart:
+Uninstalling an app never removes its per-user data directories, so apps the
+user no longer has installed keep littering personal storage. For Flatpak
+apps the leftover lives at ~/.var/app/<AppID>; other apps are detected by
+exact name matches in ~/.config, ~/.cache, ~/.local/share and hidden
+~/.<name> directories in $HOME. The GUI offers a "Remove data" action on
+such an app's page (app_page.py), and the MCP server exposes the same cleanup
+to AI agents (mcp_server.py). This module is the single source of truth for
+that cleanup's safety rules — both callers import it so their behavior never
+drifts apart:
 
 - Identity: AppStream IDs for Flatpak applications are normally the Flatpak
   app ID, taken from the bundle ref when present; candidates are regex-gated
   to a reference-style ID shape, and a legacy trailing .desktop suffix is
   dropped only from AppStream component IDs.
-- Boundary: the only removable path is ~/.var/app/<AppID>, where <AppID> is a
-  validated identity. The path is built, not resolved, and an explicit
-  direct-child containment guard keeps that boundary honest even if the ID
-  parser changes elsewhere.
+- Boundary: Flatpak cleanup only touches ~/.var/app/<AppID>. Other apps only
+  match direct children of the four data directories whose name equals the
+  app's name, package name or AppStream identifier (case-insensitively), and
+  hidden ~/.<name> entries never overlap the standard home directories.
 - Removal: a symlink at the boundary is unlinked, not followed — the link
   itself is residual data; a directory is removed recursively; anything else
   left on the boundary is unlinked. Nothing outside it is ever touched.
@@ -70,6 +73,122 @@ def flatpak_data_path(app_id):
     except (OSError, ValueError):
         return None
     return target
+
+
+# Standard per-user data directories searched for non-Flatpak apps.
+APP_DATA_DIRS = (".config", ".cache", ".local/share")
+# Hidden home entries that are never app data even if a name collides.
+RESERVED_HIDDEN_NAMES = frozenset(
+    {"config", "cache", "local", "var", "ssh", "gnupg", "dbus", "fonts"}
+)
+
+
+def _valid_candidate(value):
+    value = str(value or "").strip()
+    if (
+        not value
+        or value in (".", "..")
+        or value.startswith(".")
+        or "/" in value
+        or "\\" in value
+        or "\0" in value
+    ):
+        return ""
+    return value
+
+
+def _flatten_strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _flatten_strings(item)
+    elif isinstance(value, (list, tuple, set)):
+        for item in value:
+            yield from _flatten_strings(item)
+
+
+def app_data_candidates(info):
+    """Case-folded directory names that exactly identify this app's data."""
+    info = info if isinstance(info, dict) else {}
+    source = str(info.get("appstream_source") or "").strip()
+    if not source and not info.get("is_appstream_entry"):
+        return set()
+
+    names = set()
+    for key in ("appstream_id", "id"):
+        value = _valid_candidate(info.get(key))
+        if not value:
+            continue
+        names.add(value.casefold())
+        if value.endswith(".desktop"):
+            stripped = _valid_candidate(value[:-8])
+            if stripped:
+                names.add(stripped.casefold())
+    for key in ("package-name", "package_name", "snap_name"):
+        for raw in _flatten_strings(info.get(key)):
+            value = _valid_candidate(raw)
+            if value:
+                names.add(value.casefold())
+    name = _valid_candidate(info.get("name"))
+    if name:
+        names.add(name.casefold())
+    return names
+
+
+def _scan_direct_children(base, candidates, results):
+    try:
+        entries = list(os.scandir(base))
+    except OSError:
+        return
+    for entry in entries:
+        if entry.name.casefold() not in candidates:
+            continue
+        try:
+            if entry.is_dir(follow_symlinks=False) or entry.is_symlink():
+                results.append(Path(entry.path))
+        except OSError:
+            continue
+
+
+def app_data_paths(info):
+    """Existing residual data directories for a non-Flatpak app entry."""
+    candidates = app_data_candidates(info)
+    if not candidates:
+        return []
+    home = Path.home()
+    results = []
+    for rel in APP_DATA_DIRS:
+        _scan_direct_children(home / rel, candidates, results)
+
+    try:
+        entries = list(os.scandir(home))
+    except OSError:
+        entries = []
+    for entry in entries:
+        name = entry.name
+        if not name.startswith("."):
+            continue
+        stem = name[1:]
+        if stem.casefold() not in candidates or stem.casefold() in RESERVED_HIDDEN_NAMES:
+            continue
+        try:
+            if entry.is_dir(follow_symlinks=False) or entry.is_symlink():
+                results.append(Path(entry.path))
+        except OSError:
+            continue
+    results.sort(key=str)
+    return results
+
+
+def residual_data_paths(info):
+    """Existing residual data paths for any app entry (Flatpak or other)."""
+    info = info if isinstance(info, dict) else {}
+    identity = flatpak_data_identity(info)
+    if identity:
+        target = flatpak_data_path(identity)
+        return [target] if residual_data_present(target) else []
+    return app_data_paths(info)
 
 
 def residual_data_present(target):

@@ -2638,7 +2638,7 @@ class AppPageView(Gtk.Box):
         return flatpak_residue.flatpak_data_path(app_id)
 
     def _refresh_flatpak_data_state(self):
-        """Offer cleanup only for an uninstalled Flatpak with residual user data."""
+        """Offer cleanup only for an uninstalled app with residual user data."""
         button = self._flatpak_data_button
         if button is None:
             return
@@ -2649,21 +2649,17 @@ class AppPageView(Gtk.Box):
         button.set_no_show_all(True)
 
         info = self._selected_install_info
-        app_id = self._flatpak_data_identity(info)
-        if self._install_state != "available" or not app_id:
-            return
-
-        target = self._flatpak_data_path(app_id)
-        if target is None:
+        if self._install_state != "available":
             return
 
         def worker():
-            present = flatpak_residue.residual_data_present(target)
+            paths = flatpak_residue.residual_data_paths(info)
+            token = tuple(str(path) for path in paths)
             GLib.idle_add(
                 self._finish_flatpak_data_probe,
                 generation,
-                app_id,
-                present,
+                info,
+                token,
             )
 
         threading.Thread(
@@ -2672,14 +2668,20 @@ class AppPageView(Gtk.Box):
             name="linuxtoys-flatpak-data-probe",
         ).start()
 
-    def _finish_flatpak_data_probe(self, generation, app_id, present):
+    def _finish_flatpak_data_probe(self, generation, info, token):
         if self._destroyed or generation != self._flatpak_data_probe_generation:
             return False
         if (
-            not present
+            not token
             or self._install_state != "available"
-            or self._flatpak_data_identity(self._selected_install_info) != app_id
+            or self._selected_install_info is not info
         ):
+            return False
+        current = tuple(
+            str(path)
+            for path in flatpak_residue.residual_data_paths(self._selected_install_info)
+        )
+        if current != token:
             return False
 
         self._flatpak_data_button.set_no_show_all(False)
@@ -2692,13 +2694,12 @@ class AppPageView(Gtk.Box):
             return
 
         info = self._selected_install_info
-        app_id = self._flatpak_data_identity(info)
-        target = self._flatpak_data_path(app_id)
-        if target is None or not flatpak_residue.residual_data_present(target):
+        paths = flatpak_residue.residual_data_paths(info)
+        if not paths:
             self._refresh_flatpak_data_state()
             return
 
-        app_name = str(info.get("name") or app_id)
+        app_name = str(info.get("name") or paths[0].name)
         response = run_message_dialog(
             self.parent,
             title=self.translations.get(
@@ -2728,15 +2729,19 @@ class AppPageView(Gtk.Box):
 
         def worker():
             # Removal rules live in flatpak_residue, shared with the MCP
-            # server's remove_flatpak_data, so the GUI and agents behave
-            # identically. Never follows a symlink at ~/.var/app/<ID>: the
-            # link itself is residual data and is unlinked instead.
-            error = flatpak_residue.remove_residual_data(target)
+            # server, so the GUI and agents behave identically. Never
+            # follows a symlink at the boundary: the link itself is residual
+            # data and is unlinked instead.
+            errors = []
+            for path in paths:
+                error = flatpak_residue.remove_residual_data(path)
+                if error:
+                    errors.append(error)
             GLib.idle_add(
                 self._finish_flatpak_data_removal,
                 generation,
-                app_id,
-                error,
+                info,
+                "; ".join(errors),
             )
 
         threading.Thread(
@@ -2745,10 +2750,10 @@ class AppPageView(Gtk.Box):
             name="linuxtoys-flatpak-data-remove",
         ).start()
 
-    def _finish_flatpak_data_removal(self, generation, app_id, error):
+    def _finish_flatpak_data_removal(self, generation, info, error):
         if self._destroyed or generation != self._flatpak_data_probe_generation:
             return False
-        if self._flatpak_data_identity(self._selected_install_info) != app_id:
+        if self._selected_install_info is not info:
             return False
 
         if error:

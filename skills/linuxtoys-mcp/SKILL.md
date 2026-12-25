@@ -85,7 +85,7 @@ state, busy jobs and Nix subsystem state.
 | `update_system` | Runs the app's full system update ("Update System" card): distro packages, Nix-managed packages (NixOS system and/or Home Manager, including the non-NixOS GPU setup refresh), Flatpaks, Snaps, Homebrew/Bun, orphan and leftover-shortcut cleanup. System-wide and root; the password dialog appears on the user's screen and the run can take a long time. May return `requires_answers` (release-upgrade choice) before running |
 | `list_categories` | Catalog categories |
 | `search_apps(query, limit?)` | Searches every catalog (scripts, repositories, Flathub/Snap, AppImages); returns stable `id`s |
-| `get_app_details(app_id)` | App page data: description, screenshots URLs, homepage/donate/purchase links, version, install state, and leftover `~/.var/app` data state for Flatpak apps. `sources` lists each available source with a stable `key`, label, version, `default`/`recommended` marks and package name |
+| `get_app_details(app_id)` | App page data: description, screenshots URLs, homepage/donate/purchase links, version, install state, and leftover user data state (`residual_data`/`residual_paths`, plus `flatpak_residual_data` for Flatpak apps). `sources` lists each available source with a stable `key`, label, version, `default`/`recommended` marks and package name |
 | `get_screenshot(app_id, index?)` | Returns an app screenshot as image content |
 | `install_app(app_id, source?, answers?, wait?, wait_seconds?)` | Installs and watches the job to completion: the response is the job's final record (`final: true` — state, exit code, log tail, `warnings`/`live_prompts`/`error_detail`). `source` accepts the exact `key` from `get_app_details.sources`; omitted, the default source is used. Curated scripts may return `requires_answers` first; the run then accepts `answers` as `{question id: choice}` |
 | `fetch_package_url(url)` | Downloads a package file (.deb/.rpm/.pkg.tar.*/.pacman/.eopkg/.flatpak/.flatpakref/.snap/.appimage) from an http(s) URL into a private staging directory; returns its local path |
@@ -95,7 +95,7 @@ state, busy jobs and Nix subsystem state.
 | `install_app_extension(app_id, extension, wait?, wait_seconds?)` | Installs one extension of an app by component id or full flatpak ref, watching the job to completion |
 | `remove_app_extension(app_id, extension, wait?, wait_seconds?)` | Removes one installed extension of an app, watching the job to completion |
 | `remove_app(app_id, wait?, wait_seconds?)` | Removes an app installed through LinuxToys, watching the removal to completion |
-| `remove_flatpak_data(app_id, wait?, wait_seconds?)` | Permanently deletes the leftover user data (`~/.var/app/<AppID>`) of a Flatpak app that is no longer installed — the GUI's "Remove data" button. Refuses apps that are still installed; watches the removal to completion |
+| `remove_flatpak_data(app_id, wait?, wait_seconds?)` / `remove_app_data(...)` | Permanently deletes the leftover user data of an app that is no longer installed — the GUI's "Remove data" button. Flatpak apps use `~/.var/app/<AppID>`; other apps match exact app-name or AppStream-identifier directories in `~/.config`, `~/.cache`, `~/.local/share` and hidden `~/` directories. Refuses apps that are still installed; watches the removal to completion |
 | `nix_enable_subsystem(wait?, wait_seconds?)` | Enables LinuxToys' Nix subsystem: installs Nix through the catalog installer when missing, prepares flakes/unfree/Home Manager or NixOS system integration, non-NixOS GPU support, time zone compatibility, and weekly generation cleanup/store optimisation. NixOS, its derivatives and GregOS are enabled automatically; on those hosts it only prepares missing configuration. Watches the job to completion |
 | `nix_install_package(name, scope?, wait?, wait_seconds?)` | Installs one nixpkgs attribute through LinuxToys' declarative Nix module (never `nix-env`); `name` is the attribute (e.g. `ripgrep`) or a `nix:<attr>` catalog id. `scope` is `home-manager` (default when available) or `system` (NixOS only; password dialog on the user's screen). Watches the rebuild to completion |
 | `nix_remove_package(name, scope?, wait?, wait_seconds?)` | Removes one nixpkgs attribute from the managed module. Without `scope`, every scope recorded for the package is removed in one rebuild; other Nix packages and imported flakes stay applied |
@@ -176,8 +176,10 @@ packages and overlays become part of the Nix configuration once selected.
 
 System package transactions, NixOS system rebuilds, hardware and service
 changes, and the full system update use the app's askpass dialog on the user's
-screen. Flatpak leftover-data cleanup deletes only `~/.var/app/<AppID>` in the
-user's home; it also deletes that app's saved settings and profiles.
+screen. Leftover-data cleanup deletes only the app's own data directories in the
+user's home (Flatpak: `~/.var/app/<AppID>`; others: exact name/AppStream-id
+matches in `~/.config`, `~/.cache`, `~/.local/share` and hidden `~/` entries);
+it also deletes that app's saved settings and profiles.
 
 While the installed LinuxToys is more than two releases behind the newest
 published release, `install_app`, `remove_app` and `update_system` refuse script

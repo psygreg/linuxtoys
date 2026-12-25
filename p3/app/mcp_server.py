@@ -2220,10 +2220,6 @@ def _app_details(entry):
             details["extensions_available"] = False
 
     if str(entry.get("appstream_source") or "") == "flatpak":
-        # Leftover user data under ~/.var/app/<AppID> outlives its Flatpak
-        # app; the same leftover the app page's "Remove data" button offers
-        # to delete. The presence probe is a cheap lexists; removal goes
-        # through remove_flatpak_data under the same guards as the button.
         identity = flatpak_residue.flatpak_data_identity(entry)
         if identity:
             details["flatpak_app_id"] = identity
@@ -2231,13 +2227,20 @@ def _app_details(entry):
         details["flatpak_residual_data"] = flatpak_residue.residual_data_present(residual_path)
         if details["flatpak_residual_data"]:
             details["flatpak_residual_path"] = str(residual_path)
-            if not _installed_state(entry)["installed"]:
-                details["flatpak_residual_note"] = (
-                    "This Flatpak app is no longer installed but its user "
-                    f"data is still at '{residual_path}'. remove_flatpak_data "
-                    "deletes that directory permanently — get the user's "
-                    "approval first."
-                )
+    residual_paths = flatpak_residue.residual_data_paths(entry)
+    if residual_paths:
+        details["residual_data"] = True
+        details["residual_paths"] = [str(path) for path in residual_paths]
+        if not _installed_state(entry)["installed"]:
+            details["residual_note"] = (
+                f"'{entry.get('name') or 'This app'}' is no longer installed "
+                "but its user data is still at "
+                f"{', '.join(repr(str(path)) for path in residual_paths)}. "
+                "remove_app_data deletes those directories permanently — get "
+                "the user's approval first."
+            )
+            if str(entry.get("appstream_source") or "") == "flatpak":
+                details["flatpak_residual_note"] = details["residual_note"]
     return details
 
 
@@ -2658,41 +2661,48 @@ def _extension_parent_hint(app_id):
     return ""
 
 
-def _flatpak_data_blueprint(entry):
+def _app_data_blueprint(entry):
     """Validate one catalog entry as a leftover-data target (app page parity).
 
-    Returns (identity, target Path). Raises ValueError with the same reasons
-    the GUI's app page refuses to offer its "Remove data" action: not a
-    Flatpak component, no safe ~/.var/app/<AppID> mapping, or the app is
-    still installed (its live data is never a leftover that may be removed).
-    Filesystem presence is probed separately by each caller.
+    Returns (identity, [existing Paths]). Raises ValueError with the same
+    reasons the GUI's app page refuses to offer its "Remove data" action:
+    unsupported entry, no safe residual paths, or the app is still installed
+    (its live data is never a leftover that may be removed).
     """
     name = str(entry.get("name") or "").strip()
-    if str(entry.get("appstream_source") or "").strip() != "flatpak":
+    source = str(entry.get("appstream_source") or "").strip()
+    if not source and not entry.get("is_appstream_entry"):
         raise ValueError(
-            f"'{name or 'this app'}' is not a Flatpak app. Leftover ~/.var/app "
-            "user data only exists for Flatpak apps."
+            f"'{name or 'this app'}' is not an app with removable user data."
         )
     identity = flatpak_residue.flatpak_data_identity(entry)
-    target = flatpak_residue.flatpak_data_path(identity)
-    if not identity or target is None:
+    if source == "flatpak":
+        target = flatpak_residue.flatpak_data_path(identity)
+        if not identity or target is None:
+            raise ValueError(
+                f"'{name or 'this app'}' has no Flatpak app ID that maps to a "
+                "safe ~/.var/app/<AppID> path, so its leftover data cannot be "
+                "addressed."
+            )
+    targets = flatpak_residue.residual_data_paths(entry)
+    if not targets:
         raise ValueError(
-            f"'{name or 'this app'}' has no Flatpak app ID that maps to a safe "
-            "~/.var/app/<AppID> path, so its leftover data cannot be addressed."
+            f"No leftover user data found for '{name or identity or 'this app'}' "
+            "in ~/.config, ~/.cache, ~/.local/share or hidden ~/ directories."
         )
     installed = _installed_state(entry)
     if installed["installed"]:
         seen = (
             "registry transaction"
             if installed["in_action_registry"]
-            else "installed Flatpak package"
+            else "installed package"
         )
         raise ValueError(
             f"'{name or identity}' is still installed ({seen}). Removing its "
             "data would discard a working installation's data; remove the "
             "app first with remove_app, then retry."
         )
-    return identity, target
+    return identity or name, targets
 
 
 # ---------------------------------------------------------------------------
@@ -2953,11 +2963,11 @@ class JobManager:
         Not a script and not a package transaction: no version gate, no
         transmap, no Action Registry registration.
         """
-        identity, target = _flatpak_data_blueprint(entry)
-        if not flatpak_residue.residual_data_present(target):
+        identity, targets = _app_data_blueprint(entry)
+        if not targets:
             raise ValueError(
                 f"No leftover user data found for '{entry.get('name') or identity}' "
-                f"at '{target}' — nothing to remove."
+                "— nothing to remove."
             )
         job = Job("flatpak_data_remove", _stable_id(entry))
         job.name = str(entry.get("name") or identity)
@@ -3518,20 +3528,30 @@ class JobManager:
         in the meantime is a no-op success, not an error.
         """
         try:
-            identity, target = _flatpak_data_blueprint(entry)
+            identity, targets = _app_data_blueprint(entry)
         except ValueError as exc:
-            return 1, str(exc)
-        if not flatpak_residue.residual_data_present(target):
+            code = 1 if "still installed" in str(exc) else 0
+            if code:
+                return code, str(exc)
             self._log(job, "Leftover user data is already gone; nothing to remove.")
             return 0, ""
-        self._log(job, f"Removing leftover Flatpak user data: {target}")
-        error = flatpak_residue.remove_residual_data(target)
-        if error:
+        if not targets:
+            self._log(job, "Leftover user data is already gone; nothing to remove.")
+            return 0, ""
+        errors = []
+        for target in targets:
+            self._log(job, f"Removing leftover user data: {target}")
+            error = flatpak_residue.remove_residual_data(target)
+            if error:
+                errors.append(f"{target}: {error}")
+            else:
+                self._log(job, f"Removed leftover user data: {target}")
+        if errors:
             return 1, (
-                f"Could not remove leftover user data '{target}': {error}. "
-                "See the job log for details."
+                "Could not remove leftover user data: "
+                + "; ".join(errors)
+                + ". See the job log for details."
             )
-        self._log(job, f"Removed leftover Flatpak user data: {target}")
         return 0, ""
 
     def _remove(self, job, entry):
@@ -4759,16 +4779,36 @@ def tool_schemas():
         {
             "name": "remove_flatpak_data",
             "description": (
-                "Remove the leftover user data (~/.var/app/<AppID>) of one "
-                "Flatpak app that is no longer installed — the same guarded "
-                "cleanup the GUI's 'Remove data' button offers on that app's "
-                "page. get_app_details reports flatpak_residual_data when "
-                "eligible; the tool refuses apps that are still installed. "
-                "Confirm with the user first: the deletion is permanent and "
-                "needs no password (the data lives in their home). Blocks "
-                "until the removal finishes and returns its final outcome by "
-                "default; pass wait=false to queue it and get a job id to "
-                "watch with get_job."
+                "Remove the leftover user data of one app that is no longer "
+                "installed — the same guarded cleanup the GUI's 'Remove data' "
+                "button offers on that app's page. Flatpak apps use "
+                "~/.var/app/<AppID>; other apps match exact app-name or "
+                "AppStream-identifier directories in ~/.config, ~/.cache, "
+                "~/.local/share and hidden ~/ directories. get_app_details "
+                "reports residual_data when eligible; the tool refuses apps "
+                "that are still installed. Confirm with the user first: the "
+                "deletion is permanent and needs no password (the data lives "
+                "in their home). Blocks until the removal finishes and returns "
+                "its final outcome by default; pass wait=false to queue it and "
+                "get a job id to watch with get_job."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "app_id": {"type": "string", "description": "Stable catalog ID"},
+                    **_job_tracking_schema(),
+                },
+                "required": ["app_id"],
+            },
+        },
+        {
+            "name": "remove_app_data",
+            "description": (
+                "Alias of remove_flatpak_data: remove the leftover user data "
+                "of one uninstalled app (Flatpak ~/.var/app/<AppID>, or exact "
+                "app-name/AppStream-identifier directories in ~/.config, "
+                "~/.cache, ~/.local/share and hidden ~/ directories). Refuses "
+                "apps that are still installed; confirm with the user first."
             ),
             "inputSchema": {
                 "type": "object",
@@ -6799,13 +6839,13 @@ def _tool_remove_flatpak_data(app_id, wait=True, wait_seconds=None):
     entry = _resolve_entry(app_id)
     if entry is None:
         raise ValueError(f"Unknown app id '{app_id}'. Use search_apps to list valid IDs.")
-    # Validates flatpak source, safe ~/.var/app/<AppID> mapping and the
-    # uninstalled state — the same reasons the app page hides its button.
-    identity, target = _flatpak_data_blueprint(entry)
-    if not flatpak_residue.residual_data_present(target):
+    # Validates app source, safe residual paths and the uninstalled state —
+    # the same reasons the app page hides its button.
+    identity, targets = _app_data_blueprint(entry)
+    if not targets:
         raise ValueError(
             f"No leftover user data found for '{entry.get('name') or identity}' "
-            f"at '{target}' — nothing to remove."
+            "— nothing to remove."
         )
     try:
         job = JOBS.submit_flatpak_data(entry)
@@ -6816,11 +6856,11 @@ def _tool_remove_flatpak_data(app_id, wait=True, wait_seconds=None):
     return _job_submission_result(
         job,
         "The removal is confined to the user's home and needs no password; "
-        "get_app_details afterwards reports flatpak_residual_data false.",
+        "get_app_details afterwards reports residual_data absent.",
         wait=wait,
         wait_seconds=wait_seconds,
         app=_stable_id(entry),
-        path=str(target),
+        path=[str(target) for target in targets],
     )
 
 
@@ -7292,7 +7332,7 @@ def dispatch_tool(name, arguments):
             _arg_bool(arguments.get("wait"), True),
             arguments.get("wait_seconds"),
         )
-    if name == "remove_flatpak_data":
+    if name in ("remove_flatpak_data", "remove_app_data"):
         return _tool_remove_flatpak_data(
             arguments.get("app_id"),
             _arg_bool(arguments.get("wait"), True),
@@ -7431,10 +7471,12 @@ def _initialize_result(requested_version):
             "extensions/addons: when get_app_details reports "
             "extensions_available, use list_app_extensions / "
             "install_app_extension / remove_app_extension. Uninstalled "
-            "Flatpak apps can leave leftover user data under ~/.var/app: "
-            "get_app_details reports it as flatpak_residual_data, and "
-            "remove_flatpak_data removes it once the user confirms — it "
-            "always refuses apps that are still installed. "
+            "Uninstalled apps can leave leftover user data (Flatpak under "
+            "~/.var/app, others by exact name/AppStream-id matches in "
+            "~/.config, ~/.cache, ~/.local/share and hidden ~/ directories): "
+            "get_app_details reports it as residual_data, and "
+            "remove_app_data (alias remove_flatpak_data) removes it once the "
+            "user confirms — it always refuses apps that are still installed. "
             "Scripts can ask questions: install_app/update_system answer "
             "requires_answers first; show every listed question (options "
             "and default provided) to the user through your own question "
