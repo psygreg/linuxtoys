@@ -1477,7 +1477,9 @@ def _validate_dependencies(entry):
 
         dependency_type = dependency.get("type")
 
-        if dependency_type not in {"native", "flathub", "homebrew", "snap"}:
+        if not isinstance(dependency_type, str) or dependency_type not in {
+            "native", "flathub", "homebrew", "snap",
+        }:
             return False
 
         package = dependency.get("package-name")
@@ -1500,6 +1502,9 @@ def _dependencies_are_compatible(entry, compat_keys):
 
     for dependency in dependencies:
         dependency_type = dependency.get("type")
+
+        if not isinstance(dependency_type, str):
+            return False
 
         if dependency_type in {"flathub", "snap"}:
             if "systemd" not in compat_keys:
@@ -1694,9 +1699,9 @@ def _validate_overrides(entry):
         setting = override.get("setting")
         target = override.get("target")
 
-        if scope not in valid_scopes:
+        if not isinstance(scope, str) or scope not in valid_scopes:
             return False
-        if override_type not in valid_types:
+        if not isinstance(override_type, str) or override_type not in valid_types:
             return False
         if not isinstance(setting, str) or not setting.strip():
             return False

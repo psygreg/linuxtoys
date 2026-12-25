@@ -434,7 +434,8 @@ def _proven_record_architectures(
     the ISA, and only through an installable kind for the entry's type.
     """
     proven: set[str] = set()
-    entry_type = str(record.get("type") or "git")
+    raw_type = record.get("type") or "git"
+    entry_type = raw_type.strip().lower() if isinstance(raw_type, str) else ""
     record_data = git_db.get(str(record.get("repo") or ""))
     if not isinstance(record_data, dict):
         return proven
@@ -589,7 +590,8 @@ def require_entry(entry: Mapping[str, Any], machine: str | None = None) -> None:
         # the flake evaluates for the host ISA, so release-asset evidence from
         # git-db.json does not apply.
         return
-    if entry.get("is_appstream_entry") and entry.get("type") in {
+    entry_type = entry.get("type")
+    if entry.get("is_appstream_entry") and isinstance(entry_type, str) and entry_type in {
         "native", "flathub", "snap", "homebrew",
     }:
         # Self-managed sources: the AppStream data, snapd and Homebrew only
