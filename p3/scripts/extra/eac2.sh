@@ -51,6 +51,26 @@ _lang_
 : "${_eac2_err_cachyos_setup_mode:=The firmware is not in Setup Mode and there are no sbctl keys for eac-setup to add the CachyOS EAC CA with. Reboot into the firmware settings with 'systemctl reboot --firmware-setup', delete or reset the Secure Boot keys to enter Setup Mode (keep Secure Boot disabled), then run this script again.}"
 : "${_eac2_attention_cachyos_status:=CachyOS EAC status: run 'sudo eac-setup' and fix the failed checks.}"
 : "${_eac2_report_cachyos_pending:=The CachyOS EAC boot entry is ready. Boot it with 'sudo eac-setup boot' (or the 'Reboot into Easy Anti-Cheat' menu entry), then run this script again to verify the EAC kernel.}"
+: "${_eac2_ublue_title:=Easy Anti-Cheat 2}"
+: "${_eac2_ublue_confirm:=Replace the current NVIDIA driver with the signed Universal Blue driver? The open kernel modules require GTX 16xx, RTX 20xx or newer.}"
+: "${_eac2_ublue_canceled:=Canceled, nothing was changed.}"
+: "${_eac2_err_ublue_arch:=The Universal Blue NVIDIA driver is only available for x86_64 Fedora.}"
+: "${_eac2_err_ublue_podman:=Unable to install podman, which is required to download the Universal Blue NVIDIA driver.}"
+: "${_eac2_err_ublue_tools:=Required tools for the Universal Blue NVIDIA driver setup are missing.}"
+: "${_eac2_err_ublue_key_download:=Could not download the Universal Blue signing key.}"
+: "${_eac2_err_ublue_key_checksum:=The Universal Blue signing key has the wrong checksum. Remove /etc/pki/ublue/public_key.der and run this script again.}"
+: "${_eac2_err_ublue_key_write:=Failed to install the Universal Blue signing key.}"
+: "${_eac2_err_ublue_key_enroll:=Could not request enrollment of the Universal Blue signing key.}"
+: "${_eac2_err_ublue_kernel_files:=The running kernel image or initramfs is missing under /boot, so the Universal Blue driver cannot be installed.}"
+: "${_eac2_err_ublue_image:=Could not download or unpack the Universal Blue NVIDIA driver image.}"
+: "${_eac2_err_ublue_package:=The Universal Blue NVIDIA driver download is incomplete or does not match a single kernel.}"
+: "${_eac2_err_ublue_kernel_older:=Universal Blue has not built the driver for the running kernel yet. Try again in a day or two.}"
+: "${_eac2_err_ublue_driver_older:=The downloaded Universal Blue NVIDIA driver is older than the installed one.}"
+: "${_eac2_err_ublue_modules:=The downloaded Universal Blue NVIDIA kernel modules failed signature or kernel verification.}"
+: "${_eac2_err_ublue_install:=Installing the Universal Blue NVIDIA driver failed. The previous kernel was kept as the default boot entry.}"
+: "${_eac2_err_ublue_verify:=The installed Universal Blue NVIDIA driver did not pass verification. The previous kernel was kept as the default boot entry.}"
+: "${_eac2_report_ublue_key_pending:=Universal Blue NVIDIA driver key enrollment requested. Reboot, enroll the key in MOK Manager with the password 'universalblue', then run this script again to install the signed driver.}"
+: "${_eac2_report_ublue_pending:=The Universal Blue signed NVIDIA driver is installed for the next boot. Reboot, then run this script again to verify. Rerun this script after Fedora kernel updates.}"
 
 # Epic's Linux setup steps:
 # https://www.easy.ac/support/articles#linux-setup
@@ -66,6 +86,14 @@ EAC2_WELL_KNOWN_KEYS='Canonical Ltd\. Master Certificate Authority|Fedora Secure
 # sandboxed launchers such as Flatpak, so install it on every distribution.
 EAC2_FLATPAK_SETUP_URL='https://modules-cdn.eac-prod.on.epicgames.com/service/linux_x64/easyanticheat_eos_setup'
 EAC2_CACHYOS_WIKI_URL='https://wiki.cachyos.org/configuration/easy_anti_cheat/'
+# Universal Blue's prebuilt NVIDIA open modules are signed with a well-known
+# key that Epic accepts, so standard Fedora systems can replace RPM Fusion's
+# akmod/DKMS driver with them without building or signing modules locally.
+# Method: https://deandark.me/FortniteOnLinux/
+EAC2_UBLUE_KEY_PATH="${EAC2_UBLUE_KEY_PATH:-/etc/pki/ublue/public_key.der}"
+EAC2_UBLUE_KEY_URL='https://raw.githubusercontent.com/ublue-os/akmods/main/certs/public_key.der'
+EAC2_UBLUE_KEY_SHA256='4e5c68474cb133fd8984d9599762cece9100c3e6cd8a9709aeaabd85dd9e70d1'
+EAC2_UBLUE_MOK_PASSWORD='universalblue'
 
 EAC2_REQUIRED_ARGS=(
     lockdown=integrity
@@ -100,9 +128,14 @@ EAC2_CACHYOS_DRIVER_ERROR=""
 EAC2_CACHYOS_SETUP_ERROR=""
 EAC2_CACHYOS_SETUP_BLOCKED=0
 EAC2_CACHYOS_STATUS_READY=0
+EAC2_UBLUE_KEY_PENDING=0
+EAC2_UBLUE_REBOOT_REQUIRED=0
+EAC2_UBLUE_KERNEL=""
+EAC2_UBLUE_ERROR=""
 EAC2_MODULES_DIR="${EAC2_MODULES_DIR:-/usr/lib/modules}"
 EAC2_EFIVARS_DIR="${EAC2_EFIVARS_DIR:-/sys/firmware/efi/efivars}"
 EAC2_SBCTL_KEYS_DIR="${EAC2_SBCTL_KEYS_DIR:-/var/lib/sbctl/keys}"
+EAC2_BOOT_DIR="${EAC2_BOOT_DIR:-/boot}"
 
 _eac2_read() {
     [[ -r "$1" ]] && cat "$1" 2>/dev/null || true
@@ -276,6 +309,15 @@ eac2_require_untainted_kernel() {
     # affect that entry, so only enforce this once the EAC kernel is running.
     if is_cachy && ! eac2_is_cachyos_eac_kernel; then
         return 0
+    fi
+    # On Fedora with NVIDIA, the Universal Blue driver replacement handles an
+    # unsigned or RPM Fusion driver; the checks run again after that swap.
+    if is_fedora && eac2_has_nvidia_gpu; then
+        local modinfo_bin signer=""
+        if modinfo_bin=$(_eac2_command modinfo 2>/dev/null); then
+            signer=$("$modinfo_bin" -F signer nvidia 2>/dev/null || true)
+        fi
+        [[ "$signer" != "ublue kernel" ]] && return 0
     fi
     tainted=$(_eac2_read /proc/sys/kernel/tainted)
     [[ "$tainted" =~ ^[0-9]+$ ]] || die "$_eac2_taint_unreadable"
@@ -816,6 +858,431 @@ eac2_apply_cachyos() {
     return 0
 }
 
+eac2_has_nvidia_gpu() {
+    local dev vendor class
+    for dev in /sys/bus/pci/devices/*; do
+        vendor=$(_eac2_read "$dev/vendor")
+        class=$(_eac2_read "$dev/class")
+        [[ "$vendor" == "0x10de" && "$class" == 0x03* ]] && return 0
+    done
+    return 1
+}
+
+eac2_ublue_download_key() {
+    local key="$EAC2_UBLUE_KEY_PATH"
+    local base dir tmp status=0
+
+    if [[ -f "$key" ]]; then
+        if printf '%s  %s\n' "$EAC2_UBLUE_KEY_SHA256" "$key" |
+            sha256sum -c --quiet >/dev/null 2>&1; then
+            return 0
+        fi
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_key_checksum"
+        return 1
+    fi
+
+    base="${TEMPDIR:-$HOME/.cache/linuxtoys/tmp}"
+    mkdir -p "$base" 2>/dev/null || {
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_key_download"
+        return 1
+    }
+    dir=$(mktemp -d "$base/eac2-ublue.XXXXXX" 2>/dev/null) || {
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_key_download"
+        return 1
+    }
+    tmp="$dir/public_key.der"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fL --proto '=https' --proto-redir '=https' \
+            --connect-timeout 15 --max-time 120 \
+            --output "$tmp" -- "$EAC2_UBLUE_KEY_URL" || status=1
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q -O "$tmp" "$EAC2_UBLUE_KEY_URL" || status=1
+    else
+        status=1
+    fi
+    if (( status == 0 )) &&
+        ! printf '%s  %s\n' "$EAC2_UBLUE_KEY_SHA256" "$tmp" |
+            sha256sum -c --quiet >/dev/null 2>&1; then
+        status=1
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_key_checksum"
+    elif (( status != 0 )); then
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_key_download"
+    fi
+    if (( status == 0 )); then
+        prep_create "$key"
+        if ! sudo_ tee "$key" < "$tmp" >/dev/null; then
+            EAC2_UBLUE_ERROR="$_eac2_err_ublue_key_write"
+            status=1
+        else
+            sudo_ chmod 644 "$key" >/dev/null 2>&1 || true
+        fi
+    fi
+    rm -rf "$dir"
+    return "$status"
+}
+
+# Ensure the Universal Blue signing key is installed and enrolled. Returns 0
+# when the key is already enrolled; otherwise requests MOK enrollment (or notes
+# the pending request) and returns 1 so the driver swap waits for the reboot.
+eac2_ublue_ensure_key() {
+    local key="$EAC2_UBLUE_KEY_PATH" mokutil_bin hash status
+
+    eac2_ublue_download_key || return 1
+    if ! mokutil_bin=$(_eac2_command mokutil 2>/dev/null); then
+        pkg_install mokutil
+        mokutil_bin=$(_eac2_command mokutil 2>/dev/null) || {
+            EAC2_UBLUE_ERROR="$_eac2_err_ublue_tools: mokutil"
+            return 1
+        }
+    fi
+
+    status=$(sudo_ "$mokutil_bin" --test-key "$key" 2>&1 || true)
+    case "$status" in
+        *"is already enrolled"*)
+            return 0
+            ;;
+        *"is already in the enrollment request"*)
+            EAC2_UBLUE_KEY_PENDING=1
+            return 1
+            ;;
+    esac
+
+    hash=$(mktemp) || {
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_key_enroll"
+        return 1
+    }
+    chmod 600 "$hash" 2>/dev/null || true
+    if ! sudo_ "$mokutil_bin" --generate-hash="$EAC2_UBLUE_MOK_PASSWORD" >"$hash" 2>/dev/null; then
+        rm -f "$hash"
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_key_enroll"
+        return 1
+    fi
+    if ! sudo_ "$mokutil_bin" --import "$key" --hash-file "$hash" </dev/null >/dev/null 2>&1; then
+        rm -f "$hash"
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_key_enroll"
+        return 1
+    fi
+    rm -f "$hash"
+    EAC2_UBLUE_KEY_PENDING=1
+    return 1
+}
+
+eac2_ublue_cleanup() {
+    local podman_bin="${1:-}" container="${2:-}" folder="${3:-}"
+    if [[ -n "$container" && -n "$podman_bin" ]]; then
+        sudo_ "$podman_bin" rm -f "$container" >/dev/null 2>&1 || true
+    fi
+    if [[ -n "$folder" ]]; then
+        rm -rf -- "$folder" 2>/dev/null ||
+            sudo_ rm -rf -- "$folder" >/dev/null 2>&1 || true
+    fi
+}
+
+_eac2_ublue_fail() {
+    local message="$1" podman_bin="${2:-}" container="${3:-}" folder="${4:-}"
+    eac2_ublue_cleanup "$podman_bin" "$container" "$folder"
+    EAC2_UBLUE_ERROR="$message"
+    return 1
+}
+
+# Replace the RPM Fusion NVIDIA driver with Universal Blue's prebuilt, signed
+# open modules and the matching Fedora kernel in one DNF transaction. Mirrors
+# the volunteer method at https://deandark.me/FortniteOnLinux/ while using the
+# LinuxToys package guard, escalation and transaction helpers.
+eac2_ublue_sync_driver() {
+    local rpm_bin modinfo_bin podman_bin grubby_bin depmod_bin dracut_bin dnf_bin
+    local rpm2cpio_bin cpio_bin chown_bin
+    local old_kernel old_driver old_signer fedora image previous image_id
+    local container="" folder="" tmpbase
+    local kmod package version vermagic module new_kernel new_driver
+    local signer installed_version status=0 old_default new_default
+    local -a rpmfusion=() akmods_builds=() packages=() drivers=()
+    local -a kernels=() modules=() actions=()
+
+    EAC2_UBLUE_REBOOT_REQUIRED=0
+    EAC2_UBLUE_KERNEL=""
+
+    rpm_bin=$(_eac2_command rpm 2>/dev/null) || {
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_tools: rpm"
+        return 1
+    }
+    modinfo_bin=$(_eac2_command modinfo 2>/dev/null) || {
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_tools: modinfo"
+        return 1
+    }
+    grubby_bin=$(_eac2_command grubby 2>/dev/null) || {
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_tools: grubby"
+        return 1
+    }
+    depmod_bin=$(_eac2_command depmod 2>/dev/null) || {
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_tools: depmod"
+        return 1
+    }
+    dracut_bin=$(_eac2_command dracut 2>/dev/null) || {
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_tools: dracut"
+        return 1
+    }
+    dnf_bin=$(_eac2_command dnf 2>/dev/null) || {
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_tools: dnf"
+        return 1
+    }
+    rpm2cpio_bin=$(_eac2_command rpm2cpio 2>/dev/null) || {
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_tools: rpm2cpio"
+        return 1
+    }
+    cpio_bin=$(_eac2_command cpio 2>/dev/null) || {
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_tools: cpio"
+        return 1
+    }
+    chown_bin=$(_eac2_command chown 2>/dev/null) || chown_bin=chown
+
+    old_kernel=$(uname -r)
+    old_driver=$("$modinfo_bin" -F version nvidia 2>/dev/null || true)
+    [[ -n "$old_driver" ]] || old_driver=none
+    old_signer=$("$modinfo_bin" -F signer nvidia 2>/dev/null || true)
+    fedora=$("$rpm_bin" -E %fedora 2>/dev/null || true)
+    [[ "$fedora" =~ ^[0-9]+$ ]] || {
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_tools: fedora release"
+        return 1
+    }
+    if [[ ! -f "$EAC2_BOOT_DIR/vmlinuz-$old_kernel" ||
+        ! -f "$EAC2_BOOT_DIR/initramfs-$old_kernel.img" ]]; then
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_kernel_files"
+        return 1
+    fi
+
+    mapfile -t rpmfusion < <("$rpm_bin" -qa --qf '%{NAME}\n' \
+        'akmod-nvidia*' 'xorg-x11-drv-nvidia*' 2>/dev/null | sort -u)
+    mapfile -t akmods_builds < <("$rpm_bin" -qa --qf '%{NAME}\n' \
+        'kmod-nvidia-*' 2>/dev/null | sort -u)
+    if (( ${#rpmfusion[@]} )); then
+        if ! question "$_eac2_ublue_title" \
+            "The following NVIDIA packages will be removed: ${rpmfusion[*]}."$'\n\n'"$_eac2_ublue_confirm" 420 260; then
+            die "$_eac2_ublue_canceled"
+        fi
+    elif [[ "$old_driver" != none && "$old_signer" != "ublue kernel" ]]; then
+        if ! question "$_eac2_ublue_title" "$_eac2_ublue_confirm" 420 240; then
+            die "$_eac2_ublue_canceled"
+        fi
+    fi
+    rpmfusion+=("${akmods_builds[@]}")
+
+    if ! podman_bin=$(_eac2_command podman 2>/dev/null); then
+        pkg_install podman || {
+            EAC2_UBLUE_ERROR="$_eac2_err_ublue_podman"
+            return 1
+        }
+        podman_bin=$(_eac2_command podman 2>/dev/null) || {
+            EAC2_UBLUE_ERROR="$_eac2_err_ublue_podman"
+            return 1
+        }
+    fi
+
+    tmpbase="/var/tmp"
+    if [[ ! -w "$tmpbase" ]]; then
+        tmpbase="${TEMPDIR:-$HOME/.cache/linuxtoys/tmp}"
+        mkdir -p "$tmpbase" 2>/dev/null || {
+            EAC2_UBLUE_ERROR="$_eac2_err_ublue_image"
+            return 1
+        }
+    fi
+    folder=$(mktemp -d "$tmpbase/linuxtoys-ublue.XXXXXX" 2>/dev/null) || {
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_image"
+        return 1
+    }
+
+    image="ghcr.io/ublue-os/akmods-nvidia-open:main-$fedora"
+    printf 'Checking for new Universal Blue NVIDIA drivers on ghcr.io.\n'
+    previous=$(sudo_ "$podman_bin" image inspect --format '{{.Id}}' "$image" 2>/dev/null || true)
+    if ! sudo_ "$podman_bin" pull "$image"; then
+        _eac2_ublue_fail "$_eac2_err_ublue_image" "$podman_bin" "$container" "$folder"
+        return 1
+    fi
+    if ! image_id=$(sudo_ "$podman_bin" image inspect --format '{{.Id}}' "$image" 2>/dev/null); then
+        _eac2_ublue_fail "$_eac2_err_ublue_image" "$podman_bin" "$container" "$folder"
+        return 1
+    fi
+    if [[ -n "$previous" && "$previous" != "$image_id" ]]; then
+        sudo_ "$podman_bin" rmi "$previous" >/dev/null 2>&1 || true
+    fi
+    if ! container=$(sudo_ "$podman_bin" create "$image" /bin/true 2>/dev/null); then
+        _eac2_ublue_fail "$_eac2_err_ublue_image" "$podman_bin" "$container" "$folder"
+        return 1
+    fi
+    if ! sudo_ "$podman_bin" cp "$container:/rpms" "$folder/" >/dev/null; then
+        _eac2_ublue_fail "$_eac2_err_ublue_image" "$podman_bin" "$container" "$folder"
+        return 1
+    fi
+    sudo_ "$chown_bin" -R "$(id -u):$(id -g)" "$folder/rpms" >/dev/null 2>&1 || true
+
+    packages=("$folder"/rpms/kmods/kmod-nvidia-*.rpm)
+    if (( ${#packages[@]} != 1 )) || [[ ! -f "${packages[0]}" ]]; then
+        _eac2_ublue_fail "$_eac2_err_ublue_package" "$podman_bin" "$container" "$folder"
+        return 1
+    fi
+    kmod="${packages[0]}"
+
+    new_kernel=$("$rpm_bin" -qpl "$kmod" 2>/dev/null |
+        sed -nE 's@^/(usr/)?lib/modules/([^/]+)/.*nvidia\.ko(\..*)?$@\2@p' | sort -u)
+    new_driver=$("$rpm_bin" -qp --qf '%{VERSION}' "$kmod" 2>/dev/null || true)
+    if [[ "$("$rpm_bin" -qp --qf '%{NAME}' "$kmod" 2>/dev/null)" != "kmod-nvidia" ]] ||
+        [[ ! "$new_kernel" =~ ^[0-9][A-Za-z0-9._+-]*\.x86_64$ ]] ||
+        [[ -z "$new_driver" ]]; then
+        _eac2_ublue_fail "$_eac2_err_ublue_package" "$podman_bin" "$container" "$folder"
+        return 1
+    fi
+
+    printf 'Current kernel: %s\nNew kernel:     %s\nCurrent NVIDIA: %s\nNew NVIDIA:     %s\n' \
+        "$old_kernel" "$new_kernel" "$old_driver" "$new_driver"
+
+    if [[ "$(printf '%s\n' "$old_kernel" "$new_kernel" | sort -V | tail -n1)" != "$new_kernel" ]]; then
+        _eac2_ublue_fail "$_eac2_err_ublue_kernel_older" "$podman_bin" "$container" "$folder"
+        return 1
+    fi
+    if [[ "$old_signer" == "ublue kernel" ]] &&
+        [[ "$(printf '%s\n' "$old_driver" "$new_driver" | sort -V | tail -n1)" != "$new_driver" ]]; then
+        _eac2_ublue_fail "$_eac2_err_ublue_driver_older" "$podman_bin" "$container" "$folder"
+        return 1
+    fi
+    if [[ "$old_kernel" == "$new_kernel" && "$old_driver" == "$new_driver" &&
+        "$old_signer" == "ublue kernel" ]]; then
+        printf 'Already using the Universal Blue NVIDIA driver for kernel %s.\n' "$new_kernel"
+        eac2_ublue_cleanup "$podman_bin" "$container" "$folder"
+        return 0
+    fi
+
+    drivers=("$folder"/rpms/nvidia/*.rpm)
+    if (( ${#drivers[@]} == 0 )) || [[ ! -f "${drivers[0]}" ]]; then
+        _eac2_ublue_fail "$_eac2_err_ublue_package" "$podman_bin" "$container" "$folder"
+        return 1
+    fi
+    for package in "${drivers[@]}"; do
+        version=$("$rpm_bin" -qp --qf '%{VERSION}' "$package" 2>/dev/null || true)
+        if [[ "$version" != "$new_driver" ]]; then
+            _eac2_ublue_fail "$_eac2_err_ublue_package" "$podman_bin" "$container" "$folder"
+            return 1
+        fi
+    done
+
+    mkdir -p "$folder/inspect" || {
+        _eac2_ublue_fail "$_eac2_err_ublue_image" "$podman_bin" "$container" "$folder"
+        return 1
+    }
+    if ! (cd "$folder/inspect" &&
+        "$rpm2cpio_bin" "$kmod" |
+        "$cpio_bin" -idm --quiet --no-absolute-filenames); then
+        _eac2_ublue_fail "$_eac2_err_ublue_package" "$podman_bin" "$container" "$folder"
+        return 1
+    fi
+    mapfile -d '' -t modules < <(find "$folder/inspect" -type f -name 'nvidia*.ko*' -print0)
+    if (( ${#modules[@]} != 5 )); then
+        _eac2_ublue_fail "$_eac2_err_ublue_modules" "$podman_bin" "$container" "$folder"
+        return 1
+    fi
+    for module in "${modules[@]}"; do
+        if [[ "$("$modinfo_bin" -F signer "$module" 2>/dev/null || true)" != "ublue kernel" ]]; then
+            _eac2_ublue_fail "$_eac2_err_ublue_modules" "$podman_bin" "$container" "$folder"
+            return 1
+        fi
+        vermagic=$("$modinfo_bin" -F vermagic "$module" 2>/dev/null || true)
+        if [[ "$vermagic" != "$new_kernel "* ]]; then
+            _eac2_ublue_fail "$_eac2_err_ublue_modules" "$podman_bin" "$container" "$folder"
+            return 1
+        fi
+    done
+
+    kernels=(
+        "kernel-$new_kernel"
+        "kernel-core-$new_kernel"
+        "kernel-modules-core-$new_kernel"
+        "kernel-modules-$new_kernel"
+    )
+    if "$rpm_bin" -q "kernel-modules-extra-$old_kernel" >/dev/null 2>&1; then
+        kernels+=("kernel-modules-extra-$new_kernel")
+    fi
+
+    actions=(--action=install "${kernels[@]}" "$kmod" "${drivers[@]}" nvidia-driver-selinux)
+    if (( ${#rpmfusion[@]} )); then
+        actions+=(--action=remove "${rpmfusion[@]}")
+    fi
+
+    printf 'Installing the kernel and Universal Blue NVIDIA drivers, do not reboot yet.\n'
+    askpass
+    runner_lock "package-transaction"
+    dnf_transaction sudo_ "$dnf_bin" --refresh --setopt=installonly_limit=0 \
+        '--setopt=disable_excludes=fedora,updates*' \
+        '--disable-repo=rpmfusion-nonfree*' \
+        --repofrompath="fedora-nvidia,https://negativo17.org/repos/nvidia/fedora-$fedora/x86_64/" \
+        --setopt="fedora-nvidia.gpgkey=https://negativo17.org/repos/RPM-GPG-KEY-slaanesh" \
+        -y do --allowerasing "${actions[@]}" || status=$?
+    runner_unlock
+    if (( status != 0 )); then
+        _eac2_ublue_fail "$_eac2_err_ublue_install" "$podman_bin" "$container" "$folder"
+        return 1
+    fi
+
+    old_default="$EAC2_BOOT_DIR/vmlinuz-$old_kernel"
+    new_default="$EAC2_BOOT_DIR/vmlinuz-$new_kernel"
+    # Keep the old kernel as default until the new driver is verified, so a
+    # failed install never strands the system on a kernel without a driver.
+    sudo_ "$grubby_bin" --set-default "$old_default" >/dev/null 2>&1 || true
+    if ! sudo_ "$depmod_bin" -a "$new_kernel"; then
+        _eac2_ublue_fail "$_eac2_err_ublue_verify" "$podman_bin" "$container" "$folder"
+        return 1
+    fi
+    signer=$("$modinfo_bin" -k "$new_kernel" -F signer nvidia 2>/dev/null || true)
+    installed_version=$("$modinfo_bin" -k "$new_kernel" -F version nvidia 2>/dev/null || true)
+    if [[ "$signer" != "ublue kernel" || "$installed_version" != "$new_driver" ]]; then
+        _eac2_ublue_fail "$_eac2_err_ublue_verify" "$podman_bin" "$container" "$folder"
+        return 1
+    fi
+    if ! sudo_ "$dracut_bin" --force --kver "$new_kernel"; then
+        _eac2_ublue_fail "$_eac2_err_ublue_verify" "$podman_bin" "$container" "$folder"
+        return 1
+    fi
+    if ! sudo_ "$grubby_bin" --set-default "$new_default"; then
+        _eac2_ublue_fail "$_eac2_err_ublue_verify" "$podman_bin" "$container" "$folder"
+        return 1
+    fi
+
+    eac2_ublue_cleanup "$podman_bin" "$container" "$folder"
+    EAC2_CHANGED=1
+    EAC2_UBLUE_REBOOT_REQUIRED=1
+    EAC2_UBLUE_KERNEL="$new_kernel"
+    printf 'Universal Blue NVIDIA driver %s installed for kernel %s.\n' \
+        "$new_driver" "$new_kernel"
+    return 0
+}
+
+eac2_apply_ublue_driver() {
+    EAC2_UBLUE_ERROR=""
+    EAC2_UBLUE_KEY_PENDING=0
+    EAC2_UBLUE_REBOOT_REQUIRED=0
+    EAC2_UBLUE_KERNEL=""
+    is_fedora || return 0
+    eac2_has_nvidia_gpu || return 0
+    # With Secure Boot off the MOK key cannot protect the modules and EAC2's
+    # readiness check already reports the firmware item; avoid swapping the
+    # driver before Secure Boot is enabled.
+    eac2_secure_boot_enabled || return 0
+    if [[ "$(uname -m)" != "x86_64" ]]; then
+        EAC2_UBLUE_ERROR="$_eac2_err_ublue_arch"
+        return 1
+    fi
+    eac2_ublue_ensure_key || return 1
+    eac2_ublue_sync_driver
+}
+
+eac2_check_ublue_driver() {
+    if [[ -n "$EAC2_UBLUE_ERROR" ]]; then
+        _eac2_fail "Universal Blue NVIDIA driver" "$EAC2_UBLUE_ERROR" "$EAC2_UBLUE_ERROR"
+    elif (( EAC2_UBLUE_KEY_PENDING )); then
+        _eac2_pending "Universal Blue NVIDIA driver key" "$_eac2_report_ublue_key_pending"
+    elif (( EAC2_UBLUE_REBOOT_REQUIRED )); then
+        _eac2_pending "Universal Blue NVIDIA driver" "$_eac2_report_ublue_pending"
+    fi
+}
+
 eac2_apply() {
     # gregOS ships the EAC2 kernel arguments with the image. Do not stage a
     # redundant rpm-ostree deployment there; setup is limited to the Flatpak
@@ -830,6 +1297,9 @@ eac2_apply() {
 
     eac2_build_required_args
     eac2_collect_next_args
+    if is_fedora; then
+        eac2_apply_ublue_driver
+    fi
     eac2_needs_apply || return 0
 
     if is_ostree; then
@@ -1102,6 +1572,10 @@ eac2_check_dkms() {
 
 eac2_check_modules() {
     local tainted modules=0 unsigned=() external=() mod file signer
+    if (( EAC2_UBLUE_REBOOT_REQUIRED )); then
+        _eac2_pending "Signed kernel modules" "The Universal Blue signed driver is installed for the next boot."
+        return
+    fi
     if ! eac2_secure_boot_enabled; then
         _eac2_skip "Signed kernel modules" "Secure Boot is off, so module signatures cannot be verified."
         return
@@ -1238,11 +1712,29 @@ eac2_check_cachyos_status() {
 }
 
 _eac2_pending_message() {
+    local msg="" kernel_pending=0 arg
     if is_cachy; then
         printf '%s\n' "$_eac2_report_cachyos_pending"
-    else
-        printf '%s\n' "$_eac2_report_pending"
+        return
     fi
+    if (( EAC2_UBLUE_KEY_PENDING )); then
+        msg="$_eac2_report_ublue_key_pending"
+    fi
+    if (( EAC2_UBLUE_REBOOT_REQUIRED )); then
+        [[ -n "$msg" ]] && msg+=$'\n\n'
+        msg+="$_eac2_report_ublue_pending"
+    fi
+    for arg in "${EAC2_REQUIRED_ARGS[@]}"; do
+        if ! eac2_live_has "$arg" && eac2_next_has "$arg"; then
+            kernel_pending=1
+            break
+        fi
+    done
+    if (( kernel_pending )); then
+        [[ -n "$msg" ]] && msg+=$'\n\n'
+        msg+="$_eac2_report_pending"
+    fi
+    printf '%s\n' "${msg:-$_eac2_report_pending}"
 }
 
 eac2_assess() {
@@ -1268,6 +1760,7 @@ eac2_assess() {
     if is_cachy; then
         eac2_check_cachyos_status
     else
+        eac2_check_ublue_driver
         eac2_check_secure_boot
         eac2_check_mok
         eac2_check_tpm
@@ -1294,7 +1787,7 @@ eac2_assess() {
         if is_cachy; then
             printf 'The CachyOS EAC boot entry is ready. Boot it with sudo eac-setup boot.\n'
         else
-            printf 'All checks passed for the next boot. Reboot to apply the kernel arguments.\n'
+            printf '%s\n' "$(_eac2_pending_message)"
         fi
     elif (( EAC2_SKIP )); then
         printf 'All %d checks passed; %d could not be verified on this system.\n' \
@@ -1311,6 +1804,7 @@ eac2_report() {
         warn "$_eac2_report_handheld"
     elif (( EAC2_FAIL )); then
         msg="$_eac2_report_fail\n\n$(printf '%s\n' "${EAC2_ATTENTION[@]}")"
+        (( EAC2_PENDING )) && msg+="\n\n$(_eac2_pending_message)"
         warn "$msg"
     elif (( ${#EAC2_ATTENTION[@]} )); then
         msg="$_eac2_report_warn\n\n$(printf '%s\n' "${EAC2_ATTENTION[@]}")"
