@@ -88,9 +88,10 @@ dv_rhel () {
 
         # install resolve
         getresolve
-        unzip "$_archive_name.zip" || fatal "Failed to extract the DaVinci Resolve archive."
+        rm -f -- "${_archive_run_name}.run"
+        unzip -o "$_archive_name.zip" || fatal "Failed to extract the DaVinci Resolve archive."
         prep_dir /opt/resolve
-        chmod +x ${_archive_run_name}.run
+        chmod +x "${_archive_run_name}.run" || fatal "Failed to prepare the DaVinci Resolve installer."
         export SKIP_PACKAGE_CHECK=1
         ./${_archive_run_name}.run || fatal "Failed to install Resolve"
         resolve_local_installed || fatal "DaVinci Resolve installation did not complete."
@@ -161,7 +162,9 @@ davinciboxatom () {
         sleep 1
         cd davincibox || fatal "Failed to enter DaVinciBox directory."
         getresolve
-        unzip "$_archive_name.zip" || fatal "Failed to extract the DaVinci Resolve archive."
+        rm -f -- "${_archive_run_name}.run"
+        unzip -o "$_archive_name.zip" || fatal "Failed to extract the DaVinci Resolve archive."
+        chmod +x "${_archive_run_name}.run" || fatal "Failed to prepare the DaVinci Resolve installer."
         chmod +x setup.sh
         if is_nvidia; then
             # Upstream fixes for the NVIDIA container path: use --gpus all
@@ -174,7 +177,7 @@ davinciboxatom () {
             sed -i "s|--additional-flags \"|--additional-flags \"--runtime $_dvbox_wrapper |" setup.sh \
                 || fatal "Failed to patch the crun wrapper into setup.sh."
         fi
-        if ./setup.sh "$_archive_run_name.run"; then
+        if ./setup.sh "./$_archive_run_name.run"; then
             distrobox_created davincibox
         else
             fatal "Failed to create DaVinciBox container."
