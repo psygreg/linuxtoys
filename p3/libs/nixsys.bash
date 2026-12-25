@@ -3514,8 +3514,16 @@ nix_ensure_flatpak() {
 
 nix_appimage_ready() {
     command -v appimage-run >/dev/null 2>&1 || return 1
-    # NixOS registers the binfmt handler under the option name 'appimage'.
-    [ -e /proc/sys/fs/binfmt_misc/appimage ]
+    # NixOS 24.05 registered one handler named 'appimage'; newer nixpkgs
+    # registers separate handlers for AppImage type 1 and type 2 archives
+    # ('appimage_type_1' / 'appimage_type_2'). Accept any enabled handler whose
+    # name starts with appimage.
+    local handler
+    for handler in /proc/sys/fs/binfmt_misc/appimage*; do
+        [ -r "$handler" ] || continue
+        grep -qx 'enabled' "$handler" 2>/dev/null && return 0
+    done
+    return 1
 }
 
 # AppImages run through appimage-run via binfmt on NixOS. The registration is a
