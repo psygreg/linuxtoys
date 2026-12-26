@@ -21,9 +21,14 @@ from . import (
     revert_helper,
     official_index,
     installed_packages,
+    flatpak_residue,
 )
 from .featured_big_card import build_featured_big_card
-from .gtk_dialogs import pango_bold, run_message_dialog
+from .gtk_dialogs import (
+    pango_bold,
+    run_message_dialog,
+    run_removal_confirmation_dialog,
+)
 from .source_badges import badge_tooltip_text
 from .updater.update_dialog import scripts_blocked_by_version
 from . import gui_rs
@@ -1432,24 +1437,22 @@ class ItemWidgetFactory:
                 return
 
             script_name = item_info.get("name", "Script")
-            response = run_message_dialog(
+            confirmed, remove_leftover = run_removal_confirmation_dialog(
                 self,
                 title=self.translations.get(
                     "remove_confirm_title", "Remove Installed Components?"
                 ),
-                secondary_text=self.translations.get(
+                message=self.translations.get(
                     "remove_confirm_message",
                     "LinuxToys will attempt to remove all components installed by "
                     "'{script_name}'. Do you want to continue?",
                 ).format(script_name=script_name),
-                message_type=Gtk.MessageType.WARNING,
-                buttons=[
-                    (self.translations.get("cancel_btn_label", "Cancel"), Gtk.ResponseType.CANCEL),
-                    (self.translations.get("yes", "Yes"), Gtk.ResponseType.YES),
-                ],
+                translations=self.translations,
+                confirm_label=self.translations.get("yes", "Yes"),
+                leftover_paths=flatpak_residue.residual_data_paths(remove_info),
                 default_response=Gtk.ResponseType.CANCEL,
             )
-            if response != Gtk.ResponseType.YES:
+            if not confirmed:
                 return
 
             remove_entry = revert_helper.build_uninstall_script_entry(
@@ -1477,6 +1480,7 @@ class ItemWidgetFactory:
                     item_info.get("_appstream_queue_record_id")
                     or remove_info.get("_appstream_queue_record_id")
                 ),
+                remove_leftover_data=remove_leftover,
             )
             return
 

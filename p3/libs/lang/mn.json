@@ -485,6 +485,8 @@
   "installed_features": "Суулгасан боломжууд",
   "installed_features_search_placeholder": "Суулгасан боломжуудаас хайх",
   "installed_features_no_search_results": "Таны хайлтад тохирох суулгасан боломж байхгүй.",
+  "installed_features_leftovers_tab": "Үлдэгдэл олдсон",
+  "remove_leftover_data_checkbox": "Энэ аппын үлдсэн хэрэглэгчийн өгөгдлийг мөн устга",
   "network": "Сүлжээ ба интернет",
   "network_desc": "Вэб хөтөч болон шуурхай зурвасаас сүлжээний удирдлага хүртэлх аппууд.",
   "browsers": "Вэб хөтчүүд",

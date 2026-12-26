@@ -485,6 +485,8 @@
   "installed_features": "Ciri yang dipasang",
   "installed_features_search_placeholder": "Cari ciri yang dipasang",
   "installed_features_no_search_results": "Tiada ciri yang dipasang sepadan dengan carian anda.",
+  "installed_features_leftovers_tab": "Sisa ditemui",
+  "remove_leftover_data_checkbox": "Ali juga sisa data pengguna untuk aplikasi ini",
   "network": "Rangkaian & Internet",
   "network_desc": "Aplikasi daripada pelayaran web dan pemesejan segera hingga pengurusan rangkaian.",
   "browsers": "Pelayar Web",

@@ -485,6 +485,8 @@
   "installed_features": "Имкониятҳои насбшуда",
   "installed_features_search_placeholder": "Ҷустуҷӯ дар имкониятҳои насбшуда",
   "installed_features_no_search_results": "Ягон имконияти насбшуда ба ҷустуҷӯи шумо мувофиқ нест.",
+  "installed_features_leftovers_tab": "Боқимондаҳо ёфт шуданд",
+  "remove_leftover_data_checkbox": "Маълумоти корбарии боқимондаи ин барномаро низ нест кунед",
   "network": "Шабака ва интернет",
   "network_desc": "Барномаҳо аз вебгардӣ ва паёмнависии фаврӣ то идоракунии шабака.",
   "browsers": "Веб-браузерҳо",

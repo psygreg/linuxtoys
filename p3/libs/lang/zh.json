@@ -485,6 +485,8 @@
   "installed_features": "已安装的功能",
   "installed_features_search_placeholder": "搜索已安装的功能",
   "installed_features_no_search_results": "没有与您的搜索匹配的已安装功能。",
+  "installed_features_leftovers_tab": "发现残留数据",
+  "remove_leftover_data_checkbox": "同时移除此应用的残留用户数据",
   "network": "网络与互联网",
   "network_desc": "涵盖网页浏览、即时通讯以及网络管理的应用。",
   "browsers": "网页浏览器",

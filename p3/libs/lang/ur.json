@@ -485,6 +485,8 @@
   "installed_features": "انسٹال شدہ خصوصیات",
   "installed_features_search_placeholder": "انسٹال شدہ خصوصیات میں تلاش کریں",
   "installed_features_no_search_results": "آپ کی تلاش سے مماثل کوئی انسٹال شدہ خصوصیت نہیں ہے۔",
+  "installed_features_leftovers_tab": "باقیات مل گئیں",
+  "remove_leftover_data_checkbox": "اس ایپ کا بقیہ صارف ڈیٹا بھی ہٹائیں",
   "network": "نیٹ ورک اور انٹرنیٹ",
   "network_desc": "ویب براؤزنگ اور فوری پیغام رسانی سے لے کر نیٹ ورک مینجمنٹ تک کی ایپس۔",
   "browsers": "ویب براؤزرز",

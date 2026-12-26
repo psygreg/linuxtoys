@@ -485,6 +485,8 @@
   "installed_features": "Installitud funktsioonid",
   "installed_features_search_placeholder": "Otsi installitud funktsioonidest",
   "installed_features_no_search_results": "Ükski installitud funktsioon ei vasta sinu otsingule.",
+  "installed_features_leftovers_tab": "Leiti jääke",
+  "remove_leftover_data_checkbox": "Eemalda ka selle rakenduse järelejäänud kasutajaandmed",
   "network": "Võrk ja internet",
   "network_desc": "Rakendused veebisirvimisest ja kiirsuhtlusest kuni võrguhalduseni.",
   "browsers": "Veebibrauserid",

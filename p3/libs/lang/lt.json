@@ -485,6 +485,8 @@
   "installed_features": "Įdiegtos funkcijos",
   "installed_features_search_placeholder": "Ieškoti įdiegtų funkcijų",
   "installed_features_no_search_results": "Nėra įdiegtų funkcijų, atitinkančių jūsų paiešką.",
+  "installed_features_leftovers_tab": "Rasta likučių",
+  "remove_leftover_data_checkbox": "Taip pat pašalinti likusius šios programos naudotojo duomenis",
   "network": "Tinklas ir internetas",
   "network_desc": "Programos nuo naršymo internete ir tiesioginių žinučių iki tinklo valdymo.",
   "browsers": "Žiniatinklio naršyklės",

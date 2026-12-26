@@ -485,6 +485,8 @@
   "installed_features": "មុខងារដែលបានដំឡើង",
   "installed_features_search_placeholder": "ស្វែងរកមុខងារដែលបានដំឡើង",
   "installed_features_no_search_results": "មិនមានមុខងារដែលបានដំឡើងត្រូវនឹងការស្វែងរករបស់អ្នកទេ។",
+  "installed_features_leftovers_tab": "រកឃើញសំណល់",
+  "remove_leftover_data_checkbox": "លុបទិន្នន័យអ្នកប្រើប្រាស់ដែលនៅសល់របស់កម្មវិធីនេះផងដែរ",
   "network": "បណ្តាញ និងអ៊ីនធឺណិត",
   "network_desc": "កម្មវិធីចាប់ពីការរុករកវេប និងការផ្ញើសារភ្លាមៗ រហូតដល់ការគ្រប់គ្រងបណ្តាញ។",
   "browsers": "កម្មវិធីរុករកវេប",

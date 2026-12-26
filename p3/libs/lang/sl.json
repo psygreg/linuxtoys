@@ -485,6 +485,8 @@
   "installed_features": "Nameščene funkcije",
   "installed_features_search_placeholder": "Iskanje med nameščenimi funkcijami",
   "installed_features_no_search_results": "Nobena nameščena funkcija ne ustreza vašemu iskanju.",
+  "installed_features_leftovers_tab": "Najdene ostanke",
+  "remove_leftover_data_checkbox": "Odstrani tudi preostale uporabniške podatke te aplikacije",
   "network": "Omrežje in internet",
   "network_desc": "Aplikacije od brskanja po spletu in neposrednega sporočanja do upravljanja omrežja.",
   "browsers": "Spletni brskalniki",

@@ -13,7 +13,7 @@ import threading
 import uuid
 
 from . import homebrew_catalog, appimage_catalog, package_guard
-from . import aur_security, disk_space
+from . import aur_security, disk_space, flatpak_residue
 from .antenna import antenna
 from .gtk_common import GLib, resolve_symbolic_icon
 from .library_loader import bash_executable, script_command, script_environment
@@ -509,7 +509,7 @@ class AppStreamRunner:
         self._notify_changed()
         return record["id"]
 
-    def enqueue_removal(self, app_info, remove_info, record_id=None):
+    def enqueue_removal(self, app_info, remove_info, record_id=None, remove_leftover_data=False):
         """Queue an AppStream uninstall through the persistent PTY."""
         self._ensure_started()
         with self._condition:
@@ -553,6 +553,7 @@ class AppStreamRunner:
 
             record["action"] = "remove"
             record["remove_info"] = dict(remove_info)
+            record["remove_leftover_data"] = bool(remove_leftover_data)
             self._jobs.append(record)
             self._condition.notify()
 
@@ -936,6 +937,10 @@ class AppStreamRunner:
                     exit_code, failure_reason = self._run_skill_install_job(record)
                 else:
                     exit_code = self._run_job(record["info"])
+
+                if exit_code == 0 and record.get("action") == "remove" \
+                        and record.get("remove_leftover_data"):
+                    self._remove_leftover_data(record.get("info") or {})
 
                 job_output = "\n".join(self._current_job_output_parts)
                 disk_full = (
@@ -1693,6 +1698,20 @@ class AppStreamRunner:
                 pass
             raise
         return path
+
+    def _remove_leftover_data(self, info):
+        """Remove residual user data after a successful uninstall."""
+        try:
+            targets = flatpak_residue.residual_data_paths(info)
+        except Exception:
+            return
+        for target in targets:
+            error = flatpak_residue.remove_residual_data(target)
+            if error:
+                print(
+                    f"Could not remove leftover data {target}: {error}",
+                    file=os.sys.stderr,
+                )
 
     def _run_removal_job(self, script_info):
         """Execute a generated registry-revert script without recording a new transaction."""

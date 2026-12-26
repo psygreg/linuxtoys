@@ -485,6 +485,8 @@
   "installed_features": "תכונות מותקנות",
   "installed_features_search_placeholder": "חיפוש בתכונות המותקנות",
   "installed_features_no_search_results": "אין תכונות מותקנות שתואמות את החיפוש שלך.",
+  "installed_features_leftovers_tab": "נמצאו שאריות",
+  "remove_leftover_data_checkbox": "הסר גם את נתוני המשתמש הנותרים של האפליקציה הזו",
   "network": "רשת ואינטרנט",
   "network_desc": "יישומים מגלישה באינטרנט והודעות מיידיות ועד לניהול רשתות.",
   "browsers": "דפדפני אינטרנט",

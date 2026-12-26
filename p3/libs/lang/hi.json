@@ -485,6 +485,8 @@
   "installed_features": "इंस्टॉल की गई सुविधाएँ",
   "installed_features_search_placeholder": "इंस्टॉल की गई सुविधाओं में खोजें",
   "installed_features_no_search_results": "आपकी खोज से मेल खाती कोई इंस्टॉल की गई सुविधा नहीं है।",
+  "installed_features_leftovers_tab": "अवशेष मिले",
+  "remove_leftover_data_checkbox": "इस ऐप का शेष उपयोगकर्ता डेटा भी हटाएं",
   "network": "नेटवर्क और इंटरनेट",
   "network_desc": "वेब ब्राउज़िंग और इंस्टेंट मैसेजिंग से लेकर नेटवर्क प्रबंधन तक के ऐप।",
   "browsers": "वेब ब्राउज़र",

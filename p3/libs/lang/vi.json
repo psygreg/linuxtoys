@@ -485,6 +485,8 @@
   "installed_features": "Tính năng đã cài đặt",
   "installed_features_search_placeholder": "Tìm kiếm tính năng đã cài đặt",
   "installed_features_no_search_results": "Không có tính năng đã cài đặt nào khớp với tìm kiếm của bạn.",
+  "installed_features_leftovers_tab": "Đã tìm thấy dữ liệu còn sót lại",
+  "remove_leftover_data_checkbox": "Đồng thời xóa dữ liệu người dùng còn sót lại của ứng dụng này",
   "network": "Mạng & Internet",
   "network_desc": "Ứng dụng từ duyệt web và nhắn tin tức thời đến quản lý mạng.",
   "browsers": "Trình duyệt web",

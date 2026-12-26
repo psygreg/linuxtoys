@@ -485,6 +485,8 @@
   "installed_features": "நிறுவப்பட்ட அம்சங்கள்",
   "installed_features_search_placeholder": "நிறுவப்பட்ட அம்சங்களில் தேடு",
   "installed_features_no_search_results": "உங்கள் தேடலுடன் பொருந்தும் நிறுவப்பட்ட அம்சங்கள் எதுவும் இல்லை.",
+  "installed_features_leftovers_tab": "எச்சங்கள் கண்டறியப்பட்டன",
+  "remove_leftover_data_checkbox": "இந்த ஆப்ஸின் மீதமுள்ள பயனர் தரவையும் நீக்கு",
   "network": "பிணையம் மற்றும் இணையம்",
   "network_desc": "இணைய உலாவல் மற்றும் உடனடி செய்தியிடல் முதல் பிணைய மேலாண்மை வரையிலான செயலிகள்.",
   "browsers": "இணைய உலாவிகள்",

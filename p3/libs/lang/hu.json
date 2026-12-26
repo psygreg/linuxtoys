@@ -485,6 +485,8 @@
   "installed_features": "Telepített funkciók",
   "installed_features_search_placeholder": "Telepített funkciók keresése",
   "installed_features_no_search_results": "Nincs a keresésnek megfelelő telepített funkció.",
+  "installed_features_leftovers_tab": "Maradványok találhatók",
+  "remove_leftover_data_checkbox": "Ennek az alkalmazásnak a maradék felhasználói adatait is törölje",
   "network": "Hálózat és internet",
   "network_desc": "Alkalmazások a webböngészéstől és az azonnali üzenetküldéstől a hálózatkezelésig.",
   "browsers": "Webböngészők",

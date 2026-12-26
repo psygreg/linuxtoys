@@ -1332,6 +1332,20 @@ def prepare_runtime_cache():
     return True
 
 
+def find_candidates_for_names(scripts_dir, names, curated_entries=None, category_paths=None):
+    """Return entries whose identity fields match any of the given names."""
+    wanted = [str(name).strip() for name in names if str(name).strip()]
+    if not wanted:
+        return []
+    return _enrich_nix_entries(
+        list(
+            _runtime_catalog(
+                scripts_dir, curated_entries, category_paths
+            ).candidates_for_names(wanted)
+        )
+    )
+
+
 def find_entry_by_id(scripts_dir, appstream_id, curated_entries=None, category_paths=None):
     """Return the already source-selected AppStream entry matching a component ID."""
     target = str(appstream_id or "").strip().casefold()

@@ -485,6 +485,8 @@
   "installed_features": "Installerade funktioner",
   "installed_features_search_placeholder": "Sök i installerade funktioner",
   "installed_features_no_search_results": "Inga installerade funktioner matchar din sökning.",
+  "installed_features_leftovers_tab": "Rester hittades",
+  "remove_leftover_data_checkbox": "Ta även bort kvarvarande användardata för den här appen",
   "network": "Nätverk och internet",
   "network_desc": "Appar för allt från webbsurfning och snabbmeddelanden till nätverkshantering.",
   "browsers": "Webbläsare",

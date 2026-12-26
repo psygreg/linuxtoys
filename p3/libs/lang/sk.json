@@ -485,6 +485,8 @@
   "installed_features": "Nainštalované funkcie",
   "installed_features_search_placeholder": "Hľadať v nainštalovaných funkciách",
   "installed_features_no_search_results": "Žiadne nainštalované funkcie nezodpovedajú vášmu hľadaniu.",
+  "installed_features_leftovers_tab": "Nájdené zvyšky",
+  "remove_leftover_data_checkbox": "Odstrániť aj zvyšné používateľské dáta tejto aplikácie",
   "network": "Sieť a internet",
   "network_desc": "Aplikácie od prehliadania webu a okamžitých správ až po správu siete.",
   "browsers": "Webové prehliadače",

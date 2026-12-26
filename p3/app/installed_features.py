@@ -1,9 +1,22 @@
 """GTK view listing features that LinuxToys can currently remove."""
 
 import os
+import threading
 
-from . import fuzzy_search, get_icon_path, gui_rs, installed_packages, nix_catalog, nix_queue, parser, registry_utils
-from .gtk_common import Gtk, resolve_symbolic_icon
+from . import (
+    appstream_parser,
+    flatpak_residue,
+    fuzzy_search,
+    get_icon_path,
+    gui_rs,
+    installed_packages,
+    nix_catalog,
+    nix_queue,
+    parser,
+    registry_utils,
+)
+from .gtk_common import GLib, Gtk, resolve_symbolic_icon
+from .gtk_dialogs import run_message_dialog
 from .revert_helper import _get_executed_script_names
 
 
@@ -68,22 +81,90 @@ def _fuzzy_search_entries(keyed_entries, query):
     return [(key, info) for _score, key, info in scored]
 
 
-class InstalledFeaturesView(Gtk.ScrolledWindow):
+class InstalledFeaturesView(Gtk.Box):
     def __init__(self, parent):
-        super().__init__()
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.parent_window = parent
         self._filter_query = ""
         self._keyed_entries = []
         self._row_states = {}
+        self._leftover_keyed_entries = []
+        self._leftover_paths = {}
+        self._leftover_row_states = {}
+        self._leftover_generation = 0
+        self._active_tab = "installed"
         self._loaded = False
-        self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        self.content.set_margin_start(32)
-        self.content.set_margin_end(32)
-        self.content.set_margin_top(18)
-        self.content.set_margin_bottom(18)
-        self.add(self.content)
+        self._destroyed = False
+        self.connect("destroy", self._on_destroy)
+
+        self.content = self._build_list_content()
+        installed_scroller = self._wrap_content(self.content)
+        self._leftovers_content = self._build_list_content()
+        leftovers_scroller = self._wrap_content(self._leftovers_content)
+
+        self._tab_stack = Gtk.Stack()
+        self._tab_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self._tab_stack.set_transition_duration(140)
+        self._tab_stack.add_titled(
+            installed_scroller,
+            "installed",
+            self.parent_window.translations.get("app_page_installed", "Installed"),
+        )
+        self._tab_stack.add_titled(
+            leftovers_scroller,
+            "leftovers",
+            self.parent_window.translations.get(
+                "installed_features_leftovers_tab", "Leftovers found"
+            ),
+        )
+        self._tab_stack.set_visible_child_name("installed")
+
+        self._tab_switcher = Gtk.StackSwitcher()
+        self._tab_switcher.set_stack(self._tab_stack)
+        self._tab_switcher.get_style_context().add_class("category-footer-tabs")
+        self._tab_switcher.set_halign(Gtk.Align.FILL)
+        self._tab_switcher.set_hexpand(True)
+        for child in self._tab_switcher.get_children():
+            child.set_hexpand(True)
+            child.set_halign(Gtk.Align.FILL)
+        self._tab_switcher.set_no_show_all(True)
+        self._tab_switcher.hide()
+
+        self.pack_start(self._tab_stack, True, True, 0)
+        self.pack_end(self._tab_switcher, False, False, 0)
+        self._tab_stack.connect("notify::visible-child", self._on_tab_changed)
         self.refresh()
+
+    @staticmethod
+    def _build_list_content():
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_margin_start(32)
+        box.set_margin_end(32)
+        box.set_margin_top(18)
+        box.set_margin_bottom(18)
+        return box
+
+    @staticmethod
+    def _wrap_content(content):
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_hexpand(True)
+        scroller.set_vexpand(True)
+        scroller.add(content)
+        return scroller
+
+    def _on_destroy(self, _widget):
+        self._destroyed = True
+        self._leftover_generation += 1
+
+    def _on_tab_changed(self, _stack, _pspec):
+        name = self._tab_stack.get_visible_child_name()
+        tab = "leftovers" if name == "leftovers" else "installed"
+        if tab == self._active_tab:
+            return
+        self._active_tab = tab
+        if self._loaded:
+            self._render_entries()
 
     def set_search_query(self, query):
         """Filter the rendered installed entries without leaving this view."""
@@ -100,6 +181,13 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
             self._loaded = False
             self._keyed_entries = []
             self._row_states = {}
+            self._leftover_keyed_entries = []
+            self._leftover_paths = {}
+            self._leftover_row_states = {}
+            self._leftover_generation += 1
+            self._active_tab = "installed"
+            self._tab_stack.set_visible_child_name("installed")
+            self._hide_leftover_tab()
             gui_rs.reconcile_list_rows(self.content, state="loading")
             self.show_all()
             return
@@ -192,9 +280,101 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
         self._row_states = {}
         self._loaded = True
         self._render_entries()
+        self._start_leftover_scan(cache)
+
+    def _start_leftover_scan(self, cache):
+        self._leftover_generation += 1
+        generation = self._leftover_generation
+        try:
+            executed_names = _get_executed_script_names()
+        except Exception:
+            self._finish_leftover_scan(generation, cache, [])
+            return
+        translations = self.parent_window.translations
+
+        def is_installed(entry, installed_names):
+            if installed_packages.installed_source(entry, executed_names) is not None:
+                return True
+            return bool(
+                flatpak_residue.app_identity_names(entry) & installed_names
+            )
+
+        def worker():
+            try:
+                flatpak_ids, name_paths = flatpak_residue.residual_data_names()
+                names = set(flatpak_ids)
+                names.update(name_paths.keys())
+                if not names:
+                    results = []
+                else:
+                    installed_names = installed_packages.installed_identity_names()
+                    scripts_dir, curated, category_paths = parser.appstream_context(
+                        translations, curated=True
+                    )
+                    candidates = appstream_parser.find_candidates_for_names(
+                        scripts_dir, names, curated, category_paths
+                    )
+                    results = flatpak_residue.find_leftover_entries(
+                        candidates,
+                        is_installed=lambda entry: is_installed(
+                            entry, installed_names
+                        ),
+                        names_snapshot=(flatpak_ids, name_paths),
+                    )
+            except Exception:
+                results = []
+            GLib.idle_add(self._finish_leftover_scan, generation, cache, results)
+
+        threading.Thread(
+            target=worker,
+            daemon=True,
+            name="linuxtoys-leftover-scan",
+        ).start()
+
+    def _finish_leftover_scan(self, generation, cache, results):
+        if self._destroyed or generation != self._leftover_generation:
+            return False
+        if self.parent_window.script_cache is not cache:
+            return False
+
+        keyed = []
+        seen = set()
+        paths_by_key = {}
+        for info, paths in results:
+            key = self._stable_key(info)
+            if key in seen:
+                continue
+            seen.add(key)
+            keyed.append((key, info))
+            paths_by_key[key] = tuple(str(path) for path in paths)
+        self._leftover_keyed_entries = keyed
+        self._leftover_paths = paths_by_key
+        self._leftover_row_states = {}
+
+        was_leftovers = self._active_tab == "leftovers"
+        if keyed:
+            if not self._tab_switcher.get_visible():
+                self._tab_switcher.set_no_show_all(False)
+                self._tab_switcher.show_all()
+        else:
+            self._hide_leftover_tab()
+        if was_leftovers or self._active_tab == "leftovers":
+            self._render_entries()
+        return False
+
+    def _hide_leftover_tab(self):
+        if self._active_tab == "leftovers":
+            self._active_tab = "installed"
+            self._tab_stack.set_visible_child_name("installed")
+        self._tab_switcher.hide()
+        self._tab_switcher.set_no_show_all(True)
 
     def _render_entries(self):
         """Render the complete list or the rows matching the active filter."""
+        if self._active_tab == "leftovers":
+            self._render_leftover_entries()
+            return
+
         tokens = tuple(
             token for token in self._filter_query.casefold().split() if token
         )
@@ -240,6 +420,41 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
 
         self.show_all()
 
+    def _render_leftover_entries(self):
+        tokens = tuple(
+            token for token in self._filter_query.casefold().split() if token
+        )
+        if tokens:
+            keyed = [
+                item
+                for item in self._leftover_keyed_entries
+                if _matches_search_query(item[1], tokens)
+            ]
+            if not keyed:
+                keyed = _fuzzy_search_entries(
+                    self._leftover_keyed_entries, self._filter_query
+                )
+        else:
+            keyed = self._leftover_keyed_entries
+
+        if not keyed:
+            empty_text = self.parent_window.translations.get(
+                "installed_features_no_search_results",
+                "No installed features match your search.",
+            )
+            gui_rs.reconcile_list_rows(
+                self._leftovers_content, state="empty", empty_text=empty_text
+            )
+            self.show_all()
+            return
+
+        specs = [self._leftover_row_spec(info, key) for key, info in keyed]
+        rows = gui_rs.reconcile_list_rows(self._leftovers_content, specs)
+        for key, info in keyed:
+            self._bind_leftover_row(rows[key], info, key)
+
+        self.show_all()
+
     @staticmethod
     def _stable_key(info):
         path = str(info.get("path") or "").strip()
@@ -257,18 +472,8 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
             str(info.get("repo", "")).casefold(),
         )
 
-    def _state_for(self, info, key):
-        """Return the per-row derived removal state, computing it only once.
-
-        Dependency checks, Homebrew graph walks, queue snapshots and launch
-        eligibility are all independent of search filtering; rebuilding them
-        on every render made typing in the installed search field sluggish.
-        """
-        state = self._row_states.get(key)
-        if state is not None:
-            return state
-
-        translations = self.parent_window.translations
+    @staticmethod
+    def _resolve_icon(info):
         icon_value = str(info.get("icon") or "application-x-executable")
         icon_path = ""
         icon_name = icon_value
@@ -282,6 +487,21 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
             if path and os.path.isfile(path):
                 icon_path = path
                 icon_name = "application-x-executable"
+        return icon_path, icon_name
+
+    def _state_for(self, info, key):
+        """Return the per-row derived removal state, computing it only once.
+
+        Dependency checks, Homebrew graph walks, queue snapshots and launch
+        eligibility are all independent of search filtering; rebuilding them
+        on every render made typing in the installed search field sluggish.
+        """
+        state = self._row_states.get(key)
+        if state is not None:
+            return state
+
+        translations = self.parent_window.translations
+        icon_path, icon_name = self._resolve_icon(info)
 
         homebrew = installed_packages.homebrew_dependency_details(info)
         blockers = installed_packages.dependency_blockers(
@@ -328,6 +548,21 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
         self._row_states[key] = state
         return state
 
+    def _leftover_state_for(self, info, key):
+        state = self._leftover_row_states.get(key)
+        if state is not None:
+            return state
+        translations = self.parent_window.translations
+        icon_path, icon_name = self._resolve_icon(info)
+        state = {
+            "icon_path": icon_path,
+            "icon_name": icon_name,
+            "tooltip": translations.get("app_page_remove_data", "Remove data"),
+            "secondary": ", ".join(self._leftover_paths.get(key, ())),
+        }
+        self._leftover_row_states[key] = state
+        return state
+
     def _bind_row(self, row, info, key):
         state = self._state_for(info, key)
         launch = gui_rs.card_child(row, "linuxtoys-list-row-launch")
@@ -345,6 +580,13 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
             self._set_action_mode(action, state["queue_mode"])
             action.set_tooltip_text(state["tooltip"])
             action.connect("clicked", self._remove, info)
+
+    def _bind_leftover_row(self, row, info, key):
+        state = self._leftover_state_for(info, key)
+        action = gui_rs.card_child(row, "linuxtoys-list-row-action")
+        if action is not None:
+            action.set_tooltip_text(state["tooltip"])
+            action.connect("clicked", self._remove_leftover, info)
 
     @staticmethod
     def _set_action_mode(action, queue_mode):
@@ -386,8 +628,94 @@ class InstalledFeaturesView(Gtk.ScrolledWindow):
             "embedded": True,
         }
 
+    def _leftover_row_spec(self, info, key):
+        state = self._leftover_state_for(info, key)
+        return {
+            "key": key,
+            "name": str(info.get("name", "")),
+            "secondary": state["secondary"],
+            "secondary_visible": bool(state["secondary"]),
+            "icon_path": state["icon_path"],
+            "icon_name": state["icon_name"],
+            "status_icon": "",
+            "spinner": False,
+            "launch": False,
+            "action_kind": 2,
+            "destructive_action": True,
+            "action_tooltip": state["tooltip"],
+            "embedded": True,
+        }
+
     def _launch(self, _button, info):
         self.parent_window._launch_appstream_app(info)
 
     def _remove(self, button, info):
         self.parent_window._on_item_remove_clicked(button, dict(info))
+
+    def _remove_leftover(self, _button, info):
+        paths = flatpak_residue.residual_data_paths(info)
+        if not paths:
+            self.refresh()
+            return
+
+        translations = self.parent_window.translations
+        app_name = str(info.get("name") or paths[0].name)
+        response = run_message_dialog(
+            self.parent_window,
+            title=translations.get(
+                "app_page_remove_data_confirm_title",
+                "Remove app data?",
+            ),
+            secondary_text=translations.get(
+                "app_page_remove_data_confirm_message",
+                "This will permanently remove the remaining user data for "
+                "'{app_name}'. This action cannot be undone.",
+            ).format(app_name=app_name),
+            message_type=Gtk.MessageType.WARNING,
+            buttons=[
+                (
+                    translations.get("cancel_btn_label", "Cancel"),
+                    Gtk.ResponseType.CANCEL,
+                ),
+                (
+                    translations.get("app_page_remove_data", "Remove data"),
+                    Gtk.ResponseType.YES,
+                    "destructive-action",
+                ),
+            ],
+            default_response=Gtk.ResponseType.CANCEL,
+        )
+        if response != Gtk.ResponseType.YES:
+            return
+
+        def worker():
+            errors = []
+            for path in paths:
+                error = flatpak_residue.remove_residual_data(path)
+                if error:
+                    errors.append(error)
+            GLib.idle_add(self._finish_leftover_removal, "; ".join(errors))
+
+        threading.Thread(
+            target=worker,
+            daemon=True,
+            name="linuxtoys-leftover-remove",
+        ).start()
+
+    def _finish_leftover_removal(self, error):
+        if self._destroyed:
+            return False
+        if error:
+            translations = self.parent_window.translations
+            run_message_dialog(
+                self.parent_window,
+                title=translations.get(
+                    "app_page_remove_data_failed_title",
+                    "Could not remove app data",
+                ),
+                secondary_text=error,
+                message_type=Gtk.MessageType.ERROR,
+                buttons_type=Gtk.ButtonsType.CLOSE,
+            )
+        self.refresh()
+        return False

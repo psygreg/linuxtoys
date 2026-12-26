@@ -485,6 +485,8 @@
   "installed_features": "الميزات المثبتة",
   "installed_features_search_placeholder": "ابحث في الميزات المثبتة",
   "installed_features_no_search_results": "لا توجد ميزات مثبتة تطابق بحثك.",
+  "installed_features_leftovers_tab": "تم العثور على بقايا",
+  "remove_leftover_data_checkbox": "إزالة بيانات المستخدم المتبقية لهذا التطبيق أيضًا",
   "network": "الشبكة والإنترنت",
   "network_desc": "تطبيقات من تصفح الويب والمراسلة الفورية إلى إدارة الشبكات.",
   "browsers": "متصفحات الويب",

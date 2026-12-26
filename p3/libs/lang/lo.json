@@ -485,6 +485,8 @@
   "installed_features": "ຄຸນສົມບັດທີ່ຕິດຕັ້ງແລ້ວ",
   "installed_features_search_placeholder": "ຄົ້ນຫາຄຸນສົມບັດທີ່ຕິດຕັ້ງແລ້ວ",
   "installed_features_no_search_results": "ບໍ່ມີຄຸນສົມບັດທີ່ຕິດຕັ້ງແລ້ວທີ່ກົງກັບການຄົ້ນຫາຂອງທ່ານ.",
+  "installed_features_leftovers_tab": "ພົບຂໍ້ມູນຕົກຄ້າງ",
+  "remove_leftover_data_checkbox": "ລຶບຂໍ້ມູນຜູ້ໃຊ້ຕົກຄ້າງຂອງແອັບນີ້ນຳ",
   "network": "ເຄືອຂ່າຍ ແລະ ອິນເຕີເນັດ",
   "network_desc": "ແອັບຕັ້ງແຕ່ການທ່ອງເວັບ ແລະ ການສົ່ງຂໍ້ຄວາມທັນທີ ໄປຈົນເຖິງການຈັດການເຄືອຂ່າຍ.",
   "browsers": "ເວັບບຣາວເຊີ",

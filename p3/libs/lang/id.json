@@ -485,6 +485,8 @@
   "installed_features": "Fitur terinstal",
   "installed_features_search_placeholder": "Cari fitur terinstal",
   "installed_features_no_search_results": "Tidak ada fitur terinstal yang cocok dengan pencarian Anda.",
+  "installed_features_leftovers_tab": "Sisa data ditemukan",
+  "remove_leftover_data_checkbox": "Hapus juga sisa data pengguna untuk aplikasi ini",
   "network": "Jaringan & Internet",
   "network_desc": "Aplikasi mulai dari penjelajahan web dan pesan instan hingga pengelolaan jaringan.",
   "browsers": "Peramban Web",

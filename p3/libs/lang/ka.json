@@ -485,6 +485,8 @@
   "installed_features": "დაინსტალირებული ფუნქციები",
   "installed_features_search_placeholder": "დაინსტალირებული ფუნქციების ძიება",
   "installed_features_no_search_results": "თქვენს ძიებას არცერთი დაინსტალირებული ფუნქცია არ ემთხვევა.",
+  "installed_features_leftovers_tab": "ნაშთები ნაპოვნია",
+  "remove_leftover_data_checkbox": "ასევე წაშალე ამ აპლიკაციის დარჩენილი მომხმარებლის მონაცემები",
   "network": "ქსელი და ინტერნეტი",
   "network_desc": "აპები ვებ-ბრაუზინგიდან და მყისიერი შეტყობინებებიდან ქსელის მართვამდე.",
   "browsers": "ვებ-ბრაუზერები",

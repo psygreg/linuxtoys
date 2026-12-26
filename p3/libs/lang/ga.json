@@ -485,6 +485,8 @@
   "installed_features": "Gnéithe suiteáilte",
   "installed_features_search_placeholder": "Cuardaigh gnéithe suiteáilte",
   "installed_features_no_search_results": "Ní thagann aon ghné suiteáilte leis an gcuardach agat.",
+  "installed_features_leftovers_tab": "Aimsíodh fuílleach",
+  "remove_leftover_data_checkbox": "Bain fuílleach sonraí úsáideora na haipe seo freisin",
   "network": "Líonra & Idirlíon",
   "network_desc": "Aipeanna ó bhrabhsáil gréasáin agus teachtaireachtaí meandracha go bainistiú líonra.",
   "browsers": "Brabhsálaithe gréasáin",

@@ -485,6 +485,8 @@
   "installed_features": "Инсталиране функције",
   "installed_features_search_placeholder": "Претражи инсталиране функције",
   "installed_features_no_search_results": "Нема инсталираних функција које одговарају вашој претрази.",
+  "installed_features_leftovers_tab": "Пронађени остаци",
+  "remove_leftover_data_checkbox": "Уклони и преостале корисничке податке за ову апликацију",
   "network": "Мрежа и интернет",
   "network_desc": "Апликације од прегледања веба и размене тренутних порука до управљања мрежом.",
   "browsers": "Веб прегледачи",

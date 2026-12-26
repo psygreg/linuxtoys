@@ -485,6 +485,8 @@
   "installed_features": "Geïnstalleerde functies",
   "installed_features_search_placeholder": "Geïnstalleerde functies doorzoeken",
   "installed_features_no_search_results": "Geen geïnstalleerde functies komen overeen met uw zoekopdracht.",
+  "installed_features_leftovers_tab": "Resten gevonden",
+  "remove_leftover_data_checkbox": "Ook resterende gebruikersgegevens van deze app verwijderen",
   "network": "Netwerk en internet",
   "network_desc": "Apps van webbrowsen en instant messaging tot netwerkbeheer.",
   "browsers": "Webbrowsers",

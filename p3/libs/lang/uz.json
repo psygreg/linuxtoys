@@ -485,6 +485,8 @@
   "installed_features": "O‘rnatilgan funksiyalar",
   "installed_features_search_placeholder": "O‘rnatilgan funksiyalardan qidirish",
   "installed_features_no_search_results": "Qidiruvingizga mos keladigan o‘rnatilgan funksiya yo‘q.",
+  "installed_features_leftovers_tab": "Qoldiqlar topildi",
+  "remove_leftover_data_checkbox": "Bu ilovaning qolgan foydalanuvchi ma’lumotlarini ham o‘chirish",
   "network": "Tarmoq va internet",
   "network_desc": "Veb-brauzing va tezkor xabar almashishdan tarmoq boshqaruvigacha bo‘lgan ilovalar.",
   "browsers": "Veb-brauzerlar",

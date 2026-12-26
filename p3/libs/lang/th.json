@@ -485,6 +485,8 @@
   "installed_features": "คุณสมบัติที่ติดตั้งแล้ว",
   "installed_features_search_placeholder": "ค้นหาคุณสมบัติที่ติดตั้งแล้ว",
   "installed_features_no_search_results": "ไม่มีคุณสมบัติที่ติดตั้งแล้วตรงกับการค้นหาของคุณ",
+  "installed_features_leftovers_tab": "พบข้อมูลที่เหลืออยู่",
+  "remove_leftover_data_checkbox": "ลบข้อมูลผู้ใช้ที่เหลืออยู่ของแอปนี้ด้วย",
   "network": "เครือข่ายและอินเทอร์เน็ต",
   "network_desc": "แอปตั้งแต่การท่องเว็บและการส่งข้อความทันทีไปจนถึงการจัดการเครือข่าย",
   "browsers": "เว็บเบราว์เซอร์",

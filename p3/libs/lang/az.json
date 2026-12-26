@@ -485,6 +485,8 @@
   "installed_features": "Quraşdırılmış funksiyalar",
   "installed_features_search_placeholder": "Quraşdırılmış funksiyalarda axtar",
   "installed_features_no_search_results": "Axtarışınıza uyğun quraşdırılmış funksiya yoxdur.",
+  "installed_features_leftovers_tab": "Qalıqlar tapıldı",
+  "remove_leftover_data_checkbox": "Bu proqramın qalan istifadəçi məlumatlarını da sil",
   "network": "Şəbəkə və İnternet",
   "network_desc": "Veb-brauzinq və ani mesajlaşmadan şəbəkə idarəetməsinə qədər tətbiqlər.",
   "browsers": "Veb-brauzerlər",

@@ -485,6 +485,8 @@
   "installed_features": "Vipengele vilivyosakinishwa",
   "installed_features_search_placeholder": "Tafuta vipengele vilivyosakinishwa",
   "installed_features_no_search_results": "Hakuna vipengele vilivyosakinishwa vinavyolingana na utafutaji wako.",
+  "installed_features_leftovers_tab": "Mabaki yamepatikana",
+  "remove_leftover_data_checkbox": "Ondoa pia data ya mtumiaji iliyobaki ya programu hii",
   "network": "Mtandao na Intaneti",
   "network_desc": "Programu kuanzia kuvinjari wavuti na ujumbe wa papo hapo hadi usimamizi wa mtandao.",
   "browsers": "Vivinjari vya Wavuti",

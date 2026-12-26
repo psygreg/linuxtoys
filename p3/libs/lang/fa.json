@@ -485,6 +485,8 @@
   "installed_features": "ویژگی‌های نصب‌شده",
   "installed_features_search_placeholder": "جستجو در ویژگی‌های نصب‌شده",
   "installed_features_no_search_results": "هیچ ویژگی نصب‌شده‌ای با جستجوی شما مطابقت ندارد.",
+  "installed_features_leftovers_tab": "باقیمانده‌ها پیدا شد",
+  "remove_leftover_data_checkbox": "داده‌های کاربری باقیمانده این برنامه نیز حذف شود",
   "network": "شبکه و اینترنت",
   "network_desc": "برنامه‌هایی از مرور وب و پیام‌رسانی فوری تا مدیریت شبکه.",
   "browsers": "مرورگرهای وب",

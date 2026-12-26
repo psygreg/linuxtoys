@@ -485,6 +485,8 @@
   "installed_features": "የተጫኑ ባህሪያት",
   "installed_features_search_placeholder": "የተጫኑ ባህሪያትን ይፈልጉ",
   "installed_features_no_search_results": "ከፍለጋዎ ጋር የሚዛመዱ የተጫኑ ባህሪያት የሉም።",
+  "installed_features_leftovers_tab": "ቀሪዎች ተገኝተዋል",
+  "remove_leftover_data_checkbox": "የዚህን መተግበሪያ ቀሪ የተጠቃሚ ውሂብ እንዲሁ አስወግድ",
   "network": "አውታረ መረብ እና በይነመረብ",
   "network_desc": "ከድር አሰሳ እና ፈጣን መልዕክት እስከ አውታረ መረብ አስተዳደር ያሉ መተግበሪያዎች።",
   "browsers": "የድር አሳሾች",

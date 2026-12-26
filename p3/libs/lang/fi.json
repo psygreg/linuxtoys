@@ -485,6 +485,8 @@
   "installed_features": "Asennetut ominaisuudet",
   "installed_features_search_placeholder": "Hae asennetuista ominaisuuksista",
   "installed_features_no_search_results": "Yksikään asennettu ominaisuus ei vastaa hakuasi.",
+  "installed_features_leftovers_tab": "Jäänteitä löydetty",
+  "remove_leftover_data_checkbox": "Poista myös tämän sovelluksen jäljelle jääneet käyttäjätiedot",
   "network": "Verkko ja internet",
   "network_desc": "Sovelluksia verkkoselailusta ja pikaviestinnästä verkonhallintaan.",
   "browsers": "Verkkoselaimet",

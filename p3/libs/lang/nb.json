@@ -485,6 +485,8 @@
   "installed_features": "Installerte funksjoner",
   "installed_features_search_placeholder": "Søk i installerte funksjoner",
   "installed_features_no_search_results": "Ingen installerte funksjoner samsvarer med søket ditt.",
+  "installed_features_leftovers_tab": "Rester funnet",
+  "remove_leftover_data_checkbox": "Fjern også gjenværende brukerdata for denne appen",
   "network": "Nettverk og internett",
   "network_desc": "Apper for alt fra nettsurfing og direktemeldinger til nettverksadministrasjon.",
   "browsers": "Nettlesere",

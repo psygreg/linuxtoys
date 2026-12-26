@@ -485,6 +485,8 @@
   "installed_features": "Instalētās funkcijas",
   "installed_features_search_placeholder": "Meklēt instalētajās funkcijās",
   "installed_features_no_search_results": "Nav instalētu funkciju, kas atbilstu jūsu meklējumam.",
+  "installed_features_leftovers_tab": "Atrasti atlikumi",
+  "remove_leftover_data_checkbox": "Noņemt arī šīs programmas atlikušos lietotāja datus",
   "network": "Tīkls un internets",
   "network_desc": "Lietotnes no tīmekļa pārlūkošanas un tūlītējās ziņojumapmaiņas līdz tīkla pārvaldībai.",
   "browsers": "Tīmekļa pārlūkprogrammas",

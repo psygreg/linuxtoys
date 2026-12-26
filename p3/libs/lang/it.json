@@ -485,6 +485,8 @@
   "installed_features": "Funzionalità installate",
   "installed_features_search_placeholder": "Cerca nelle funzionalità installate",
   "installed_features_no_search_results": "Nessuna funzionalità installata corrisponde alla tua ricerca.",
+  "installed_features_leftovers_tab": "Trovati residui",
+  "remove_leftover_data_checkbox": "Rimuovi anche i dati utente residui di questa app",
   "network": "Rete e Internet",
   "network_desc": "App dalla navigazione web e messaggistica istantanea alla gestione della rete.",
   "browsers": "Browser web",

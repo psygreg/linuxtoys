@@ -4062,6 +4062,47 @@ impl AppStreamCatalog {
         }
     }
 
+    fn candidates_for_names(&self, py: Python<'_>, names: Vec<String>) -> PyResult<Vec<Py<PyAny>>> {
+        let wanted: std::collections::HashSet<String> = names
+            .into_iter()
+            .flat_map(|name| {
+                let trimmed = name.trim().to_lowercase();
+                let normalized = normalize_id(&trimmed);
+                let mut variants = vec![trimmed];
+                if !normalized.is_empty() {
+                    variants.push(normalized);
+                }
+                variants
+            })
+            .filter(|value| !value.is_empty())
+            .collect();
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut indices = Vec::new();
+        for (index, entry) in self.entries.iter().enumerate() {
+            let id = normalize_id(&entry.appstream_id);
+            let name_key = entry.name.trim().to_lowercase();
+            let canonical_key = entry.canonical_name.trim().to_lowercase();
+            let matches = (!id.is_empty() && wanted.contains(&id))
+                || wanted.contains(&name_key)
+                || (!canonical_key.is_empty() && wanted.contains(&canonical_key))
+                || entry
+                    .package_names
+                    .iter()
+                    .chain(entry.search_packages.iter())
+                    .chain(entry.nix_packages.iter())
+                    .any(|package| {
+                        let key = package.trim().to_lowercase();
+                        !key.is_empty() && wanted.contains(&key)
+                    });
+            if matches {
+                indices.push(index);
+            }
+        }
+        self.materialize_indices(py, &indices)
+    }
+
     fn find_by_name(&self, py: Python<'_>, name: &str) -> PyResult<Option<Py<PyAny>>> {
         let key = name.trim().to_lowercase();
         match self.by_name.get(&key).copied() {

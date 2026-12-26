@@ -485,6 +485,8 @@
   "installed_features": "Funcționalități instalate",
   "installed_features_search_placeholder": "Caută în funcționalitățile instalate",
   "installed_features_no_search_results": "Nicio funcționalitate instalată nu corespunde căutării dvs.",
+  "installed_features_leftovers_tab": "Au fost găsite resturi",
+  "remove_leftover_data_checkbox": "Elimină și datele de utilizator rămase pentru această aplicație",
   "network": "Rețea și internet",
   "network_desc": "Aplicații de la navigare web și mesagerie instantanee până la gestionarea rețelelor.",
   "browsers": "Browsere web",

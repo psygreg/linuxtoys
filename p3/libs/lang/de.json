@@ -485,6 +485,8 @@
   "installed_features": "Installierte Funktionen",
   "installed_features_search_placeholder": "Installierte Funktionen durchsuchen",
   "installed_features_no_search_results": "Keine installierten Funktionen entsprechen Ihrer Suche.",
+  "installed_features_leftovers_tab": "Reste gefunden",
+  "remove_leftover_data_checkbox": "Auch verbleibende Benutzerdaten dieser App entfernen",
   "network": "Netzwerk & Internet",
   "network_desc": "Apps vom Webbrowsing und Instant Messaging bis zur Netzwerkverwaltung.",
   "browsers": "Webbrowser",

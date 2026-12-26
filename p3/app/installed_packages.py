@@ -194,6 +194,32 @@ def _collect_native(manager):
     return set()
 
 
+def _native_universe(manager):
+    """Return every installed native package name, including base image packages."""
+    if manager == "pacman":
+        output = _run(["pacman", "-Qq"])
+    elif manager == "apt":
+        output = _run(["dpkg-query", "-W", "-f=${Package}\n"])
+    elif manager in ("dnf", "zypper", "rpm-ostree"):
+        output = _run(["rpm", "-qa", "--qf", "%{NAME}\n"])
+    else:
+        return set()
+    return {line.strip() for line in output.splitlines() if line.strip()}
+
+
+def installed_identity_names():
+    """Return case-folded package/app identities currently installed."""
+    names = set()
+    with _LOCK:
+        names.update(str(value).casefold() for value in _STATE["native"])
+        names.update(str(key).casefold() for key in _STATE["flatpak"])
+        names.update(str(value).casefold() for value in _STATE["snap"])
+        names.update(str(value).casefold() for value in _STATE["homebrew"])
+        names.update(str(value).casefold() for value in _STATE["nix"])
+    names.update(value.casefold() for value in _native_universe(_manager()))
+    return names
+
+
 def refresh():
     """Refresh both snapshots synchronously. Intended for a background thread."""
     manager = _manager()

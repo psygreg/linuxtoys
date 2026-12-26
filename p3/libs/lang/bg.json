@@ -485,6 +485,8 @@
   "installed_features": "Инсталирани функции",
   "installed_features_search_placeholder": "Търсене в инсталираните функции",
   "installed_features_no_search_results": "Няма инсталирани функции, отговарящи на търсенето ви.",
+  "installed_features_leftovers_tab": "Открити остатъци",
+  "remove_leftover_data_checkbox": "Премахни също останалите потребителски данни за това приложение",
   "network": "Мрежа и интернет",
   "network_desc": "Приложения от уеб браузъри и незабавни съобщения до управление на мрежи.",
   "browsers": "Уеб браузъри",

@@ -485,6 +485,8 @@
   "installed_features": "Установленные функции",
   "installed_features_search_placeholder": "Поиск по установленным функциям",
   "installed_features_no_search_results": "Нет установленных функций, соответствующих вашему поиску.",
+  "installed_features_leftovers_tab": "Найдены остатки",
+  "remove_leftover_data_checkbox": "Также удалить оставшиеся пользовательские данные этого приложения",
   "network": "Сеть и Интернет",
   "network_desc": "Приложения от веб-браузинга и обмена мгновенными сообщениями до управления сетью.",
   "browsers": "Веб-браузеры",

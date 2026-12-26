@@ -485,6 +485,8 @@
   "installed_features": "Встановлені функції",
   "installed_features_search_placeholder": "Пошук серед встановлених функцій",
   "installed_features_no_search_results": "Немає встановлених функцій, що відповідають вашому пошуку.",
+  "installed_features_leftovers_tab": "Знайдено залишки",
+  "remove_leftover_data_checkbox": "Також видалити залишки даних користувача цього застосунку",
   "network": "Мережа та Інтернет",
   "network_desc": "Застосунки від вебперегляду та обміну миттєвими повідомленнями до керування мережею.",
   "browsers": "Веббраузери",

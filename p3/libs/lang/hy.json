@@ -485,6 +485,8 @@
   "installed_features": "Տեղադրված գործառույթներ",
   "installed_features_search_placeholder": "Որոնել տեղադրված գործառույթներում",
   "installed_features_no_search_results": "Ձեր որոնմանը համապատասխանող տեղադրված գործառույթներ չկան։",
+  "installed_features_leftovers_tab": "Հայտնաբերվել են մնացորդներ",
+  "remove_leftover_data_checkbox": "Հեռացնել նաև այս հավելվածի մնացած օգտատիրոջ տվյալները",
   "network": "Ցանց և ինտերնետ",
   "network_desc": "Հավելվածներ՝ վեբ զննարկումից և ակնթարթային հաղորդագրություններից մինչև ցանցի կառավարում։",
   "browsers": "Վեբ զննարկիչներ",

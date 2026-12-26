@@ -485,6 +485,8 @@
   "installed_features": "स्थापित सुविधाहरू",
   "installed_features_search_placeholder": "स्थापित सुविधाहरूमा खोज्नुहोस्",
   "installed_features_no_search_results": "तपाईंको खोजसँग मिल्ने कुनै पनि स्थापित सुविधा छैन।",
+  "installed_features_leftovers_tab": "अवशेष भेटियो",
+  "remove_leftover_data_checkbox": "यो एपको बाँकी प्रयोगकर्ता डेटा पनि हटाउनुहोस्",
   "network": "नेटवर्क र इन्टरनेट",
   "network_desc": "वेब ब्राउजिङ र तत्काल सन्देशदेखि नेटवर्क व्यवस्थापनसम्मका एपहरू।",
   "browsers": "वेब ब्राउजरहरू",

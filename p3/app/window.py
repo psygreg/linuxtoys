@@ -28,6 +28,7 @@ from . import (
     appstream_runner,
     installed_features,
     installed_packages,
+    flatpak_residue,
     compat,
     deepin_immutable_helper,
     dev_mode,
@@ -2891,8 +2892,30 @@ class AppWindow(
             self, self.translations, removable_script_info=remove_info
         ):
             return
+        confirmed, remove_leftover = gtk_dialogs.run_removal_confirmation_dialog(
+            self,
+            title=self.translations.get(
+                "remove_confirm_title", "Remove Installed Components?"
+            ),
+            message=self.translations.get(
+                "remove_confirm_message",
+                "LinuxToys will attempt to remove all components installed by "
+                "'{script_name}'. Do you want to continue?",
+            ).format(script_name=info.get("name", "Application")),
+            translations=self.translations,
+            confirm_label=self.translations.get("yes", "Yes"),
+            leftover_paths=flatpak_residue.residual_data_paths(info),
+            default_response=Gtk.ResponseType.CANCEL,
+        )
+        if not confirmed:
+            return
         record_id = original_record_id or info.get("_appstream_queue_record_id")
-        self._appstream_runner.enqueue_removal(info, remove_info, record_id=record_id)
+        self._appstream_runner.enqueue_removal(
+            info,
+            remove_info,
+            record_id=record_id,
+            remove_leftover_data=remove_leftover,
+        )
         app_page = self.main_stack.get_child_by_name("app_page")
         if app_page is not None and hasattr(app_page, "refresh_install_state"):
             app_page.refresh_install_state()

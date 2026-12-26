@@ -136,6 +136,34 @@ def app_data_candidates(info):
     return names
 
 
+def app_identity_names(info):
+    """Case-folded package/app identifiers that can mark this entry installed."""
+    info = info if isinstance(info, dict) else {}
+    names = set()
+
+    def add(value):
+        value = _valid_candidate(value)
+        if value:
+            names.add(value.casefold())
+            if value.endswith(".desktop"):
+                stripped = _valid_candidate(value[:-8])
+                if stripped:
+                    names.add(stripped.casefold())
+
+    for key in ("appstream_id", "id", "flatpak_id", "nix_name", "homebrew_name"):
+        add(info.get(key))
+    for key in ("package-name", "package_name", "snap_name"):
+        for raw in _flatten_strings(info.get(key)):
+            add(raw)
+    identity = flatpak_data_identity(info)
+    if identity:
+        names.add(identity.casefold())
+    for option in info.get("source_options") or ():
+        if isinstance(option, dict):
+            names.update(app_identity_names(option))
+    return names
+
+
 def _scan_direct_children(base, candidates, results):
     try:
         entries = list(os.scandir(base))
@@ -189,6 +217,115 @@ def residual_data_paths(info):
         target = flatpak_data_path(identity)
         return [target] if residual_data_present(target) else []
     return app_data_paths(info)
+
+
+def residual_data_names():
+    """Snapshot every residual name present at the expected locations.
+
+    Returns ``(flatpak_ids, name_paths)`` where ``flatpak_ids`` holds direct
+    child names of ``~/.var/app`` and ``name_paths`` maps case-folded names
+    from the standard data directories and hidden home entries to their paths.
+    """
+    home = Path.home()
+    flatpak_ids = set()
+    try:
+        entries = list(os.scandir(home / ".var" / "app"))
+    except OSError:
+        entries = []
+    for entry in entries:
+        try:
+            if entry.is_dir(follow_symlinks=False) or entry.is_symlink():
+                flatpak_ids.add(entry.name)
+        except OSError:
+            continue
+
+    name_paths = {}
+    for rel in APP_DATA_DIRS:
+        try:
+            entries = list(os.scandir(home / rel))
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if not (entry.is_dir(follow_symlinks=False) or entry.is_symlink()):
+                    continue
+            except OSError:
+                continue
+            name_paths.setdefault(entry.name.casefold(), []).append(Path(entry.path))
+
+    try:
+        entries = list(os.scandir(home))
+    except OSError:
+        entries = []
+    for entry in entries:
+        name = entry.name
+        if not name.startswith("."):
+            continue
+        stem = name[1:]
+        folded = stem.casefold()
+        if folded in RESERVED_HIDDEN_NAMES:
+            continue
+        try:
+            if not (entry.is_dir(follow_symlinks=False) or entry.is_symlink()):
+                continue
+        except OSError:
+            continue
+        name_paths.setdefault(folded, []).append(Path(entry.path))
+    return flatpak_ids, name_paths
+
+
+def leftover_data_paths(info, flatpak_ids, name_paths):
+    """Residual paths for one entry using a pre-scanned directory snapshot."""
+    info = info if isinstance(info, dict) else {}
+    identity = flatpak_data_identity(info)
+    if identity:
+        if identity not in flatpak_ids:
+            return []
+        target = flatpak_data_path(identity)
+        return [target] if residual_data_present(target) else []
+
+    candidates = app_data_candidates(info)
+    if not candidates:
+        return []
+    paths = []
+    seen = set()
+    for candidate in candidates:
+        for path in name_paths.get(candidate, ()):
+            if path in seen or not residual_data_present(path):
+                continue
+            seen.add(path)
+            paths.append(path)
+    paths.sort(key=str)
+    return paths
+
+
+def find_leftover_entries(entries, is_installed=None, names_snapshot=None):
+    """Return ``(entry, paths)`` pairs for uninstalled apps with residual data.
+
+    ``is_installed`` lets callers reject entries that are still present while
+    leaving matching rules here as the single source of truth.
+    """
+    if names_snapshot is None:
+        flatpak_ids, name_paths = residual_data_names()
+    else:
+        flatpak_ids, name_paths = names_snapshot
+    if not flatpak_ids and not name_paths:
+        return []
+    results = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        source = str(entry.get("appstream_source") or "").strip()
+        if not source and not entry.get("is_appstream_entry"):
+            continue
+        paths = leftover_data_paths(entry, flatpak_ids, name_paths)
+        if not paths:
+            continue
+        if is_installed is not None and is_installed(entry):
+            continue
+        results.append((entry, paths))
+    results.sort(key=lambda item: str(item[0].get("name") or "").casefold())
+    return results
 
 
 def residual_data_present(target):

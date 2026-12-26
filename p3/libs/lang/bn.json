@@ -485,6 +485,8 @@
   "installed_features": "ইনস্টল করা বৈশিষ্ট্য",
   "installed_features_search_placeholder": "ইনস্টল করা বৈশিষ্ট্য খুঁজুন",
   "installed_features_no_search_results": "আপনার অনুসন্ধানের সাথে মিলে যায় এমন কোনো ইনস্টল করা বৈশিষ্ট্য নেই।",
+  "installed_features_leftovers_tab": "অবশিষ্টাংশ পাওয়া গেছে",
+  "remove_leftover_data_checkbox": "এই অ্যাপের অবশিষ্ট ব্যবহারকারীর ডেটাও সরান",
   "network": "নেটওয়ার্ক ও ইন্টারনেট",
   "network_desc": "ওয়েব ব্রাউজিং ও তাৎক্ষণিক বার্তা আদান-প্রদান থেকে নেটওয়ার্ক ব্যবস্থাপনা পর্যন্ত অ্যাপ।",
   "browsers": "ওয়েব ব্রাউজার",

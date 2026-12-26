@@ -485,6 +485,8 @@
   "installed_features": "Veçoritë e instaluara",
   "installed_features_search_placeholder": "Kërko në veçoritë e instaluara",
   "installed_features_no_search_results": "Asnjë veçori e instaluar nuk përputhet me kërkimin tuaj.",
+  "installed_features_leftovers_tab": "U gjetën mbetje",
+  "remove_leftover_data_checkbox": "Hiq edhe të dhënat e mbetura të përdoruesit për këtë aplikacion",
   "network": "Rrjeti dhe interneti",
   "network_desc": "Aplikacione nga shfletimi i uebit dhe mesazhet e çastit deri te menaxhimi i rrjetit.",
   "browsers": "Shfletues uebi",

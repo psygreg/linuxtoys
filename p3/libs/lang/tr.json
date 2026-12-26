@@ -485,6 +485,8 @@
   "installed_features": "Yüklü Özellikler",
   "installed_features_search_placeholder": "Yüklü özelliklerde ara",
   "installed_features_no_search_results": "Aramanızla eşleşen yüklü özellik yok.",
+  "installed_features_leftovers_tab": "Kalıntılar bulundu",
+  "remove_leftover_data_checkbox": "Bu uygulamanın kalan kullanıcı verilerini de kaldır",
   "network": "Ağ ve İnternet",
   "network_desc": "Web'de gezinme ve anlık mesajlaşmadan ağ yönetimine kadar uygulamalar.",
   "browsers": "Web Tarayıcıları",

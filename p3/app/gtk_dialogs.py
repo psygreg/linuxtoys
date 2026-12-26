@@ -75,6 +75,73 @@ def run_message_dialog(
     finally:
         dialog.destroy()
 
+def run_removal_confirmation_dialog(
+    parent: Optional[Gtk.Widget],
+    *,
+    title: str,
+    message: str,
+    translations: Optional[dict] = None,
+    confirm_label: Optional[str] = None,
+    leftover_paths: Optional[Iterable] = None,
+    default_response: Optional[Gtk.ResponseType] = None,
+):
+    """Confirm a removal and optionally include the app's leftover user data.
+
+    Returns ``(confirmed, remove_leftover)``. The leftover checkbox only
+    appears when ``leftover_paths`` has entries.
+    """
+    t = translations or {}
+    parent_window = get_toplevel_window(parent) if parent else None
+    if parent_window is None:
+        application = Gtk.Application.get_default()
+        if application is not None:
+            parent_window = application.get_active_window()
+
+    kwargs = {
+        "flags": 0,
+        "message_type": Gtk.MessageType.WARNING,
+        "buttons": Gtk.ButtonsType.NONE,
+        "text": title,
+        "modal": True,
+    }
+    if parent_window is not None:
+        kwargs["transient_for"] = parent_window
+    dialog = Gtk.MessageDialog(**kwargs)
+    dialog.format_secondary_text(message)
+    dialog.add_button(t.get("cancel_btn_label", "Cancel"), Gtk.ResponseType.CANCEL)
+    dialog.add_button(
+        confirm_label or t.get("yes", "Yes"), Gtk.ResponseType.YES
+    )
+    dialog.set_default_response(
+        default_response if default_response is not None else Gtk.ResponseType.CANCEL
+    )
+
+    checkbox = None
+    paths = [str(path) for path in (leftover_paths or ())]
+    if paths:
+        checkbox = Gtk.CheckButton.new_with_label(
+            t.get(
+                "remove_leftover_data_checkbox",
+                "Also remove leftover user data for this app",
+            )
+        )
+        checkbox.set_tooltip_text("\n".join(paths))
+        checkbox.set_margin_start(12)
+        checkbox.set_margin_end(12)
+        checkbox.set_margin_bottom(8)
+        checkbox.show_all()
+        dialog.get_content_area().pack_start(checkbox, False, False, 0)
+
+    try:
+        response = dialog.run()
+        return (
+            response == Gtk.ResponseType.YES,
+            bool(checkbox is not None and checkbox.get_active()),
+        )
+    finally:
+        dialog.destroy()
+
+
 def run_version_gate_dialog(
     parent: Optional[Gtk.Widget],
     *,

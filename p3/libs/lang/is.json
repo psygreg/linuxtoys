@@ -485,6 +485,8 @@
   "installed_features": "Uppsettir eiginleikar",
   "installed_features_search_placeholder": "Leita í uppsettum eiginleikum",
   "installed_features_no_search_results": "Engir uppsettir eiginleikar passa við leitina þína.",
+  "installed_features_leftovers_tab": "Afgangar fundust",
+  "remove_leftover_data_checkbox": "Fjarlægja einnig afgangs notendagögn fyrir þetta forrit",
   "network": "Netkerfi og internet",
   "network_desc": "Forrit fyrir allt frá vafri og spjallskilaboðum til netkerfisstjórnunar.",
   "browsers": "Vafrar",

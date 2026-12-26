@@ -485,6 +485,8 @@
   "installed_features": "Recursos Instalados",
   "installed_features_search_placeholder": "Pesquisar recursos instalados",
   "installed_features_no_search_results": "Nenhum recurso instalado corresponde à sua pesquisa.",
+  "installed_features_leftovers_tab": "Resíduos encontrados",
+  "remove_leftover_data_checkbox": "Remover também os dados de usuário restantes deste aplicativo",
   "network": "Rede e Internet",
   "network_desc": "Aplicativos desde navegação na web e mensagens instantâneas até gerenciamento de redes.",
   "browsers": "Navegadores Web",
