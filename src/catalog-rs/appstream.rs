@@ -3677,18 +3677,30 @@ fn normalize_source_filter(values: Vec<String>) -> std::collections::HashSet<Str
         .collect()
 }
 
+fn entry_available_sources(entry: &RuntimeAppStreamEntry) -> Vec<&str> {
+    let mut sources = vec![entry.source.as_str()];
+    for descriptor in &entry.install_descriptors {
+        if let Some(source) = descriptor.get("appstream_source").and_then(Value::as_str) {
+            if !source.is_empty() && !sources.contains(&source) {
+                sources.push(source);
+            }
+        }
+    }
+    sources
+}
+
 fn source_filter_allows(
     entry: &RuntimeAppStreamEntry,
     source: &str,
     included: &std::collections::HashSet<String>,
     excluded: &std::collections::HashSet<String>,
 ) -> bool {
+    let sources = entry_available_sources(entry);
     let matches = |token: &str| {
         if token == "native" {
-            entry.native_available
-        } else {
-            entry.source == token
+            return entry.native_available;
         }
+        sources.iter().any(|candidate| *candidate == token)
     };
     if !source.is_empty() && !matches(source) {
         return false;
@@ -3696,7 +3708,15 @@ fn source_filter_allows(
     if !included.is_empty() && !included.iter().any(|token| matches(token)) {
         return false;
     }
-    if excluded.iter().any(|token| matches(token)) {
+    // A merged card keeps one selected source (the install target) while its
+    // `source_options` expose every provider the app is available from. Only
+    // hide it as an Other Package when all of its sources are excluded, so a
+    // Nix-selected card with a Flatpak option still matches standard searches.
+    if !excluded.is_empty()
+        && !sources
+            .iter()
+            .any(|candidate| !excluded.contains(*candidate))
+    {
         return false;
     }
     true
@@ -7161,6 +7181,29 @@ mod appstream_search_tests {
         let single = normalize_source_filter(vec!["homebrew".into()]);
         assert!(source_filter_allows(&brew, "homebrew", &single, &empty));
         assert!(!source_filter_allows(&nix, "homebrew", &single, &empty));
+    }
+
+    #[test]
+    fn source_filters_match_merged_source_options() {
+        let merged = runtime(serde_json::json!({
+            "name": "Vintage Story",
+            "appstream_source": "nix",
+            "source_options": [
+                {"appstream_source": "flatpak", "id": "at.vintagestory.VintageStory"},
+            ],
+        }));
+        let empty = std::collections::HashSet::new();
+
+        let excluded = normalize_source_filter(vec!["nix".into(), "homebrew".into(), "aur".into()]);
+        assert!(source_filter_allows(&merged, "", &empty, &excluded));
+
+        let included = normalize_source_filter(vec!["nix".into()]);
+        assert!(source_filter_allows(&merged, "", &included, &empty));
+
+        let flatpak = normalize_source_filter(vec!["flatpak".into()]);
+        assert!(source_filter_allows(&merged, "flatpak", &empty, &empty));
+        assert!(source_filter_allows(&merged, "flatpak", &flatpak, &empty));
+        assert!(!source_filter_allows(&merged, "native", &flatpak, &empty));
     }
 
     fn native_xml_fixture() -> serde_json::Map<String, Value> {

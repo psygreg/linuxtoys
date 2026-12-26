@@ -768,22 +768,40 @@ def search_appstream_entries(query, translations=None, translated_new="new", tra
     excluded.update(
         name.casefold() for name in nix_services.unavailable_service_attrs()
     )
-    included_sources = tuple(
+    included_sources = {
         str(source or "").strip().casefold()
         for source in (included_sources or ())
         if str(source or "").strip()
-    )
-    excluded_sources = tuple(
+    }
+    excluded_sources = {
         str(source or "").strip().casefold()
         for source in (excluded_sources or ())
         if str(source or "").strip()
-    )
+    }
+
+    def entry_sources(info):
+        candidates = [info]
+        options = info.get("source_options")
+        if isinstance(options, (list, tuple)):
+            candidates.extend(
+                option for option in options if isinstance(option, dict)
+            )
+        sources = {
+            str(
+                candidate.get("appstream_source")
+                or candidate.get("source")
+                or ""
+            ).strip().casefold()
+            for candidate in candidates
+        }
+        sources.discard("")
+        return sources
 
     def source_allowed(info):
-        source = str(info.get("appstream_source") or info.get("source") or "").strip().casefold()
-        if included_sources and source not in included_sources:
+        sources = entry_sources(info)
+        if included_sources and not (sources & included_sources):
             return False
-        if source and source in excluded_sources:
+        if excluded_sources and sources and sources <= excluded_sources:
             return False
         return True
 
