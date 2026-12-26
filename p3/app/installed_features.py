@@ -127,11 +127,18 @@ class InstalledFeaturesView(Gtk.Box):
         for child in self._tab_switcher.get_children():
             child.set_hexpand(True)
             child.set_halign(Gtk.Align.FILL)
-        self._tab_switcher.set_no_show_all(True)
-        self._tab_switcher.hide()
+
+        self._tab_revealer = Gtk.Revealer()
+        self._tab_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_UP)
+        self._tab_revealer.set_transition_duration(180)
+        self._tab_revealer.set_halign(Gtk.Align.FILL)
+        self._tab_revealer.set_hexpand(True)
+        self._tab_revealer.set_reveal_child(False)
+        self._tab_revealer.add(self._tab_switcher)
+        self._leftover_tab_revealed = False
 
         self.pack_start(self._tab_stack, True, True, 0)
-        self.pack_end(self._tab_switcher, False, False, 0)
+        self.pack_end(self._tab_revealer, False, False, 0)
         self._tab_stack.connect("notify::visible-child", self._on_tab_changed)
         self.refresh()
 
@@ -308,6 +315,31 @@ class InstalledFeaturesView(Gtk.Box):
                     results = []
                 else:
                     installed_names = installed_packages.installed_identity_names()
+                    executable_names = installed_packages.installed_executable_names()
+                    provides_cache = {}
+
+                    def is_installed(entry):
+                        if (
+                            installed_packages.installed_source(
+                                entry, executed_names
+                            )
+                            is not None
+                        ):
+                            return True
+                        identity_names = flatpak_residue.app_identity_names(entry)
+                        if identity_names & installed_names:
+                            return True
+                        if identity_names & executable_names:
+                            return True
+                        cache_key = frozenset(identity_names)
+                        provided = provides_cache.get(cache_key)
+                        if provided is None:
+                            provided = bool(
+                                installed_packages.native_provides(identity_names)
+                            )
+                            provides_cache[cache_key] = provided
+                        return provided
+
                     scripts_dir, curated, category_paths = parser.appstream_context(
                         translations, curated=True
                     )
@@ -316,9 +348,7 @@ class InstalledFeaturesView(Gtk.Box):
                     )
                     results = flatpak_residue.find_leftover_entries(
                         candidates,
-                        is_installed=lambda entry: is_installed(
-                            entry, installed_names
-                        ),
+                        is_installed=is_installed,
                         names_snapshot=(flatpak_ids, name_paths),
                     )
             except Exception:
@@ -353,21 +383,29 @@ class InstalledFeaturesView(Gtk.Box):
 
         was_leftovers = self._active_tab == "leftovers"
         if keyed:
-            if not self._tab_switcher.get_visible():
-                self._tab_switcher.set_no_show_all(False)
-                self._tab_switcher.show_all()
+            self._show_leftover_tab()
         else:
             self._hide_leftover_tab()
         if was_leftovers or self._active_tab == "leftovers":
             self._render_entries()
         return False
 
+    def _show_leftover_tab(self):
+        if self._leftover_tab_revealed:
+            return
+        self._leftover_tab_revealed = True
+        self._tab_revealer.set_no_show_all(False)
+        self._tab_revealer.show_all()
+        self._tab_revealer.set_reveal_child(True)
+
     def _hide_leftover_tab(self):
         if self._active_tab == "leftovers":
             self._active_tab = "installed"
             self._tab_stack.set_visible_child_name("installed")
-        self._tab_switcher.hide()
-        self._tab_switcher.set_no_show_all(True)
+        if not self._leftover_tab_revealed:
+            return
+        self._leftover_tab_revealed = False
+        self._tab_revealer.set_reveal_child(False)
 
     def _render_entries(self):
         """Render the complete list or the rows matching the active filter."""

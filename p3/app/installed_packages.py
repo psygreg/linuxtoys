@@ -194,6 +194,21 @@ def _collect_native(manager):
     return set()
 
 
+def _run_status(cmd, timeout=30):
+    try:
+        result = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=False,
+            timeout=timeout,
+        )
+        return result.returncode, result.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return 1, ""
+
+
 def _native_universe(manager):
     """Return every installed native package name, including base image packages."""
     if manager == "pacman":
@@ -205,6 +220,80 @@ def _native_universe(manager):
     else:
         return set()
     return {line.strip() for line in output.splitlines() if line.strip()}
+
+
+def _extra_bin_dirs():
+    home = os.path.expanduser("~")
+    return (
+        f"{home}/.local/bin",
+        f"{home}/bin",
+        f"{home}/.bun/bin",
+        f"{home}/.nix-profile/bin",
+        "/nix/var/nix/profiles/default/bin",
+        "/home/linuxbrew/.linuxbrew/bin",
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "/usr/local/sbin",
+        "/usr/bin",
+        "/usr/sbin",
+        "/bin",
+        "/sbin",
+    )
+
+
+def installed_executable_names():
+    """Return case-folded executable names found on PATH and common bin dirs."""
+    dirs = []
+    for raw in (
+        *os.environ.get("PATH", "").split(os.pathsep),
+        *_extra_bin_dirs(),
+    ):
+        if raw and raw not in dirs:
+            dirs.append(raw)
+    names = set()
+    for directory in dirs:
+        try:
+            entries = list(os.scandir(directory))
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if entry.is_file(follow_symlinks=True) and os.access(
+                    entry.path, os.X_OK
+                ):
+                    names.add(entry.name.casefold())
+            except OSError:
+                continue
+    return names
+
+
+def native_provides(names):
+    """Return the subset of names provided by installed system packages."""
+    candidates = {
+        str(name).strip().casefold() for name in names if str(name).strip()
+    }
+    if not candidates:
+        return set()
+    manager = _manager()
+    found = set()
+    for name in sorted(candidates):
+        if manager in ("dnf", "zypper", "rpm-ostree"):
+            code, output = _run_status(["rpm", "-q", "--whatprovides", name])
+            if code == 0 and output.strip():
+                found.add(name)
+        elif manager == "apt":
+            code, output = _run_status(
+                ["dpkg-query", "-W", "-f=${Status}", name]
+            )
+            if code == 0 and "install ok installed" in output:
+                found.add(name)
+        elif manager == "pacman":
+            code, output = _run_status(["pacman", "-Q", name])
+            if code == 0 and output.strip():
+                found.add(name)
+        else:
+            break
+    return found
 
 
 def installed_identity_names():
