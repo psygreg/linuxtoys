@@ -100,10 +100,11 @@ _SYSTEM_DATA_FEATURES = (
     (("qalculate",), ("qalculate",), ("qalculate-qt", "qalculate-gtk")),
     (("obexd",), ("bluetooth",), ("obexd", "bluetoothd")),
     (("ibus",), ("ibus-1.0",), ("ibus-daemon",)),
-    (("jna",), ("jnidispatch",), ("java",)),
 )
-# WINE/Proton create and rely on ~/.mono too; never offer it for cleanup.
-ALWAYS_PROTECTED_DATA_NAMES = frozenset({"mono"})
+# WINE/Proton create and rely on ~/.mono too, Java software uses JNA
+# caches, and Intel's ice Ethernet driver stores data under ~/.local/share/ice;
+# never offer these for cleanup.
+ALWAYS_PROTECTED_DATA_NAMES = frozenset({"mono", "jna", "ice"})
 
 
 def protected_system_data_names():
