@@ -3322,6 +3322,83 @@ class AppWindow(
         elif kind == "appstream_queue":
             self._open_appstream_queue()
 
+    def _on_utility_full_view_layout_eligible(self, kind):
+        """Promote a full utility page into the right overlay when it fits."""
+        if self._utility_sidebar_is_open():
+            return False
+        if self.main_stack.get_visible_child_name() != kind:
+            return False
+        attr = (
+            "_installed_features_prev"
+            if kind == "installed_features"
+            else "_appstream_queue_prev"
+        )
+        prev = getattr(self, attr, None)
+        if not isinstance(prev, dict) or prev.get("child") is None:
+            return False
+        view = self.main_stack.get_child_by_name(kind)
+        if view is None:
+            return False
+        origin_child = prev["child"]
+
+        old_transition = self.main_stack.get_transition_type()
+        self.main_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        try:
+            self.main_stack.set_visible_child(origin_child)
+            self.header_bar.props.title = prev.get("title") or "LinuxToys"
+            if prev.get("header_visible"):
+                self.header_widget.show()
+            else:
+                self.header_widget.hide()
+            self.reveal.set_reveal_child(bool(prev.get("footer_revealed")))
+            if prev.get("back_visible"):
+                self.back_button.show()
+            else:
+                self.back_button.hide()
+            gui_rs.stack_remove_child(self.main_stack, view, destroy=False)
+            other_kind = (
+                "appstream_queue" if kind == "installed_features"
+                else "installed_features"
+            )
+            stale = self.main_stack.get_child_by_name(other_kind)
+            if stale is not None and stale is not origin_child:
+                gui_rs.stack_remove_child(self.main_stack, stale, destroy=True)
+                other_attr = (
+                    "_appstream_queue_prev"
+                    if other_kind == "appstream_queue"
+                    else "_installed_features_prev"
+                )
+                setattr(self, other_attr, None)
+        finally:
+            self.main_stack.set_transition_type(old_transition)
+        setattr(self, attr, None)
+
+        if self._show_utility_sidebar(kind, view):
+            if kind == "installed_features":
+                self._sync_search_placeholder()
+            return True
+
+        # Restore the full page if the sidebar geometry changed between the
+        # eligibility probe and this callback.
+        try:
+            self.main_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+            gui_rs.stack_attach_child(
+                self.main_stack, view, kind, make_visible=True
+            )
+        finally:
+            self.main_stack.set_transition_type(old_transition)
+        view.show_all()
+        self.header_widget.hide()
+        self.reveal.set_reveal_child(False)
+        self.back_button.show()
+        title = self.translations.get(
+            "installed_features" if kind == "installed_features" else "installation_queue",
+            "Installed Features" if kind == "installed_features" else "Installation Queue",
+        )
+        self.header_bar.props.title = f"LinuxToys: {title}"
+        setattr(self, attr, prev)
+        return False
+
     def _reload_utility_sidebar_for_language(self):
         kind = self._utility_sidebar_active_kind()
         if kind == "appstream_queue":
