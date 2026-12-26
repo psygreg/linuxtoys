@@ -3549,16 +3549,32 @@ fuse2_deb_update () {
 
 # Integrate an AppImage desktop entry using metadata extracted from the file
 # itself; when extraction is unavailable or unusable, use the catalog-backed
-# desktop_shortcut. Args: absolute AppImage path, app id (empty -> basename).
+# desktop_shortcut. Args: absolute AppImage path, app id (empty -> basename),
+# optional pre-created launcher path.
+_pkg_appimage_launcher () {
+    local appimage="${1:-}" safe_id="${2:-}"
+    [[ -n "$appimage" && "$appimage" == /* ]] || return 1
+    [[ -f "$SCRIPT_DIR/app/appimage_shortcut.py" ]] || return 1
+    python3 "$SCRIPT_DIR/app/appimage_shortcut.py" create "$appimage" "$safe_id" 2>/dev/null
+}
+
 _pkg_appimage_desktop_shortcut () {
     local appimage="${1:-}"
     local safe_id="${2:-}"
+    local launcher="${3:-}"
     [[ -n "$appimage" && "$appimage" == /* ]] || return 1
 
     safe_id="${safe_id,,}"
     [[ -n "$safe_id" ]] || safe_id="${appimage##*/}"
     safe_id=$(printf '%s' "$safe_id" | tr -cs 'a-z0-9._-' '-' | sed 's/^-*//; s/-*$//')
     [[ -n "$safe_id" ]] || safe_id="application"
+
+    if [[ -z "$launcher" ]]; then
+        launcher=$(_pkg_appimage_launcher "$appimage" "$safe_id") || launcher=""
+    fi
+    if [[ -z "$launcher" || ! -x "$launcher" ]]; then
+        launcher=""
+    fi
 
     local icon_dir="$HOME/.local/share/linuxtoys/icons/$safe_id"
     mkdir -p -- "$icon_dir" || return 1
@@ -3588,7 +3604,16 @@ _pkg_appimage_desktop_shortcut () {
         mkdir -p -- "$HOME/.local/share/applications" 2>/dev/null; then
         desktop_tmp="${desktop_file%.desktop}.tmp.$$.desktop"
         if cp -f -- "$meta_desktop" "$desktop_tmp" 2>/dev/null &&
-            chmod 0644 -- "$desktop_tmp" 2>/dev/null &&
+            chmod 0644 -- "$desktop_tmp" 2>/dev/null; then
+            if [[ -n "$launcher" ]] &&
+                ! python3 "$SCRIPT_DIR/app/appimage_shortcut.py" \
+                    rewrite-desktop "$desktop_tmp" "$appimage" "$launcher" >/dev/null 2>&1; then
+                # Leave the direct AppImage path if the extracted entry could not
+                # be rewritten; desktop-file-validate below decides acceptance.
+                true
+            fi
+        fi
+        if [[ -f "$desktop_tmp" ]] &&
             { ! command -v desktop-file-validate >/dev/null 2>&1 ||
               desktop-file-validate "$desktop_tmp" >/dev/null 2>&1; }; then
             mv -f -- "$desktop_tmp" "$desktop_file" && installed=1
@@ -3610,7 +3635,10 @@ _pkg_appimage_desktop_shortcut () {
 
     # Legacy path: catalog-supplied name/description/icon, including remote
     # icon downloads. desktop_shortcut requires a non-empty app identity.
-    if [[ -n "${LINUXTOYS_APP_ID:-}" ]]; then
+    if [[ -n "$launcher" ]]; then
+        ( export LINUXTOYS_APP_ID="${LINUXTOYS_APP_ID:-$safe_id}"
+          desktop_shortcut --class "${appimage##*/}" "\"$launcher\"" )
+    elif [[ -n "${LINUXTOYS_APP_ID:-}" ]]; then
         desktop_shortcut "\"$appimage\""
     else
         ( export LINUXTOYS_APP_ID="$safe_id"; desktop_shortcut "\"$appimage\"" )
@@ -3881,7 +3909,7 @@ pkg_appimage () {
     for appimage_file in "$@"; do
         [[ -f "$appimage_file" ]] || fatal "AppImage file not found: $appimage_file"
 
-        local appimage_basename target_appimage
+        local appimage_basename target_appimage appimage_launcher
         appimage_basename="$(basename -- "$appimage_file")"
         target_appimage="$HOME/AppImages/$appimage_basename"
 
@@ -3889,10 +3917,11 @@ pkg_appimage () {
         cp -f -- "$appimage_file" "$target_appimage" || fatal "Failed to copy AppImage: $appimage_basename"
         chmod +x -- "$target_appimage" || fatal "Failed to make AppImage executable: $appimage_basename"
 
-        # Keep the desktop launcher bound to the AppImage's absolute path, while
-        # exposing a stable LinuxToys app-ID command through ~/.local/bin.
-        path_link --useappid "$target_appimage"
-        _pkg_appimage_desktop_shortcut "$target_appimage" "${LINUXTOYS_APP_ID:-}"
+        # The launcher resolves a newer versioned filename after the app
+        # self-updates; fall back to the AppImage itself when unavailable.
+        appimage_launcher=$(_pkg_appimage_launcher "$target_appimage" "${LINUXTOYS_APP_ID:-}") || appimage_launcher=""
+        path_link --useappid "${appimage_launcher:-$target_appimage}"
+        _pkg_appimage_desktop_shortcut "$target_appimage" "${LINUXTOYS_APP_ID:-}" "$appimage_launcher"
         _append_transmap "appimage $appimage_basename"
     done
 
@@ -3917,14 +3946,34 @@ _pkg_appimage_cleanup_artifacts () {
     appimage_file="${appimage_file##*/}"
     local target_path="$HOME/AppImages/$appimage_file"
 
-    # PATH links point directly at the AppImage (path_link --useappid).
+    local -a _launchers=() _launcher_paths=()
+    if [[ -f "$SCRIPT_DIR/app/appimage_shortcut.py" ]]; then
+        local _launcher_line
+        while IFS= read -r _launcher_line; do
+            [[ -n "$_launcher_line" ]] || continue
+            _launchers+=("$_launcher_line")
+            _launcher_paths+=("$(readlink -f -- "$_launcher_line" 2>/dev/null || printf '%s' "$_launcher_line")")
+        done < <(python3 "$SCRIPT_DIR/app/appimage_shortcut.py" find-launchers "$target_path" 2>/dev/null || true)
+    fi
+
+    # PATH links point at the AppImage or its LinuxToys launcher.
     if [[ -d "$HOME/.local/bin" ]]; then
         local link_path link_target
         for link_path in "$HOME/.local/bin"/*; do
             [[ -L "$link_path" ]] || continue
             link_target=$(readlink -f -- "$link_path" 2>/dev/null) || continue
-            [[ "$link_target" == "$target_path" ]] || continue
-            rm -f -- "$link_path" 2>/dev/null || true
+            if [[ "$link_target" == "$target_path" ]]; then
+                rm -f -- "$link_path" 2>/dev/null || true
+                continue
+            fi
+            local _launcher_hit=0 _launcher_path
+            for _launcher_path in "${_launcher_paths[@]}"; do
+                if [[ "$link_target" == "$_launcher_path" ]]; then
+                    _launcher_hit=1
+                    break
+                fi
+            done
+            [[ $_launcher_hit -eq 1 ]] && rm -f -- "$link_path" 2>/dev/null || true
         done
     fi
 
@@ -3938,9 +3987,22 @@ _pkg_appimage_cleanup_artifacts () {
             # the absolute AppImage path is unique to this one target. The
             # exact-name suffix also covers Gear Lever's own integrations:
             # its AppImage folder is a user setting (e.g. ~/Appimages), so
-            # the canonical ~/AppImages path does not always exist.
-            [[ "$exec_line" == *"$target_path"* ||
-               "$exec_line" == *"/$appimage_file"* ]] || continue
+            # the canonical ~/AppImages path does not always exist. Launchers
+            # written by LinuxToys point at a stable path that is not named
+            # after the AppImage, so match those explicitly too.
+            local _desktop_hit=0 _launcher_path
+            if [[ "$exec_line" == *"$target_path"* ||
+                  "$exec_line" == *"/$appimage_file"* ]]; then
+                _desktop_hit=1
+            else
+                for _launcher_path in "${_launchers[@]}"; do
+                    if [[ "$exec_line" == *"$_launcher_path"* ]]; then
+                        _desktop_hit=1
+                        break
+                    fi
+                done
+            fi
+            [[ $_desktop_hit -eq 1 ]] || continue
 
             # Integrated icons live under a dedicated per-app directory (now
             # nested one level below ~/.local/share/linuxtoys/icons); dropping
@@ -3962,6 +4024,11 @@ _pkg_appimage_cleanup_artifacts () {
             fi
         done
     fi
+
+    local _launcher_path
+    for _launcher_path in "${_launchers[@]}"; do
+        rm -f -- "$_launcher_path" "${_launcher_path}.original" 2>/dev/null || true
+    done
     return 0
 }
 
@@ -4045,6 +4112,17 @@ pkg_appimage_rm () {
         # at all, find's nonzero status must not trip set -eo pipefail and
         # abort the uninstall script mid-removal.
         local _resolved
+        # A self-update may have replaced the versioned filename with a newer
+        # sibling; resolve it through the shared AppImage family matcher before
+        # falling back to exact-name searches.
+        if [[ -f "$SCRIPT_DIR/app/appimage_shortcut.py" && -d "$HOME/AppImages" ]]; then
+            _resolved=$(python3 "$SCRIPT_DIR/app/appimage_shortcut.py" resolve "$HOME/AppImages/$appimage_file" 2>/dev/null || true)
+            if [[ -n "$_resolved" && -f "$_resolved" ]]; then
+                _targets+=("$_resolved")
+                _names+=("$appimage_file")
+                continue
+            fi
+        fi
         _resolved=$(
             find "$HOME/AppImages" -maxdepth 1 -type f \
                 \( -iname '*.appimage' -o -iname '*.AppImage' \) \

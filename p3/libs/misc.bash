@@ -583,6 +583,13 @@ _desktop_launcher_is_orphan() {
 cleanup_orphan_desktops() {
     [ "$(id -u)" -ne 0 ] || return 0
 
+    # Heal AppImage shortcuts whose versioned target changed after a
+    # self-update before checking for genuine orphans.
+    if [[ -n "${SCRIPT_DIR:-}" && -f "$SCRIPT_DIR/app/appimage_shortcut.py" ]] &&
+        command -v python3 >/dev/null 2>&1; then
+        python3 "$SCRIPT_DIR/app/appimage_shortcut.py" repair >/dev/null 2>&1 || true
+    fi
+
     local applications_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
     [[ -d "$applications_dir" ]] || return 0
 

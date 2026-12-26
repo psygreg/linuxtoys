@@ -197,6 +197,15 @@ if __name__ == "__main__":
         print("The installation may be corrupted or incomplete.")
         sys.exit(1)
 
+    # Heal AppImage menu shortcuts whose versioned target was replaced by a
+    # self-update. Best-effort and off the startup path.
+    try:
+        from app.appimage_shortcut import repair_in_background
+
+        repair_in_background()
+    except Exception:
+        pass
+
     # --- DEVELOPER MODE BANNER ---
     try:
         from app.dev_mode import print_dev_mode_banner
