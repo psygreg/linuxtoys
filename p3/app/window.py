@@ -11,6 +11,7 @@ import time
 from . import (
     architecture,
     appstream_cache,
+    desktop_launch,
     disk_space,
     homebrew_catalog,
     native_catalog,
@@ -2923,37 +2924,14 @@ class AppWindow(
     @staticmethod
     def _appstream_desktop_app(info):
         """Resolve an installed AppStream entry to a desktop application."""
-        if not info or not info.get("is_appstream_entry"):
-            return None
-        installed_info = installed_packages.installed_source(info)
-        if installed_info is not None:
-            info = installed_info
-        desktop_id = str(info.get("appstream_launchable", "") or "").strip()
-        if not desktop_id:
-            return None
-        try:
-            return Gio.DesktopAppInfo.new(desktop_id)
-        except (TypeError, AttributeError):
-            return None
+        return desktop_launch.resolve_desktop_app(info)
 
     def _can_launch_appstream_app(self, info):
         return self._appstream_desktop_app(info) is not None
 
     def _launch_appstream_app(self, info):
         """Launch an AppStream application's installed desktop entry."""
-        app = self._appstream_desktop_app(info)
-        if app is None:
-            return False
-        try:
-            app.launch([], None)
-            return True
-        except GLib.Error as exc:
-            logger.warning(
-                "Unable to launch AppStream application %s: %s",
-                info.get("appstream_id") or info.get("name") or "",
-                exc,
-            )
-            return False
+        return desktop_launch.launch_app(info)
 
     def _get_appstream_install_state(self, info):
         """Resolve AppStream page state from this session first, then the registry."""
