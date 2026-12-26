@@ -24,6 +24,7 @@ drifts apart:
   left on the boundary is unlinked. Nothing outside it is ever touched.
 """
 
+import ctypes.util
 import os
 import re
 import shutil
@@ -81,6 +82,56 @@ APP_DATA_DIRS = (".config", ".cache", ".local/share")
 RESERVED_HIDDEN_NAMES = frozenset(
     {"config", "cache", "local", "var", "ssh", "gnupg", "dbus", "fonts"}
 )
+
+# Shared service/runtime data directories look like app data by name but belong
+# to system components that may still be installed without a matching app
+# entry. Only expose them for cleanup when the owning components are gone.
+_SYSTEM_DATA_FEATURES = (
+    (
+        ("pulse", "pulseaudio"),
+        ("pulse", "pulse-simple"),
+        ("pulseaudio", "pipewire-pulse", "pactl"),
+    ),
+    (("pipewire",), ("pipewire-0.3",), ("pipewire", "pipewire-pulse")),
+    (("dconf",), ("dconf", "gio-2.0"), ()),
+    (("fontconfig",), ("fontconfig",), ()),
+    (("systemd",), ("systemd",), ()),
+    (("qtvirtualkeyboard",), ("Qt6VirtualKeyboard", "Qt5VirtualKeyboard"), ()),
+    (("qalculate",), ("qalculate",), ("qalculate-qt", "qalculate-gtk")),
+    (("obexd",), ("bluetooth",), ("obexd", "bluetoothd")),
+    (("ibus",), ("ibus-1.0",), ("ibus-daemon",)),
+    (("jna",), ("jnidispatch",), ("java",)),
+)
+# WINE/Proton create and rely on ~/.mono too; never offer it for cleanup.
+ALWAYS_PROTECTED_DATA_NAMES = frozenset({"mono"})
+
+
+def protected_system_data_names():
+    """Return data-directory names owned by still-present system features."""
+    protected = set(ALWAYS_PROTECTED_DATA_NAMES)
+    for names, libraries, commands in _SYSTEM_DATA_FEATURES:
+        present = False
+        for library in libraries:
+            try:
+                if ctypes.util.find_library(library):
+                    present = True
+                    break
+            except Exception:
+                continue
+        if not present:
+            present = any(shutil.which(command) for command in commands)
+        if present:
+            protected.update(names)
+    return protected
+
+
+def _is_protected_system_path(path, protected_names):
+    if not protected_names:
+        return False
+    name = path.name
+    if name.startswith("."):
+        name = name[1:]
+    return name.casefold() in protected_names
 
 
 def _valid_candidate(value):
@@ -206,7 +257,11 @@ def app_data_paths(info):
         except OSError:
             continue
     results.sort(key=str)
-    return results
+    protected = protected_system_data_names()
+    return [
+        path for path in results
+        if not _is_protected_system_path(path, protected)
+    ]
 
 
 def residual_data_paths(info):
@@ -215,7 +270,11 @@ def residual_data_paths(info):
     identity = flatpak_data_identity(info)
     if identity:
         target = flatpak_data_path(identity)
-        return [target] if residual_data_present(target) else []
+        if not residual_data_present(target):
+            return []
+        if _is_protected_system_path(target, protected_system_data_names()):
+            return []
+        return [target]
     return app_data_paths(info)
 
 
@@ -274,15 +333,21 @@ def residual_data_names():
     return flatpak_ids, name_paths
 
 
-def leftover_data_paths(info, flatpak_ids, name_paths):
+def leftover_data_paths(info, flatpak_ids, name_paths, protected_names=None):
     """Residual paths for one entry using a pre-scanned directory snapshot."""
     info = info if isinstance(info, dict) else {}
+    if protected_names is None:
+        protected_names = protected_system_data_names()
     identity = flatpak_data_identity(info)
     if identity:
         if identity not in flatpak_ids:
             return []
         target = flatpak_data_path(identity)
-        return [target] if residual_data_present(target) else []
+        if not residual_data_present(target):
+            return []
+        if _is_protected_system_path(target, protected_names):
+            return []
+        return [target]
 
     candidates = app_data_candidates(info)
     if not candidates:
@@ -292,6 +357,8 @@ def leftover_data_paths(info, flatpak_ids, name_paths):
     for candidate in candidates:
         for path in name_paths.get(candidate, ()):
             if path in seen or not residual_data_present(path):
+                continue
+            if _is_protected_system_path(path, protected_names):
                 continue
             seen.add(path)
             paths.append(path)
@@ -311,6 +378,7 @@ def find_leftover_entries(entries, is_installed=None, names_snapshot=None):
         flatpak_ids, name_paths = names_snapshot
     if not flatpak_ids and not name_paths:
         return []
+    protected_names = protected_system_data_names()
     results = []
     for entry in entries:
         if not isinstance(entry, dict):
@@ -318,7 +386,9 @@ def find_leftover_entries(entries, is_installed=None, names_snapshot=None):
         source = str(entry.get("appstream_source") or "").strip()
         if not source and not entry.get("is_appstream_entry"):
             continue
-        paths = leftover_data_paths(entry, flatpak_ids, name_paths)
+        paths = leftover_data_paths(
+            entry, flatpak_ids, name_paths, protected_names=protected_names
+        )
         if not paths:
             continue
         if is_installed is not None and is_installed(entry):
