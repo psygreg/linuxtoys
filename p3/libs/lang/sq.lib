@@ -311,3 +311,5 @@ _eac2_err_ublue_install="Instalimi i drejtuesit Universal Blue NVIDIA dështoi. 
 _eac2_err_ublue_verify="Drejtuesi i instaluar Universal Blue NVIDIA nuk kaloi verifikimin. Kernelit të mëparshëm iu ruajt si hyrje standarde për nisje."
 _eac2_report_ublue_key_pending="U kërkua regjistrimi i çelësit të drejtuesit Universal Blue NVIDIA. Rinisni, regjistroni çelësin në MOK Manager me fjalëkalimin 'universalblue', më pas ekzekutoni përsëri këtë skript për të instaluar drejtuesin e nënshkruar."
 _eac2_report_ublue_pending="Drejtuesi i nënshkruar Universal Blue NVIDIA është instaluar për nisjen e ardhshme. Rinisni, më pas ekzekutoni përsëri këtë skript për verifikim. Ekzekutoni përsëri skriptin pas përditësimeve të kernelit Fedora."
+nv_gpu_unsupported="Nuk u gjet asnjë GPU Nvidia e mbështetur në sistemin tuaj."
+nv_driver_unavailable="Drajveri Nvidia që kërkon GPU-ja juaj nuk ofrohet për shpërndarjen tuaj."

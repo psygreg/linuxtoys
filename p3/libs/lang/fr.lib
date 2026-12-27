@@ -311,3 +311,5 @@ _eac2_err_ublue_install="L'installation du pilote Universal Blue NVIDIA a échou
 _eac2_err_ublue_verify="Le pilote Universal Blue NVIDIA installé n'a pas passé la vérification. Le noyau précédent a été conservé comme entrée de démarrage par défaut."
 _eac2_report_ublue_key_pending="L'enrôlement de la clé du pilote Universal Blue NVIDIA a été demandé. Redémarrez, enrôlez la clé dans MOK Manager avec le mot de passe 'universalblue', puis exécutez à nouveau ce script pour installer le pilote signé."
 _eac2_report_ublue_pending="Le pilote Universal Blue NVIDIA signé est installé pour le prochain démarrage. Redémarrez, puis exécutez à nouveau ce script pour vérifier. Relancez ce script après les mises à jour du noyau Fedora."
+nv_gpu_unsupported="Aucun GPU Nvidia pris en charge n'a été trouvé sur votre système."
+nv_driver_unavailable="Le pilote Nvidia requis par votre GPU n'est pas disponible pour votre distribution."

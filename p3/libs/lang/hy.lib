@@ -311,3 +311,5 @@ _eac2_err_ublue_install="Universal Blue NVIDIA դրայվերի տեղադրու
 _eac2_err_ublue_verify="Տեղադրված Universal Blue NVIDIA դրայվերը չանցավ ստուգումը։ Նախորդ միջուկը պահպանվեց որպես լռելյայն բեռնման գրառում։"
 _eac2_report_ublue_key_pending="Հայցվել է Universal Blue NVIDIA դրայվերի բանալու գրանցումը։ Վերագործարկեք, գրանցեք բանալին MOK Manager-ում 'universalblue' գաղտնաբառով, ապա կրկին գործարկեք այս սկրիպտը ստորագրված դրայվերը տեղադրելու համար։"
 _eac2_report_ublue_pending="Universal Blue-ի ստորագրված NVIDIA դրայվերը տեղադրված է հաջորդ բեռնման համար։ Վերագործարկեք, ապա կրկին գործարկեք այս սկրիպտը ստուգելու համար։ Կրկին գործարկեք սկրիպտը Fedora-ի միջուկի թարմացումներից հետո։"
+nv_gpu_unsupported="Ձեր համակարգում չի գտնվել աջակցվող Nvidia GPU:"
+nv_driver_unavailable="Ձեր GPU-ի պահանջած Nvidia դրայվերը հասանելի չէ ձեր տարածման համար:"

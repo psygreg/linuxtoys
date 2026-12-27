@@ -310,3 +310,5 @@ _eac2_err_ublue_install="Cài đặt trình điều khiển Universal Blue NVIDI
 _eac2_err_ublue_verify="Trình điều khiển Universal Blue NVIDIA đã cài đặt không vượt qua kiểm tra. Nhân trước đó được giữ làm mục khởi động mặc định."
 _eac2_report_ublue_key_pending="Đã yêu cầu đăng ký khóa trình điều khiển Universal Blue NVIDIA. Khởi động lại, đăng ký khóa trong MOK Manager bằng mật khẩu 'universalblue', sau đó chạy lại tập lệnh này để cài đặt trình điều khiển đã ký."
 _eac2_report_ublue_pending="Trình điều khiển Universal Blue NVIDIA đã ký được cài đặt cho lần khởi động tiếp theo. Khởi động lại, sau đó chạy lại tập lệnh này để xác minh. Chạy lại tập lệnh sau các bản cập nhật nhân của Fedora."
+nv_gpu_unsupported="Không tìm thấy GPU Nvidia được hỗ trợ trong hệ thống của bạn."
+nv_driver_unavailable="Trình điều khiển Nvidia mà GPU của bạn yêu cầu không có sẵn cho bản phân phối của bạn."

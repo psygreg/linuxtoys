@@ -310,3 +310,5 @@ _eac2_err_ublue_install="Universal Blue NVIDIA 드라이버 설치에 실패했�
 _eac2_err_ublue_verify="설치된 Universal Blue NVIDIA 드라이버가 검증을 통과하지 못했습니다. 이전 커널을 기본 부팅 항목으로 유지했습니다."
 _eac2_report_ublue_key_pending="Universal Blue NVIDIA 드라이버 키 등록이 요청되었습니다. 재부팅한 후 'universalblue' 암호로 MOK Manager에서 키를 등록하고, 이 스크립트를 다시 실행하여 서명된 드라이버를 설치하세요."
 _eac2_report_ublue_pending="서명된 Universal Blue NVIDIA 드라이버가 다음 부팅용으로 설치되었습니다. 재부팅한 후 이 스크립트를 다시 실행하여 확인하세요. Fedora 커널 업데이트 후 스크립트를 다시 실행하세요."
+nv_gpu_unsupported="지원되는 Nvidia GPU를 찾을 수 없습니다."
+nv_driver_unavailable="이 GPU에 필요한 Nvidia 드라이버는 이 배포판에서 사용할 수 없습니다."

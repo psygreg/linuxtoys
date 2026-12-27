@@ -311,3 +311,5 @@ _eac2_err_ublue_install="فشل تثبيت برنامج تشغيل Universal Blu
 _eac2_err_ublue_verify="برنامج تشغيل Universal Blue NVIDIA المثبت لم يجتز التحقق. تم الاحتفاظ بالنواة السابقة كمدخل إقلاع افتراضي."
 _eac2_report_ublue_key_pending="تم طلب تسجيل مفتاح برنامج تشغيل Universal Blue NVIDIA. أعد التشغيل، وسجّل المفتاح في MOK Manager باستخدام كلمة المرور 'universalblue'، ثم أعد تشغيل هذا السكربت لتثبيت برنامج التشغيل الموقّع."
 _eac2_report_ublue_pending="تم تثبيت برنامج تشغيل Universal Blue NVIDIA الموقّع للإقلاع التالي. أعد التشغيل، ثم أعد تشغيل هذا السكربت للتحقق. أعد تشغيل السكربت بعد تحديثات نواة Fedora."
+nv_gpu_unsupported="لم يتم العثور على بطاقة رسوميات Nvidia مدعومة في نظامك."
+nv_driver_unavailable="محرك Nvidia الذي تتطلبه بطاقة الرسوميات غير متوفر لتوزيعتك."

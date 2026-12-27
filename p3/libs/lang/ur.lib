@@ -310,3 +310,5 @@ _eac2_err_ublue_install="Universal Blue NVIDIA ڈرائیور انسٹال کر�
 _eac2_err_ublue_verify="انسٹال شدہ Universal Blue NVIDIA ڈرائیور تصدیق میں ناکام ہو گیا۔ پچھلا کرنل ڈیفالٹ بوٹ اندراج کے طور پر رکھا گیا۔"
 _eac2_report_ublue_key_pending="Universal Blue NVIDIA ڈرائیور کلید کی رجسٹریشن کی درخواست کی گئی ہے۔ دوبارہ شروع کریں، کلید کو MOK Manager میں 'universalblue' پاس ورڈ سے رجسٹر کریں، پھر دستخط شدہ ڈرائیور انسٹال کرنے کے لیے یہ اسکرپٹ دوبارہ چلائیں۔"
 _eac2_report_ublue_pending="دستخط شدہ Universal Blue NVIDIA ڈرائیور اگلی بوٹ کے لیے انسٹال ہو گیا ہے۔ دوبارہ شروع کریں، پھر تصدیق کے لیے یہ اسکرپٹ دوبارہ چلائیں۔ Fedora کرنل اپ ڈیٹس کے بعد اسکرپٹ دوبارہ چلائیں۔"
+nv_gpu_unsupported="آپ کے سسٹم میں کوئی معاون Nvidia GPU نہیں ملا۔"
+nv_driver_unavailable="آپ کے GPU کو درکار Nvidia ڈرائیور آپ کی ڈسٹری بیوشن کے لیے دستیاب نہیں۔"

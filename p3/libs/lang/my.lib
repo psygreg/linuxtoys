@@ -309,3 +309,5 @@ _eac2_err_ublue_install="Universal Blue NVIDIA ဒရိုက်ဘာ ထည�
 _eac2_err_ublue_verify="ထည့်သွင်းထားသော Universal Blue NVIDIA ဒရိုက်ဘာသည် စစ်ဆေးမှုတွင် မအောင်မြင်ပါ။ ယခင် kernel ကို မူလ boot entry အဖြစ် ထားရှိထားသည်။"
 _eac2_report_ublue_key_pending="Universal Blue NVIDIA ဒရိုက်ဘာ သော့ မှတ်ပုံတင်ရန် တောင်းဆိုထားသည်။ ပြန်လည်စတင်ပါ၊ 'universalblue' စကားဝှက်ဖြင့် MOK Manager တွင် သော့ကို မှတ်ပုံတင်ပါ၊ ထို့နောက် လက်မှတ်ရေးထိုးထားသော ဒရိုက်ဘာကို ထည့်သွင်းရန် ဤ script ကို ထပ်မံလုပ်ဆောင်ပါ။"
 _eac2_report_ublue_pending="လက်မှတ်ရေးထိုးထားသော Universal Blue NVIDIA ဒရိုက်ဘာကို နောက်တစ်ကြိမ် စတင်ရန် ထည့်သွင်းထားသည်။ ပြန်လည်စတင်ပါ၊ ထို့နောက် စစ်ဆေးရန် ဤ script ကို ထပ်မံလုပ်ဆောင်ပါ။ Fedora kernel အပ်ဒိတ်များပြီးနောက် script ကို ထပ်မံလုပ်ဆောင်ပါ။"
+nv_gpu_unsupported="သင့်စနစ်တွင် ထောက်ပံ့ထားသော Nvidia GPU မတွေ့ပါ။"
+nv_driver_unavailable="သင့် GPU လိုအပ်သော Nvidia ဒရိုင်ဗာသည် သင့်ဖြန့်ဖြူးမှုအတွက် မရရှိနိုင်ပါ။"

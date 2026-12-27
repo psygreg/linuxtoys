@@ -311,3 +311,5 @@ _eac2_err_ublue_install="نصب درایور Universal Blue NVIDIA ناموفق 
 _eac2_err_ublue_verify="درایور نصب‌شدهٔ Universal Blue NVIDIA در بررسی ناموفق بود. هستهٔ قبلی به‌عنوان ورودی بوت پیش‌فرض حفظ شد."
 _eac2_report_ublue_key_pending="ثبت کلید درایور Universal Blue NVIDIA درخواست شد. سیستم را راه‌اندازی مجدد کنید، کلید را در MOK Manager با رمز عبور 'universalblue' ثبت کنید، سپس این اسکریپت را دوباره اجرا کنید تا درایور امضاشده نصب شود."
 _eac2_report_ublue_pending="درایور امضاشدهٔ Universal Blue NVIDIA برای بوت بعدی نصب شد. سیستم را راه‌اندازی مجدد کنید، سپس این اسکریپت را دوباره برای بررسی اجرا کنید. پس از به‌روزرسانی‌های هستهٔ Fedora این اسکریپت را دوباره اجرا کنید."
+nv_gpu_unsupported="هیچ GPU پشتیبانی‌شده Nvidia در سیستم شما یافت نشد."
+nv_driver_unavailable="درایور Nvidia مورد نیاز GPU شما برای توزیع شما در دسترس نیست."

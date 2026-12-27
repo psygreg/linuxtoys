@@ -311,3 +311,5 @@ _eac2_err_ublue_install="Installatie van het Universal Blue NVIDIA-stuurprogramm
 _eac2_err_ublue_verify="Het geïnstalleerde Universal Blue NVIDIA-stuurprogramma is niet door de verificatie gekomen. De vorige kernel is als standaard opstartitem behouden."
 _eac2_report_ublue_key_pending="Inschrijving van de sleutel van het Universal Blue NVIDIA-stuurprogramma is aangevraagd. Herstart, schrijf de sleutel in bij MOK Manager met het wachtwoord 'universalblue' en voer dit script opnieuw uit om het ondertekende stuurprogramma te installeren."
 _eac2_report_ublue_pending="Het ondertekende Universal Blue NVIDIA-stuurprogramma is geïnstalleerd voor de volgende opstart. Herstart en voer dit script opnieuw uit om te verifiëren. Voer het opnieuw uit na kernelupdates van Fedora."
+nv_gpu_unsupported="Er is geen ondersteunde Nvidia GPU gevonden in uw systeem."
+nv_driver_unavailable="De Nvidia-driver die uw GPU nodig heeft, is niet beschikbaar voor uw distributie."

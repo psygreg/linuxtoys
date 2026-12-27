@@ -311,3 +311,5 @@ _eac2_err_ublue_install="Universal Blue NVIDIA tvarkyklės diegimas nepavyko. An
 _eac2_err_ublue_verify="Įdiegta Universal Blue NVIDIA tvarkyklė nepraėjo patikros. Ankstesnis branduolys išliko numatytuoju paleidimo įrašu."
 _eac2_report_ublue_key_pending="Paprašyta užregistruoti Universal Blue NVIDIA tvarkyklės raktą. Paleiskite iš naujo, užregistruokite raktą MOK Manager su slaptažodžiu 'universalblue', tada vėl paleiskite šį scenarijų, kad įdiegtumėte pasirašytą tvarkyklę."
 _eac2_report_ublue_pending="Pasirašyta Universal Blue NVIDIA tvarkyklė įdiegta kitam paleidimui. Paleiskite iš naujo, tada vėl paleiskite šį scenarijų patikrai. Paleiskite scenarijų iš naujo po Fedora branduolio atnaujinimų."
+nv_gpu_unsupported="Sistemoje nerasta palaikomo Nvidia GPU."
+nv_driver_unavailable="Jūsų GPU reikalaujama Nvidia tvarkyklė nepasiekiama jūsų distribucijai."

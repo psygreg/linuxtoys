@@ -311,3 +311,5 @@ _eac2_err_ublue_install="Pemasangan pemacu Universal Blue NVIDIA gagal. Kernel s
 _eac2_err_ublue_verify="Pemacu Universal Blue NVIDIA yang dipasang gagal dalam pengesahan. Kernel sebelumnya dikekalkan sebagai entri but lalai."
 _eac2_report_ublue_key_pending="Pendaftaran kunci pemacu Universal Blue NVIDIA telah diminta. Mulakan semula, daftarkan kunci dalam MOK Manager dengan kata laluan 'universalblue', kemudian jalankan skrip ini semula untuk memasang pemacu yang ditandatangani."
 _eac2_report_ublue_pending="Pemacu Universal Blue NVIDIA yang ditandatangani telah dipasang untuk but seterusnya. Mulakan semula, kemudian jalankan skrip ini semula untuk pengesahan. Jalankan skrip ini semula selepas kemas kini kernel Fedora."
+nv_gpu_unsupported="Tiada GPU Nvidia yang disokong ditemui dalam sistem anda."
+nv_driver_unavailable="Pemandu Nvidia yang diperlukan oleh GPU anda tidak tersedia untuk edaran anda."

@@ -311,3 +311,5 @@ _eac2_err_ublue_install="Universal Blue NVIDIA draiveri installimine ebaõnnestu
 _eac2_err_ublue_verify="Paigaldatud Universal Blue NVIDIA draiver ei läbinud kontrolli. Eelmine tuum jäeti vaikekäivituskirjeks."
 _eac2_report_ublue_key_pending="Taotleti Universal Blue NVIDIA draiveri võtme registreerimist. Taaskäivitage, registreerige võti MOK Manageris parooliga 'universalblue' ja käivitage see skript uuesti allkirjastatud draiveri installimiseks."
 _eac2_report_ublue_pending="Allkirjastatud Universal Blue NVIDIA draiver on paigaldatud järgmiseks käivituseks. Taaskäivitage ja käivitage see skript uuesti kontrollimiseks. Käivitage skript uuesti pärast Fedora tuumauuendusi."
+nv_gpu_unsupported="Süsteemis ei leitud ühtegi toetatud Nvidia GPU-d."
+nv_driver_unavailable="Teie GPU nõutav Nvidia draiver pole teie distributsiooni jaoks saadaval."

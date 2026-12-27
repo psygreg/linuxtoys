@@ -311,3 +311,5 @@ _eac2_err_ublue_install="Theip ar shuiteáil tiománaí Universal Blue NVIDIA. C
 _eac2_err_ublue_verify="Níor ritheadh fíorú an tiománaí Universal Blue NVIDIA suiteáilte. Coimeádadh an eithne roimhe seo mar iontráil tosaithe réamhshocraithe."
 _eac2_report_ublue_key_pending="Iarradh clárú eochair thiománaí Universal Blue NVIDIA. Atosaigh, cláraigh an eochair i MOK Manager leis an bhfocal faire 'universalblue', ansin rith an script seo arís chun an tiománaí sínithe a shuiteáil."
 _eac2_report_ublue_pending="Tá an tiománaí sínithe Universal Blue NVIDIA suiteáilte don chéad tosú eile. Atosaigh, ansin rith an script seo arís chun é a fhíorú. Rith an script seo arís tar éis nuashonruithe eithne Fedora."
+nv_gpu_unsupported="Ní bhfuarthas aon GPU Nvidia le tacaíocht ar do chóras."
+nv_driver_unavailable="Níl an tiománaí Nvidia a theastaíonn ó do GPU ar fáil do do dháileadh."

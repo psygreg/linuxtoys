@@ -311,3 +311,5 @@ _eac2_err_ublue_install="התקנת מנהל ההתקן Universal Blue NVIDIA נ
 _eac2_err_ublue_verify="מנהל ההתקן Universal Blue NVIDIA המותקן לא עבר אימות. הליבה הקודמת נשמרה כרשומת האתחול המוגדרת כברירת מחדל."
 _eac2_report_ublue_key_pending="התבקש רישום של מפתח מנהל ההתקן Universal Blue NVIDIA. הפעל מחדש, רשום את המפתח ב-MOK Manager עם הסיסמה 'universalblue', ולאחר מכן הרץ את הסקריפט שוב כדי להתקין את מנהל ההתקן החתום."
 _eac2_report_ublue_pending="מנהל ההתקן החתום Universal Blue NVIDIA מותקן לאתחול הבא. הפעל מחדש, ולאחר מכן הרץ את הסקריפט שוב לאימות. הרץ את הסקריפט שוב לאחר עדכוני הליבה של Fedora."
+nv_gpu_unsupported="לא נמצא GPU Nvidia נתמך במערכת שלך."
+nv_driver_unavailable="דרייבר Nvidia שה-GPU שלך דורש אינו זמין עבור ההפצה שלך."

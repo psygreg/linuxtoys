@@ -309,3 +309,5 @@ _eac2_err_ublue_install="Universal Blue NVIDIA ड्राइभर स्थ�
 _eac2_err_ublue_verify="स्थापित Universal Blue NVIDIA ड्राइभर प्रमाणीकरणमा असफल भयो। अघिल्लो कर्नेल पूर्वनिर्धारित बुट प्रविष्टिका रूपमा राखियो।"
 _eac2_report_ublue_key_pending="Universal Blue NVIDIA ड्राइभर कुञ्जी दर्ताको अनुरोध गरिएको छ। पुनःबुट गर्नुहोस्, 'universalblue' पासवर्डसहित MOK Manager मा कुञ्जी दर्ता गर्नुहोस्, त्यसपछि हस्ताक्षरित ड्राइभर स्थापना गर्न यो स्क्रिप्ट फेरि चलाउनुहोस्।"
 _eac2_report_ublue_pending="हस्ताक्षरित Universal Blue NVIDIA ड्राइभर अर्को बुटका लागि स्थापित भएको छ। पुनःबुट गर्नुहोस्, त्यसपछि प्रमाणीकरण गर्न यो स्क्रिप्ट फेरि चलाउनुहोस्। Fedora कर्नेल अपडेटपछि स्क्रिप्ट फेरि चलाउनुहोस्।"
+nv_gpu_unsupported="तपाईंको प्रणालीमा समर्थित Nvidia GPU फेला परेन।"
+nv_driver_unavailable="तपाईंको GPU लाई आवश्यक Nvidia ड्राइभर तपाईंको वितरणका लागि उपलब्ध छैन।"

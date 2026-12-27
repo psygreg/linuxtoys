@@ -311,3 +311,5 @@ _eac2_err_ublue_install="Instalacija Universal Blue NVIDIA upravljačkog program
 _eac2_err_ublue_verify="Instalirani Universal Blue NVIDIA upravljački program nije prošao provjeru. Prethodna jezgra zadržana je kao zadana stavka za podizanje."
 _eac2_report_ublue_key_pending="Zatražena je registracija ključa Universal Blue NVIDIA upravljačkog programa. Ponovno pokrenite računalo, registrirajte ključ u MOK Manager s lozinkom 'universalblue', zatim ponovno pokrenite ovu skriptu za instalaciju potpisanog upravljačkog programa."
 _eac2_report_ublue_pending="Potpisani Universal Blue NVIDIA upravljački program instaliran je za sljedeće podizanje. Ponovno pokrenite računalo, zatim ponovno pokrenite ovu skriptu za provjeru. Ponovno pokrenite skriptu nakon ažuriranja jezgre Fedora."
+nv_gpu_unsupported="Na vašem sustavu nije pronađen podržani Nvidia GPU."
+nv_driver_unavailable="Nvidia drajver koji vaš GPU zahtijeva nije dostupan za vašu distribuciju."

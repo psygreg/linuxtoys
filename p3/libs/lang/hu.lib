@@ -311,3 +311,5 @@ _eac2_err_ublue_install="A Universal Blue NVIDIA illesztőprogram telepítése s
 _eac2_err_ublue_verify="A telepített Universal Blue NVIDIA illesztőprogram nem felelt meg az ellenőrzésnek. Az előző kernel alapértelmezett indítási bejegyzésként megmaradt."
 _eac2_report_ublue_key_pending="Kérték a Universal Blue NVIDIA illesztőprogram kulcsának regisztrálását. Indítsa újra a rendszert, regisztrálja a kulcsot a MOK Managerben a 'universalblue' jelszóval, majd futtassa újra a szkriptet az aláírt illesztőprogram telepítéséhez."
 _eac2_report_ublue_pending="Az aláírt Universal Blue NVIDIA illesztőprogram telepítve van a következő indításhoz. Indítsa újra a rendszert, majd futtassa újra a szkriptet az ellenőrzéshez. Fedora kernelfrissítések után futtassa újra a szkriptet."
+nv_gpu_unsupported="Nem található támogatott Nvidia GPU a rendszerben."
+nv_driver_unavailable="A GPU-hoz szükséges Nvidia illesztőprogram nem érhető el az Ön disztribúciójához."

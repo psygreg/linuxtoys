@@ -310,3 +310,5 @@ _eac2_err_ublue_install="ຕິດຕັ້ງໄດຣເວີ Universal Blue 
 _eac2_err_ublue_verify="ໄດຣເວີ Universal Blue NVIDIA ທີ່ຕິດຕັ້ງໄວ້ບໍ່ຜ່ານການກວດສອບ. ຮັກສາ kernel ກ່ອນໜ້າໄວ້ເປັນລາຍການ boot ເລີ່ມຕົ້ນ."
 _eac2_report_ublue_key_pending="ໄດ້ຮ້ອງຂໍການລົງທະບຽນກະແຈໄດຣເວີ Universal Blue NVIDIA. ຣີບູດ, ລົງທະບຽນກະແຈໃນ MOK Manager ດ້ວຍລະຫັດຜ່ານ 'universalblue', ແລ້ວຮັນສະຄຣິບນີ້ອີກຄັ້ງເພື່ອຕິດຕັ້ງໄດຣເວີທີ່ລົງລາຍເຊັນ."
 _eac2_report_ublue_pending="ໄດຣເວີ Universal Blue NVIDIA ທີ່ລົງລາຍເຊັນແລ້ວຕິດຕັ້ງສຳລັບການບູດຄັ້ງຕໍ່ໄປ. ຣີບູດ, ແລ້ວຮັນສະຄຣິບນີ້ອີກຄັ້ງເພື່ອກວດສອບ. ຮັນສະຄຣິບອີກຄັ້ງຫຼັງຈາກການອັບເດດ kernel ຂອງ Fedora."
+nv_gpu_unsupported="ບໍ່ພົບ GPU Nvidia ທີ່ຮອງຮັບໄດ້ໃນລະບົບຂອງທ່ານ."
+nv_driver_unavailable="ໄດເວີ Nvidia ທີ່ GPU ຂອງທ່ານຕ້ອງການບໍ່ມີໃຫ້ສຳລັບລະບົບແຈກຢາຍຂອງທ່ານ."

@@ -309,3 +309,5 @@ _eac2_err_ublue_install="Universal Blue NVIDIA драйвер суулгахад
 _eac2_err_ublue_verify="Суулгасан Universal Blue NVIDIA драйвер шалгалтад тэнцсэнгүй. Өмнөх цөмийг анхдагч ачаалах бичлэгээр хадгалсан."
 _eac2_report_ublue_key_pending="Universal Blue NVIDIA драйверын түлхүүрийн бүртгэл хүссэн. Дахин ачаалж, түлхүүрийг 'universalblue' нууц үгээр MOK Manager-д бүртгээд, гарын үсэгтэй драйверыг суулгахын тулд энэ скриптийг дахин ажиллуулна уу."
 _eac2_report_ublue_pending="Гарын үсэгтэй Universal Blue NVIDIA драйвер дараагийн ачаалалд суусан. Дахин ачаалаад энэ скриптийг дахин ажиллуулж шалгана уу. Fedora цөмийн шинэчлэлтийн дараа скриптийг дахин ажиллуулна уу."
+nv_gpu_unsupported="Таны системд дэмжигдсэн Nvidia GPU олдсонгүй."
+nv_driver_unavailable="Таны GPU-д шаардлагатай Nvidia драйвер таны тархалтад байхгүй байна."

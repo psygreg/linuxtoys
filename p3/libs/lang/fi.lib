@@ -311,3 +311,5 @@ _eac2_err_ublue_install="Universal Blue NVIDIA -ajurin asentaminen epäonnistui.
 _eac2_err_ublue_verify="Asennettu Universal Blue NVIDIA -ajuri ei läpäissyt tarkistusta. Edellinen ydin säilytettiin oletuskäynnistysmerkintänä."
 _eac2_report_ublue_key_pending="Universal Blue NVIDIA -ajurin avaimen rekisteröintiä on pyydetty. Käynnistä uudelleen, rekisteröi avain MOK Managerissa salasanalla 'universalblue' ja suorita tämä skripti uudelleen allekirjoitetun ajurin asentamiseksi."
 _eac2_report_ublue_pending="Allekirjoitettu Universal Blue NVIDIA -ajuri on asennettu seuraavaa käynnistystä varten. Käynnistä uudelleen ja suorita tämä skripti uudelleen tarkistamiseksi. Suorita skripti uudelleen Fedora-ydinpäivitysten jälkeen."
+nv_gpu_unsupported="Järjestelmästäsi ei löytynyt tuettua Nvidia GPU:ta."
+nv_driver_unavailable="GPU:si vaatima Nvidia-ajuri ei ole saatavilla jakelullesi."

@@ -311,3 +311,5 @@ _eac2_err_ublue_install="Установка драйвера Universal Blue NVID
 _eac2_err_ublue_verify="Установленный драйвер Universal Blue NVIDIA не прошёл проверку. Предыдущее ядро сохранено как запись загрузки по умолчанию."
 _eac2_report_ublue_key_pending="Запрошена регистрация ключа драйвера Universal Blue NVIDIA. Перезагрузитесь, зарегистрируйте ключ в MOK Manager с паролем 'universalblue', затем запустите скрипт снова, чтобы установить подписанный драйвер."
 _eac2_report_ublue_pending="Подписанный драйвер Universal Blue NVIDIA установлен для следующей загрузки. Перезагрузитесь, затем запустите скрипт снова для проверки. Запускайте скрипт снова после обновлений ядра Fedora."
+nv_gpu_unsupported="В вашей системе не найден поддерживаемый GPU Nvidia."
+nv_driver_unavailable="Драйвер Nvidia, необходимый для вашего GPU, недоступен для вашего дистрибутива."

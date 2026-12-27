@@ -311,3 +311,5 @@ _eac2_err_ublue_install="Namestitev gonilnika Universal Blue NVIDIA ni uspela. P
 _eac2_err_ublue_verify="Nameščeni gonilnik Universal Blue NVIDIA ni prestal preverjanja. Prejšnje jedro je ostalo kot privzeti vnos za zagon."
 _eac2_report_ublue_key_pending="Zahtevana je bila registracija ključa gonilnika Universal Blue NVIDIA. Znova zaženite računalnik, registrirajte ključ v MOK Manager z geslom 'universalblue' in nato znova zaženite to skripto za namestitev podpisanega gonilnika."
 _eac2_report_ublue_pending="Podpisani gonilnik Universal Blue NVIDIA je nameščen za naslednji zagon. Znova zaženite računalnik in nato znova zaženite to skripto za preverjanje. Skripto znova zaženite po posodobitvah jedra Fedora."
+nv_gpu_unsupported="V vašem sistemu ni bil najden podprt Nvidia GPU."
+nv_driver_unavailable="Gonilnik Nvidia, ki ga zahteva vaš GPU, ni na voljo za vašo distribucijo."

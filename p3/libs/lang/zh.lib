@@ -310,3 +310,5 @@ _eac2_err_ublue_install="安装 Universal Blue NVIDIA 驱动程序失败。已�
 _eac2_err_ublue_verify="已安装的 Universal Blue NVIDIA 驱动程序未通过验证。已保留之前的内核作为默认启动项。"
 _eac2_report_ublue_key_pending="已请求注册 Universal Blue NVIDIA 驱动程序密钥。请重启，在 MOK Manager 中使用密码 'universalblue' 注册密钥，然后重新运行此脚本以安装已签名的驱动程序。"
 _eac2_report_ublue_pending="已签名的 Universal Blue NVIDIA 驱动程序已安装，供下次启动使用。请重启，然后重新运行此脚本以进行验证。Fedora 内核更新后请重新运行此脚本。"
+nv_gpu_unsupported="系统中未找到受支持的Nvidia GPU。"
+nv_driver_unavailable="您的GPU所需的Nvidia驱动程序不适用于您的发行版。"

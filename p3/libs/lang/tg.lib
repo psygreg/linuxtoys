@@ -310,3 +310,5 @@ _eac2_err_ublue_install="Насби драйвери Universal Blue NVIDIA но�
 _eac2_err_ublue_verify="Драйвери насбшудаи Universal Blue NVIDIA аз санҷиш нагузашт. Ядрои пешин ҳамчун сабти пешфарзи боркунӣ нигоҳ дошта шуд."
 _eac2_report_ublue_key_pending="Дархости сабти калиди драйвери Universal Blue NVIDIA ворид шуд. Аз нав бор кунед, калидро дар MOK Manager бо пароли 'universalblue' сабт кунед, сипас барои насби драйвери имзошуда ин скриптро дубора иҷро кунед."
 _eac2_report_ublue_pending="Драйвери имзошудаи Universal Blue NVIDIA барои боркунии навбатӣ насб шуд. Аз нав бор кунед, сипас барои санҷиш ин скриптро дубора иҷро кунед. Баъд аз навсозиҳои ядрои Fedora скриптро дубора иҷро кунед."
+nv_gpu_unsupported="Дар системаи шумо GPU-и дастгирӣшавандаи Nvidia ёфт нашуд."
+nv_driver_unavailable="Драйвери Nvidia, ки GPU-и шумо талаб мекунад, барои тақсимоти шумо дастрас нест."

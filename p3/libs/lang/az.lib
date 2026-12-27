@@ -311,3 +311,5 @@ _eac2_err_ublue_install="Universal Blue NVIDIA sürücüsünün quraşdırılmas
 _eac2_err_ublue_verify="Quraşdırılmış Universal Blue NVIDIA sürücüsü yoxlamadan keçmədi. Əvvəlki nüvə standart önyükləmə qeydi kimi saxlanıldı."
 _eac2_report_ublue_key_pending="Universal Blue NVIDIA sürücüsü açarının qeydiyyatı tələb olundu. Yenidən başladın, açarı 'universalblue' parolu ilə MOK Manager-də qeyd edin, sonra imzalanmış sürücünü quraşdırmaq üçün bu skripti yenidən işə salın."
 _eac2_report_ublue_pending="İmzalanmış Universal Blue NVIDIA sürücüsü növbəti önyükləmə üçün quraşdırıldı. Yenidən başladın, sonra yoxlamaq üçün bu skripti yenidən işə salın. Fedora nüvə yeniləmələrindən sonra skripti yenidən işə salın."
+nv_gpu_unsupported="Sisteminizdə dəstəklənən Nvidia GPU tapılmadı."
+nv_driver_unavailable="GPU-nuzun tələb etdiyi Nvidia drayveri paylamanız üçün mövcud deyil."

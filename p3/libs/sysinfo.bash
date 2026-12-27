@@ -148,6 +148,102 @@ is_nvidia() {
     fi
 }
 
+# NVIDIA driver branch selection.
+# Driver branches dropped older GPU families over time: the 590+ (current)
+# branch supports Turing and newer, the 580 branch is the last with Maxwell,
+# Pascal and Volta support, and the 470 branch is the last with Fermi and
+# Kepler (including the GTX 750/750 Ti, which are Maxwell GM107 cards despite
+# being marketed next to Kepler). Consumer GeForce, Quadro/NVS and Tesla/data
+# center cards share the PCI ID ranges below, which are derived from the PCI
+# ID database (10de device IDs) and grouped per GPU family.
+#
+# Prints the GPU family of a 10de device ID: fermi_kepler,
+# maxwell_pascal_volta, turing_ampere, ada_plus or unsupported.
+_nvidia_gpu_family() {
+    local id=$((16#${1#0x}))
+    if (( (id >= 0x06c0 && id <= 0x06df) || (id >= 0x0be5 && id <= 0x0bee) ||
+          (id >= 0x0dc0 && id <= 0x0f06) || (id >= 0x0fc0 && id <= 0x109b) ||
+          (id >= 0x1140 && id <= 0x130b) )); then
+        echo fermi_kepler
+    elif (( (id >= 0x0fb0 && id <= 0x0fbc) || (id >= 0x10ef && id <= 0x10f1) ||
+            (id >= 0x1340 && id <= 0x17fd) || (id >= 0x1b00 && id <= 0x1df6) )); then
+        echo maxwell_pascal_volta
+    elif (( (id >= 0x10f7 && id <= 0x10fa) || (id >= 0x1ad6 && id <= 0x1af1) ||
+            (id >= 0x1e02 && id <= 0x2291) || (id >= 0x2414 && id <= 0x25fb) )); then
+        echo turing_ampere
+    elif (( (id >= 0x22a3 && id <= 0x23f0) || (id >= 0x2681 && id <= 0x3340) )); then
+        echo ada_plus
+    elif (( (id >= 0x0008 && id <= 0x065f) || (id >= 0x06e0 && id <= 0x0be2) ||
+            (id >= 0x0ca0 && id <= 0x0d9d) || (id >= 0x10c0 && id <= 0x10d8) )); then
+        echo unsupported
+    # IDs outside the known ranges belong to unallocated blocks (non-GPU
+    # functions are filtered by PCI class before this point), so fall back to
+    # the closest family by device ID block.
+    elif (( id >= 0x1e00 )); then
+        echo ada_plus
+    elif (( id >= 0x1340 )); then
+        echo maxwell_pascal_volta
+    elif (( id >= 0x06c0 )); then
+        echo fermi_kepler
+    else
+        echo unsupported
+    fi
+}
+
+# Whether a GPU family is supported by a driver branch. Older branches still
+# carry the newer families released before they went legacy, which lets mixed
+# systems share one branch.
+_nvidia_family_supports_branch() {
+    case "$1:$2" in
+        fermi_kepler:470) return 0 ;;
+        maxwell_pascal_volta:580|maxwell_pascal_volta:470) return 0 ;;
+        turing_ampere:latest|turing_ampere:580|turing_ampere:470) return 0 ;;
+        ada_plus:latest|ada_plus:580) return 0 ;;
+    esac
+    return 1
+}
+
+# Prints the driver branch (latest, 580 or 470) that supports every NVIDIA
+# display GPU in the system, preferring the newest branch, or "unsupported"
+# when no single branch covers them all.
+nvidia_driver_branch() {
+    local sysfs_path="${1:-/sys/bus/pci/devices}"
+    local dev id family branch chosen
+    local -a ids=() families=()
+    for dev in "$sysfs_path"/*; do
+        [[ -r "$dev/vendor" && -r "$dev/device" && -r "$dev/class" ]] || continue
+        [[ "$(<"$dev/vendor")" == "0x10de" ]] || continue
+        [[ "$(<"$dev/class")" == 0x03* ]] || continue
+        ids+=("$(<"$dev/device")")
+    done
+    # sysfs is always present; lspci only covers hosts where it is missing.
+    if (( ${#ids[@]} == 0 )) && command -v lspci >/dev/null 2>&1; then
+        mapfile -t ids < <(lspci -n -d 10de: 2>/dev/null |
+            awk '$2 ~ /^03/ { split($3, a, ":"); print a[2] }')
+    fi
+    if (( ${#ids[@]} == 0 )); then
+        echo unsupported
+        return 0
+    fi
+    for id in "${ids[@]}"; do
+        families+=("$(_nvidia_gpu_family "$id")")
+    done
+    for branch in latest 580 470; do
+        chosen=$branch
+        for family in "${families[@]}"; do
+            if ! _nvidia_family_supports_branch "$family" "$branch"; then
+                chosen=""
+                break
+            fi
+        done
+        if [[ -n "$chosen" ]]; then
+            echo "$chosen"
+            return 0
+        fi
+    done
+    echo unsupported
+}
+
 is_intel() {
     local dev modalias
     unset intel_arc INTEL_XE_SYSFS

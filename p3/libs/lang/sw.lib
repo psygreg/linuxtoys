@@ -312,3 +312,5 @@ _eac2_err_ublue_install="Usakinishaji wa dereva wa Universal Blue NVIDIA umeshin
 _eac2_err_ublue_verify="Dereva wa Universal Blue NVIDIA uliosakinishwa haukupita uthibitishaji. Kernel ya awali imehifadhiwa kama ingizo la kuanzisha la chaguo-msingi."
 _eac2_report_ublue_key_pending="Usajili wa ufunguo wa dereva wa Universal Blue NVIDIA umeombwa. Washa upya, sajili ufunguo katika MOK Manager kwa nenosiri 'universalblue', kisha uendeshe tena skripti hii ili kusakinisha dereva uliotiwa sahihi."
 _eac2_report_ublue_pending="Dereva wa Universal Blue NVIDIA uliotiwa sahihi umesakinishwa kwa kuanzisha kinachofuata. Washa upya, kisha uendeshe tena skripti hii ili kuthibitisha. Endesha skripti tena baada ya masasisho ya kernel ya Fedora."
+nv_gpu_unsupported="Hakuna GPU ya Nvidia inayosaidiwa iliyopatikana kwenye mfumo wako."
+nv_driver_unavailable="Kiendeshaji cha Nvidia kinachohitajika na GPU yako hakipatikani kwa usambazaji wako."

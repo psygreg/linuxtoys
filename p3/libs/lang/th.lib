@@ -311,3 +311,5 @@ _eac2_err_ublue_install="ติดตั้งไดรเวอร์ Universal
 _eac2_err_ublue_verify="ไดรเวอร์ Universal Blue NVIDIA ที่ติดตั้งไว้ไม่ผ่านการตรวจสอบ เก็บเคอร์เนลก่อนหน้าไว้เป็นรายการบูตเริ่มต้น"
 _eac2_report_ublue_key_pending="มีการขอลงทะเบียนคีย์ไดรเวอร์ Universal Blue NVIDIA รีบูต ลงทะเบียนคีย์ใน MOK Manager ด้วยรหัสผ่าน 'universalblue' จากนั้นเรียกใช้สคริปต์นี้อีกครั้งเพื่อติดตั้งไดรเวอร์ที่ลงลายเซ็น"
 _eac2_report_ublue_pending="ไดรเวอร์ Universal Blue NVIDIA ที่ลงลายเซ็นติดตั้งไว้สำหรับการบูตครั้งถัดไป รีบูต แล้วเรียกใช้สคริปต์นี้อีกครั้งเพื่อตรวจสอบ เรียกใช้สคริปต์อีกครั้งหลังการอัปเดตเคอร์เนลของ Fedora"
+nv_gpu_unsupported="ไม่พบ GPU Nvidia ที่รองรับในระบบของคุณ"
+nv_driver_unavailable="ไดรเวอร์ Nvidia ที่ GPU ของคุณต้องการไม่มีสำหรับดิสทริบิวชันของคุณ"

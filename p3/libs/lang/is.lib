@@ -310,3 +310,5 @@ _eac2_err_ublue_install="Uppsetning Universal Blue NVIDIA-rekilans mistókst. Fy
 _eac2_err_ublue_verify="Uppsetti Universal Blue NVIDIA-rekillinn stóðst ekki prófunina. Fyrri kjarninn var haldinn sem sjálfgefin ræsingarfærsla."
 _eac2_report_ublue_key_pending="Beðið hefur verið um skráningu á lykli Universal Blue NVIDIA-rekilans. Endurræstu, skráðu lykilinn í MOK Manager með lykilorðinu 'universalblue' og keyrðu síðan skriptið aftur til að setja upp undirritaða reklinum."
 _eac2_report_ublue_pending="Undirritaði Universal Blue NVIDIA-rekillinn er uppsettur fyrir næstu ræsingu. Endurræstu og keyrðu síðan skriptið aftur til að staðfesta. Keyrðu skriptið aftur eftir kjarnauppfærslur frá Fedora."
+nv_gpu_unsupported="Ekkert studt Nvidia GPU fannst í kerfinu þínu."
+nv_driver_unavailable="Nvidia rekillinn sem GPU-ið þitt krefst er ekki í boði fyrir dreifingu þína."

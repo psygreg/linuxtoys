@@ -310,3 +310,5 @@ _eac2_err_ublue_install="Universal Blue NVIDIA drayverini o'rnatish muvaffaqiyat
 _eac2_err_ublue_verify="O'rnatilgan Universal Blue NVIDIA drayveri tekshiruvdan o'tmadi. Oldingi yadro standart yuklash yozuvi sifatida saqlab qolindi."
 _eac2_report_ublue_key_pending="Universal Blue NVIDIA drayveri kalitini ro'yxatdan o'tkazish so'raldi. Qayta ishga tushiring, kalitni 'universalblue' paroli bilan MOK Manager'da ro'yxatdan o'tkazing, so'ng imzolangan drayverni o'rnatish uchun ushbu skriptni qayta ishga tushiring."
 _eac2_report_ublue_pending="Imzolangan Universal Blue NVIDIA drayveri keyingi yuklash uchun o'rnatildi. Qayta ishga tushiring, so'ng tekshirish uchun ushbu skriptni qayta ishga tushiring. Fedora yadro yangilanishlaridan keyin skriptni qayta ishga tushiring."
+nv_gpu_unsupported="Tizimingizda qo'llab-quvvatlanadigan Nvidia GPU topilmadi."
+nv_driver_unavailable="GPU-ingiz talab qiladigan Nvidia drayveri sizning distributivingiz uchun mavjud emas."
