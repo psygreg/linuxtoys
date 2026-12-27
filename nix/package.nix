@@ -2,7 +2,7 @@
   lib,
   stdenv,
   rustPlatform,
-  python312,
+  python3,
   pkg-config,
   patchelf,
   autoPatchelfHook,
@@ -46,8 +46,10 @@ let
   # run the pip-based vendor_deps.sh in its sandbox. Nixpkgs carries the same
   # exact pins (textual 8.2.8 / pyte 0.8.2), so put them on the interpreter's
   # path instead; linuxtoys.py only prefers p3/vendor when that directory
-  # exists.
-  pythonEnv = python312.withPackages (
+  # exists. Track nixpkgs' default Python: pinning an older minor leaves the
+  # package set on dependencies whose upstream support has moved on (e.g.
+  # Sphinx dropping Python 3.12), breaking the build on the next nixpkgs bump.
+  pythonEnv = python3.withPackages (
     ps: with ps; [
       pygobject3
       requests
@@ -130,7 +132,7 @@ rustPlatform.buildRustPackage {
     wrapGAppsHook3
     makeWrapper
     shared-mime-info
-    python312
+    python3
   ];
 
   buildInputs = [
@@ -148,7 +150,7 @@ rustPlatform.buildRustPackage {
     pythonEnv
   ];
 
-  env.PYO3_PYTHON = "${python312.interpreter}";
+  env.PYO3_PYTHON = "${python3.interpreter}";
 
   doCheck = false;
 

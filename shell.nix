@@ -5,7 +5,7 @@
 let
   inherit (pkgs) lib;
 
-  pythonEnv = pkgs.python312.withPackages (
+  pythonEnv = pkgs.python3.withPackages (
     ps: with ps; [
       # Application runtime
       pygobject3

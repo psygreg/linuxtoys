@@ -1,0 +1,53 @@
+# Builds the Nix package against the locked nixpkgs input so Python/native
+# dependency-chain breakages surface before a release instead of on NixOS
+# users' machines.
+name: Nix Package
+
+on:
+  pull_request:
+    paths:
+      - 'flake.nix'
+      - 'flake.lock'
+      - 'shell.nix'
+      - 'nix/**'
+      - 'p3/requirements.txt'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'src/**'
+  push:
+    branches: [master]
+    paths:
+      - 'flake.nix'
+      - 'flake.lock'
+      - 'shell.nix'
+      - 'nix/**'
+      - 'p3/requirements.txt'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'src/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build flake package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32.1.1
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Build LinuxToys package
+        run: nix build .#linuxtoys -L --no-link
