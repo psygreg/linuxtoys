@@ -1251,13 +1251,28 @@ def download_for_install(info, progress=None):
         }
 
 
-def resolve_for_update(app_id, repository, output_path):
-    """Resolve and download the latest AppImage for a tracked app to output_path.
+def _asset_filename(url, fallback):
+    """Return a safe local filename derived from a release asset URL."""
+    try:
+        name = unquote(Path(urlsplit(str(url)).path).name)
+    except Exception:
+        name = ""
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip(".-")
+    if not name:
+        name = fallback
+    if not name.casefold().endswith(".appimage"):
+        name += ".AppImage"
+    return name[:160]
 
-    Used by the system updater to refresh a previously installed AppImage. The
-    repository alone is enough to re-resolve the newest release; ``app_id`` only
-    re-labels the metadata so the recorded identity stays stable. Returns the
-    release dict (repository, version, download_url, app_id).
+
+def resolve_for_update(app_id, repository, output_path):
+    """Resolve and download the latest AppImage for a tracked app.
+
+    When ``output_path`` is a directory the download is saved under the release
+    asset's real basename (e.g. ``GenOffice-0.15.893.AppImage``) instead of a
+    generic name, so LinuxToys' AppImage family matcher and desktop shortcuts
+    keep tracking the correct app. A plain file path keeps the old behavior.
+    Returns the release dict (repository, version, download_url, app_id, path).
     """
     info = {
         "id": app_id,
@@ -1266,6 +1281,9 @@ def resolve_for_update(app_id, repository, output_path):
     }
     url, resolved_repo, version = resolve_download(info)
     dest = Path(output_path)
+    if dest.is_dir():
+        fallback = f"{re.sub(r'[^A-Za-z0-9._-]+', '-', str(app_id or 'update')).strip('.-') or 'update'}.AppImage"
+        dest = dest / _asset_filename(url, fallback)
     dest.parent.mkdir(parents=True, exist_ok=True)
     _download_appimage(url, dest)
     return {
@@ -1273,6 +1291,7 @@ def resolve_for_update(app_id, repository, output_path):
         "version": version,
         "download_url": url,
         "app_id": app_id,
+        "path": str(dest),
     }
 
 
@@ -1289,5 +1308,6 @@ if __name__ == "__main__":
             print(f"{exc}", file=sys.stderr)
             sys.exit(1)
         print(release.get("version") or "")
+        print(release.get("path") or sys.argv[4])
         sys.exit(0)
     sys.exit(2)

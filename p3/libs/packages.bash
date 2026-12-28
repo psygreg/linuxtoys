@@ -3391,24 +3391,74 @@ _pkg_appimage_release_record () {
 pkg_appimage_update () {
     [[ $# -eq 3 ]] || die "Usage: pkg_appimage_update APP_ID REPO CURRENT_VERSION"
     local app_id="$1" repo="$2" current_version="$3"
-    local out_dir out_path new_version
+    local out_dir="" out_path="" new_version="" resolve_output=""
+    local install_record="" script_name="" child_transmap="" status=0
+    local LINUXTOYS_APPIMAGE_SCRIPT="" LINUXTOYS_APPIMAGE_INSTALLED=""
+
+    # sysup opts out of the Action Registry, so recover the original app entry
+    # from the appimage-release record. Its script name lets pkg_appimage find
+    # and remove the previous AppImage and lets us persist the updated
+    # transaction under the app's own identity instead of dropping it with sysup.
+    if [[ -f "$SCRIPT_DIR/app/registry_utils.py" ]]; then
+        if install_record=$(python3 "$SCRIPT_DIR/app/registry_utils.py" \
+                --appimage-install "$app_id" 2>/dev/null); then
+            eval "$install_record"
+        fi
+    fi
+    script_name="${LINUXTOYS_APPIMAGE_SCRIPT:-}"
+    [[ -n "$script_name" ]] || script_name="$app_id"
+
     out_dir=$(mktemp -d) || die "Failed to create AppImage update directory"
-    out_path="$out_dir/update.AppImage"
     # Resolve and download the latest release through the same catalog resolver
-    # the installer uses. The recorded identity stays the tracked app id.
-    new_version=$(python3 "$SCRIPT_DIR/app/appimage_catalog.py" \
-        --resolve-for-update "$app_id" "$repo" "$out_path") || {
-        local status=$?
+    # the installer uses. Passing the directory makes the resolver keep the
+    # release asset's real filename (GenOffice-0.15.893.AppImage) so the
+    # AppImage family matcher and desktop launcher keep tracking the app.
+    resolve_output=$(python3 "$SCRIPT_DIR/app/appimage_catalog.py" \
+        --resolve-for-update "$app_id" "$repo" "$out_dir") || {
+        status=$?
         rm -rf "$out_dir"
         return "$status"
     }
-    # Feed pkg_appimage the release metadata so it records the new appimage-release
-    # operation; the previous AppImage is swapped out inside pkg_appimage.
-    LINUXTOYS_APPIMAGE_ID="$app_id" \
-    LINUXTOYS_APPIMAGE_VERSION="${new_version:-$current_version}" \
-    LINUXTOYS_APPIMAGE_REPO="$repo" \
-        pkg_appimage "$out_path" || { rm -rf "$out_dir"; return 1; }
+    new_version="${resolve_output%%$'\n'*}"
+    if [[ "$resolve_output" == *$'\n'* ]]; then
+        out_path="${resolve_output#*$'\n'}"
+        out_path="${out_path%%$'\n'*}"
+    fi
+    if [[ -z "$out_path" || ! -f "$out_path" ]]; then
+        out_path=$(find "$out_dir" -maxdepth 1 -type f -iname '*.AppImage' \
+            -print -quit 2>/dev/null || true)
+    fi
+    if [[ -z "$out_path" || ! -f "$out_path" ]]; then
+        rm -rf "$out_dir"
+        return 1
+    fi
+
+    # Isolate the app's transaction so it can be saved under the app's registry
+    # name even when the caller (sysup) disables registry tracking.
+    child_transmap=$(mktemp "${TMPDIR:-/tmp}/linuxtoys-appimage-update.XXXXXX") || child_transmap=""
+    (
+        [[ -z "$child_transmap" ]] || export TRANSMAP_PATH="$child_transmap"
+        export LINUXTOYS_SCRIPT_NAME="$script_name"
+        export LINUXTOYS_APP_ID="$app_id"
+        export LINUXTOYS_APP_NAME="$script_name"
+        export LINUXTOYS_APP_DESCRIPTION=""
+        export LINUXTOYS_APP_ICON="application-x-executable"
+        export LINUXTOYS_APPIMAGE_ID="$app_id"
+        export LINUXTOYS_APPIMAGE_VERSION="${new_version:-$current_version}"
+        export LINUXTOYS_APPIMAGE_REPO="$repo"
+        pkg_appimage "$out_path"
+    ) || status=$?
+    if [[ $status -eq 0 && -n "$child_transmap" && -s "$child_transmap" ]]; then
+        if python3 "$SCRIPT_DIR/app/term_registry.py" save \
+                "$script_name" "$child_transmap"; then
+            _append_transmap "called $script_name"
+        else
+            status=1
+        fi
+    fi
+    rm -f "$child_transmap" 2>/dev/null || true
     rm -rf "$out_dir"
+    return $status
 }
 
 # Ensure a FUSE 2 runtime library exists before an AppImage install on

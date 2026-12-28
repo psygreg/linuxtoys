@@ -493,6 +493,60 @@ def get_appimage_release_apps(registry_data=None):
     return apps
 
 
+def get_appimage_install_record(app_id, registry_data=None):
+    """Return the owning script and installed filename for an AppImage app id.
+
+    AppImage updates run from ``sysup`` (which opts out of the Action Registry),
+    so the updater needs to recover the original script entry to replace its
+    AppImage and keep the registry transaction under the app's own identity.
+    """
+    if registry_data is None:
+        registry_data = parse_registry_file()
+    app_id = str(app_id or "").strip()
+    if not app_id:
+        return {}
+    best = None
+    for script_name, executions in registry_data.items():
+        for timestamp, operations in executions:
+            has_release = any(
+                operation.startswith("appimage-release ")
+                and operation.split(None, 3)[1:2] == [app_id]
+                for operation in operations
+            )
+            if not has_release:
+                continue
+            filename = ""
+            for operation in reversed(operations):
+                if operation.startswith("appimage ") and not operation.startswith("appimage rm "):
+                    parts = operation.split()
+                    if len(parts) >= 2:
+                        filename = parts[1]
+                        break
+            candidate = {
+                "script": script_name,
+                "filename": filename,
+                "timestamp": str(timestamp or ""),
+            }
+            if best is None or candidate["timestamp"] >= best["timestamp"]:
+                best = candidate
+    return best or {}
+
+
+def shell_appimage_install_exports(app_id, registry_data=None):
+    """Render safe Bash assignments for one installed AppImage app record."""
+    import shlex
+
+    record = get_appimage_install_record(app_id, registry_data)
+    if not record:
+        return ""
+    lines = []
+    if record.get("script"):
+        lines.append(f"export LINUXTOYS_APPIMAGE_SCRIPT={shlex.quote(record['script'])}")
+    if record.get("filename"):
+        lines.append(f"export LINUXTOYS_APPIMAGE_INSTALLED={shlex.quote(record['filename'])}")
+    return "\n".join(lines)
+
+
 def shell_appimage_release_exports(registry_data=None):
     """Render safe Bash assignments for registered AppImage release apps."""
     import shlex
@@ -565,6 +619,12 @@ if __name__ == "__main__":
         sys.exit(0)
     if len(sys.argv) == 2 and sys.argv[1] == "--export-appimage-releases":
         print(shell_appimage_release_exports())
+        sys.exit(0)
+    if len(sys.argv) == 3 and sys.argv[1] == "--appimage-install":
+        exports = shell_appimage_install_exports(sys.argv[2])
+        if not exports:
+            sys.exit(1)
+        print(exports)
         sys.exit(0)
     if len(sys.argv) == 2 and sys.argv[1] == "--export-fuse2-deb":
         print(shell_fuse2_deb_exports())
