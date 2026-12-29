@@ -2072,13 +2072,13 @@ class AppstreamRunnerMixin:
         self._running_is_appstream = True
         self._running_appstream_action = "install"
 
+        env = self._script_env(name, TRANSMAP_PATH=TRANSMAP_PATH)
+        env.update(self._app_identity_env(entry))
+
         terminal = self.query_one("#terminal", Terminal)
         terminal.run_script(
             command,
-            env=self._script_env(
-                name,
-                TRANSMAP_PATH=TRANSMAP_PATH,
-            ),
+            env=env,
             pause_on_exit=False,
         )
 
@@ -2248,10 +2248,13 @@ class AppstreamRunnerMixin:
         self._running_is_appstream = True
         self._running_appstream_action = "uninstall"
 
+        env = self._script_env(entry.get("name", "unknown"))
+        env.update(self._app_identity_env(entry))
+
         terminal = self.query_one("#terminal", Terminal)
         started = terminal.run_script(
             command,
-            env=self._script_env(entry.get("name", "unknown")),
+            env=env,
             pause_on_exit=False,
         )
         if not started:
@@ -2324,10 +2327,13 @@ class AppstreamRunnerMixin:
         self._running_is_appstream = True
         self._running_appstream_action = "install"
 
+        env = self._script_env(name, TRANSMAP_PATH=TRANSMAP_PATH)
+        env.update(self._app_identity_env(entry))
+
         terminal = self.query_one("#terminal", Terminal)
         terminal.run_script(
             script_path,
-            env=self._script_env(name, TRANSMAP_PATH=TRANSMAP_PATH),
+            env=env,
             pause_on_exit=False,
         )
 
@@ -2581,8 +2587,9 @@ class AppstreamRunnerMixin:
             self._cleanup_temp_file(script_path, False)
             raise
 
+        running_info = {**entry, "appimage_release": release}
         self._running_button = None
-        self._running_script_info = {**entry, "appimage_release": release}
+        self._running_script_info = running_info
         self._running_temp_path = script_path
         self._running_dev_mode = False
         self._running_is_uninstall = False
@@ -2590,12 +2597,15 @@ class AppstreamRunnerMixin:
         self._running_appstream_action = "install"
         self._running_appimage_stack = stack
 
+        env = self._script_env(
+            entry.get("name", ""), TRANSMAP_PATH=TRANSMAP_PATH
+        )
+        env.update(self._app_identity_env(running_info))
+
         terminal = self.query_one("#terminal", Terminal)
         started = terminal.run_script(
             command,
-            env=self._script_env(
-                entry.get("name", ""), TRANSMAP_PATH=TRANSMAP_PATH
-            ),
+            env=env,
             pause_on_exit=False,
         )
         if not started:
