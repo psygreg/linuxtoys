@@ -985,9 +985,7 @@ class SearchCtl:
                 )
 
             def tick():
-                if not current() or getattr(
-                    self, "_utility_sidebar_content_paused", False
-                ):
+                if not current():
                     state["timer"] = None
                     return False
                 target = min(state["target"], len(population_queue))
@@ -1039,8 +1037,7 @@ class SearchCtl:
 
             def start_timer():
                 if (not current() or state["next"] >= state["target"]
-                        or state["timer"] is not None
-                        or getattr(self, "_utility_sidebar_content_paused", False)):
+                        or state["timer"] is not None):
                     return
                 state["timer"] = GLib.timeout_add(
                     20, tick, priority=GLib.PRIORITY_LOW
@@ -1059,8 +1056,6 @@ class SearchCtl:
                 start_timer()
 
             def on_scroll(adj):
-                if getattr(self, "_utility_sidebar_content_paused", False):
-                    return
                 if not current() or not state["ready"]:
                     return
                 if state["target"] >= len(population_queue):

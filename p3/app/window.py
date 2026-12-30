@@ -3236,7 +3236,12 @@ class AppWindow(
         return False
 
     def _pause_utility_sidebar_content_generation(self):
-        """Freeze background card production while an overlay panel is open."""
+        """Pause rotating Featured updates while an overlay panel is open.
+
+        Category/search lazy population must keep running: the overlay floats
+        over the grid, and stopping a partially materialized category leaves
+        entries permanently missing until the sidebar closes.
+        """
         if getattr(self, "_utility_sidebar_content_paused", False):
             return
         self._utility_sidebar_content_paused = True
@@ -3245,25 +3250,8 @@ class AppWindow(
         if stopper:
             stopper()
 
-        flowbox = getattr(self, "scripts_flowbox", None)
-        state = getattr(flowbox, "_linuxtoys_lazy_state", None)
-        if state and state.get("timer_id"):
-            try:
-                GLib.source_remove(state["timer_id"])
-            except (TypeError, ValueError):
-                pass
-            state["timer_id"] = None
-
-        search_state = getattr(self, "_search_lazy_state", None)
-        if search_state and search_state.get("timer"):
-            try:
-                GLib.source_remove(search_state["timer"])
-            except (TypeError, ValueError):
-                pass
-            search_state["timer"] = None
-
     def _resume_utility_sidebar_content_generation(self):
-        """Restore whichever producers were running before the overlay opened."""
+        """Restart the rotating Featured updates when the overlay closes."""
         if not getattr(self, "_utility_sidebar_content_paused", False):
             return
         self._utility_sidebar_content_paused = False
@@ -3279,26 +3267,6 @@ class AppWindow(
             restart = getattr(self, "_restart_random_scripts_refresh_timer", None)
             if restart:
                 restart()
-
-        flowbox = getattr(self, "scripts_flowbox", None)
-        state = getattr(flowbox, "_linuxtoys_lazy_state", None)
-        if state and self.main_stack.get_visible_child_name() not in ("categories", "search"):
-            cb = getattr(flowbox, "_linuxtoys_lazy_resize_callback", None)
-            if cb and flowbox.get_mapped():
-                try:
-                    cb(flowbox, flowbox.get_allocation())
-                except Exception:
-                    pass
-            restart_cb = state.get("restart_callback")
-            if callable(restart_cb):
-                restart_cb()
-
-        search_cb = getattr(self, "_search_lazy_restart_callback", None)
-        if callable(search_cb) and self.main_stack.get_visible_child_name() == "search":
-            try:
-                search_cb()
-            except Exception:
-                pass
 
     def _close_utility_sidebar_with_search(self):
         if not self._utility_sidebar_is_open():
@@ -4926,9 +4894,7 @@ class AppWindow(
             return widgets
 
         def populate_timed_batch():
-            if not state_is_current() or getattr(
-                self, "_utility_sidebar_content_paused", False
-            ):
+            if not state_is_current():
                 state["timer_id"] = None
                 return False
 
@@ -4963,8 +4929,6 @@ class AppWindow(
         def ensure_population_timer(delay_ms=frame_interval_ms):
             if not state_is_current():
                 return
-            if getattr(self, "_utility_sidebar_content_paused", False):
-                return
             if state["next_index"] >= state["target_index"]:
                 return
             if state["timer_id"] is not None:
@@ -4997,8 +4961,6 @@ class AppWindow(
             ensure_population_timer()
 
         def on_scroll_position_changed(adjustment):
-            if getattr(self, "_utility_sidebar_content_paused", False):
-                return
             if not state_is_current() or not state["initial_complete"]:
                 return
             if state["target_index"] >= len(scripts):
@@ -5014,8 +4976,6 @@ class AppWindow(
                 request_more(1)
 
         def on_flowbox_size_allocate(_widget, _allocation):
-            if getattr(self, "_utility_sidebar_content_paused", False):
-                return
             if not state_is_current() or not state["initial_complete"]:
                 return
 
