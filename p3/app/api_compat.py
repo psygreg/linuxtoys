@@ -41,7 +41,7 @@ try:
 except Exception:  # pragma: no cover - updater package is always shipped
     APP_VERSION = ""
 
-SCHEMA = 2
+SCHEMA = 3
 STATE_FILENAME = "library-api.json"
 
 _REPO_OWNER = "psygreg"
@@ -369,6 +369,17 @@ def _read_state_file(path: str) -> dict[str, Any] | None:
     if not isinstance(unsafe, list):
         return None
     data["unsafe_functions"] = [value for value in unsafe if isinstance(value, str)]
+    baseline_files = data.get("baseline_files")
+    if baseline_files is not None:
+        if not isinstance(baseline_files, dict):
+            return None
+        data["baseline_files"] = {
+            str(path): str(sha)
+            for path, sha in baseline_files.items()
+            if isinstance(path, str) and isinstance(sha, str)
+        }
+    else:
+        data["baseline_files"] = {}
     return data
 
 
@@ -414,6 +425,7 @@ def _blank_state(base_commit: str, app_version: str) -> dict[str, Any]:
         "app_version": app_version,
         "checked_commit": "",
         "files": {},
+        "baseline_files": {},
         "unsafe_functions": [],
         "checked_at": 0,
     }
@@ -528,6 +540,36 @@ def _fetch_library_text(commit: str, filename: str) -> str | None:
     return _request_text(f"{_RAW_BASE}/{commit}/{_LIBS_PATH}/{quoted}")
 
 
+def _fetch_scripts_tree_listing(commit: str) -> dict[str, str] | None:
+    """Return ``relative p3/scripts path -> git blob sha`` at *commit*.
+
+    One recursive tree request gives the release-baseline hashes for every
+    catalog file, letting the gate distinguish scripts/listings that changed
+    after the release (and may rely on newer library behaviour) from
+    unchanged catalog files that were already working with the shipped
+    libraries.
+    """
+    data = _request_json(f"{_GITHUB_API}/git/trees/{commit}?recursive=1")
+    if not isinstance(data, dict) or data.get("truncated"):
+        return None
+    tree = data.get("tree")
+    if not isinstance(tree, list):
+        return None
+    prefix = "p3/scripts/"
+    blobs: dict[str, str] = {}
+    for item in tree:
+        if not isinstance(item, dict) or item.get("type") != "blob":
+            continue
+        path = str(item.get("path") or "")
+        if not path.startswith(prefix):
+            continue
+        relative = path[len(prefix):]
+        sha = str(item.get("sha") or "")
+        if relative and sha:
+            blobs[relative] = sha
+    return blobs or None
+
+
 def _remote_snapshots(
     commit: str,
     state: dict[str, Any],
@@ -622,6 +664,10 @@ def refresh() -> dict[str, Any]:
             except OSError:
                 pass
         previous_unsafe = frozenset(state.get("unsafe_functions") or ())
+        baseline_files = state.get("baseline_files")
+        if not isinstance(baseline_files, dict):
+            baseline_files = {}
+        previous_baseline = dict(baseline_files)
 
         local_texts = _read_library_texts()
         if not local_texts:
@@ -642,12 +688,19 @@ def refresh() -> dict[str, Any]:
             return result
 
         unsafe = _compute_unsafe(local_snapshots, remote_snapshots)
+        if unsafe and not baseline_files:
+            fetched_baseline = _fetch_scripts_tree_listing(base)
+            if fetched_baseline is None:
+                result["reason"] = "baseline-tree-fetch-failed"
+                return result
+            baseline_files = fetched_baseline
         new_state = {
             "schema": SCHEMA,
             "base_commit": base,
             "app_version": app_version,
             "checked_commit": commit,
             "files": files,
+            "baseline_files": baseline_files,
             "unsafe_functions": sorted(unsafe),
             "checked_at": time.time(),
         }
@@ -665,7 +718,7 @@ def refresh() -> dict[str, Any]:
         else:
             result["success"] = True
 
-        if reset or unsafe != previous_unsafe:
+        if reset or unsafe != previous_unsafe or baseline_files != previous_baseline:
             result["changed"] = True
         result["unsafe_functions"] = sorted(unsafe)
         result["checked_commit"] = commit
@@ -778,48 +831,93 @@ def _text_uses_functions(text: str, functions: frozenset[str]) -> bool:
     return bool(words & functions)
 
 
-# App-owned scripts that must never disappear from the catalog because a
-# library helper changed after the release baseline. sysup is the system
-# updater: hiding it removes a core feature (and breaks its root script card)
-# whenever any helper it references changes, even though sysup itself carries
-# forward-compatibility fallbacks for newer synced libraries. It is launched
-# both from the GUI card and by the headless updater service, so both the
-# visibility gate and the execution gate must exempt it.
-_API_COMPAT_EXEMPT_SCRIPTS = frozenset({"sysup"})
-_SCRIPT_NAME_HEADER_RE = re.compile(r"(?m)^#\s*name:\s*(\S+)\s*$")
+def _baseline_files() -> dict[str, str]:
+    """Return the baseline catalog blob hashes for this release, if cached."""
+    state = _load_state()
+    if state is None or not _state_matches_app(state):
+        return {}
+    files = state.get("baseline_files")
+    return files if isinstance(files, dict) else {}
 
 
-def _script_is_api_compat_exempt(
-    script_path: str | None = None,
-    script_text: str | None = None,
+def _candidate_scripts_roots() -> list[str]:
+    roots: list[str] = [str(Path(__file__).resolve().parent.parent / "scripts")]
+    try:
+        from . import git_scripts_manager
+
+        available = git_scripts_manager.get_available_scripts_dir()
+        if available:
+            roots.append(available)
+        bundled = git_scripts_manager.get_bundled_scripts_dir()
+        if bundled:
+            roots.append(bundled)
+    except Exception:
+        pass
+    result: list[str] = []
+    seen: set[str] = set()
+    for root in roots:
+        resolved = os.path.realpath(root)
+        if resolved and resolved not in seen:
+            seen.add(resolved)
+            result.append(resolved)
+    return result
+
+
+def _scripts_relative_path(path: str, root: str | None = None) -> str | None:
+    try:
+        target = os.path.realpath(path)
+    except (OSError, ValueError):
+        return None
+    roots = []
+    if root:
+        roots.append(root)
+    roots.extend(_candidate_scripts_roots())
+    for candidate in roots:
+        try:
+            base = os.path.realpath(candidate)
+            relative = os.path.relpath(target, base)
+        except (OSError, ValueError):
+            continue
+        if relative in (".", "..") or os.path.isabs(relative):
+            continue
+        if relative.startswith(".." + os.sep):
+            continue
+        return relative.replace(os.sep, "/")
+    return None
+
+
+def _unchanged_since_baseline(
+    path: str | None,
+    text: str | None = None,
+    *,
+    root: str | None = None,
 ) -> bool:
-    """Return True for app-owned scripts exempt from the library API gate."""
-    if script_path:
-        stem = os.path.splitext(os.path.basename(str(script_path)))[0]
-        if stem.casefold() in _API_COMPAT_EXEMPT_SCRIPTS:
-            return True
-    if script_text:
-        # Inspect only the leading comment header so a stray comment in the
-        # body cannot opt a script out.
-        header_lines = []
-        for line in str(script_text).splitlines():
-            if line.startswith("#"):
-                header_lines.append(line)
-                continue
-            if line.strip():
-                break
-        match = _SCRIPT_NAME_HEADER_RE.search("\n".join(header_lines))
-        if match and match.group(1).casefold() in _API_COMPAT_EXEMPT_SCRIPTS:
-            return True
-    return False
+    """True when the catalog file content matches the release baseline blob."""
+    if not path:
+        return False
+    baseline = _baseline_files()
+    if not baseline:
+        return False
+    relative = _scripts_relative_path(path, root)
+    if not relative:
+        return False
+    expected = baseline.get(relative)
+    if not expected:
+        return False
+    if text is None:
+        try:
+            text = Path(path).read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            return False
+    return _git_blob_sha(str(text).encode("utf-8")) == expected
 
 
-def _script_hook_texts(
+def _script_hook_entries(
     script_text: str,
     script_dir: str,
     cache_dir: str | None = None,
-) -> list[str]:
-    """Return texts of list hooks referenced by ``run_list_hook``."""
+) -> list[tuple[str, str]]:
+    """Return ``(path, text)`` for list hooks referenced by ``run_list_hook``."""
     if "run_list_hook" not in script_text:
         return []
 
@@ -831,7 +929,7 @@ def _script_hook_texts(
     hook_cache_dir = (
         os.environ.get("CACHE_DIR", "") if cache_dir is None else cache_dir
     )
-    hooks: list[str] = []
+    hooks: list[tuple[str, str]] = []
     for line in script_text.splitlines():
         try:
             words = shlex.split(line, comments=True)
@@ -841,18 +939,96 @@ def _script_hook_texts(
             continue
         try:
             path = resolve_hook_path(script_dir, words[1], hook_cache_dir)
-            hooks.append(Path(path).read_text(encoding="utf-8"))
+            hooks.append((str(path), Path(path).read_text(encoding="utf-8")))
         except (OSError, UnicodeError, ValueError):
             continue
     return hooks
+
+
+def _script_hook_texts(
+    script_text: str,
+    script_dir: str,
+    cache_dir: str | None = None,
+) -> list[str]:
+    """Return texts of list hooks referenced by ``run_list_hook``."""
+    return [text for _path, text in _script_hook_entries(script_text, script_dir, cache_dir)]
+
+
+def _hook_script_path(
+    value: Any,
+    source_path: str,
+    scripts_dir: str,
+) -> str | None:
+    """Resolve an external hook declaration to its file path, matching _read_hook_text."""
+    if not isinstance(value, dict):
+        return None
+    script = value.get("script")
+    if not isinstance(script, str) or not script.strip() or os.path.isabs(script):
+        return None
+    lists_dir = os.path.realpath(os.path.join(scripts_dir, "lists"))
+    candidates: list[str] = []
+    if source_path:
+        candidates.append(os.path.dirname(os.path.realpath(source_path)))
+    candidates.append(lists_dir)
+    for base in candidates:
+        path = os.path.realpath(os.path.join(base, script.strip()))
+        try:
+            if os.path.commonpath((lists_dir, path)) != lists_dir:
+                continue
+        except ValueError:
+            continue
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def _entry_unchanged_since_baseline(
+    entry: Mapping[str, Any],
+    scripts_dir: str,
+) -> bool:
+    """True when every catalog file backing *entry* matches the baseline."""
+    source_path = _entry_source_path(entry)
+    if not source_path or not os.path.isfile(source_path):
+        return False
+    if not _unchanged_since_baseline(source_path, root=scripts_dir):
+        return False
+    inputs: list[str] = []
+    for value in _iter_hook_values(entry.get("overrides")):
+        path = _hook_script_path(value, source_path, scripts_dir)
+        if path:
+            inputs.append(path)
+    script = entry.get("script")
+    if (
+        isinstance(script, str)
+        and script.strip()
+        and not script.strip().startswith(("http://", "https://"))
+    ):
+        path = _hook_script_path({"script": script}, source_path, scripts_dir)
+        if path:
+            inputs.append(path)
+    for path in inputs:
+        if not _unchanged_since_baseline(path, root=scripts_dir):
+            return False
+    return True
+
+
+def _text_requires_library_update(
+    text: str,
+    path: str | None,
+    functions: frozenset[str],
+    *,
+    root: str | None = None,
+) -> bool:
+    """True when text references an unsafe helper and changed since baseline."""
+    if not _text_uses_functions(text, functions):
+        return False
+    return not _unchanged_since_baseline(path, text=text, root=root)
 
 
 def script_is_hidden(script_path: str, script_dir: str | None = None) -> bool:
     """Whether a managed script needs library functions newer than this app."""
     functions = unsafe_functions()
     if not functions:
-        return False
-    if _script_is_api_compat_exempt(script_path=script_path):
         return False
 
     try:
@@ -865,17 +1041,15 @@ def script_is_hidden(script_path: str, script_dir: str | None = None) -> bool:
         except (OSError, UnicodeError):
             return False
 
-    if _script_is_api_compat_exempt(script_path=script_path, script_text=text):
-        return False
-    if _text_uses_functions(text, functions):
+    root = script_dir or os.environ.get("CACHE_DIR", "") or None
+    if _text_requires_library_update(text, script_path, functions, root=root):
         return True
 
-    root = script_dir or os.environ.get("CACHE_DIR", "")
     if not root:
         return False
     return any(
-        _text_uses_functions(hook, functions)
-        for hook in _script_hook_texts(text, root, cache_dir=root)
+        _text_requires_library_update(hook, hook_path, functions, root=root)
+        for hook_path, hook in _script_hook_entries(text, root, cache_dir=root)
     )
 
 
@@ -888,6 +1062,8 @@ def repo_entry_is_hidden(
         return False
 
     scripts_dir = _scripts_root(scripts_dir)
+    if _entry_unchanged_since_baseline(entry, scripts_dir):
+        return False
     install_type = str(entry.get("type") or "git")
     requirements = _requirements_for_install_type(
         install_type, entry, appstream_overlay=False
@@ -922,6 +1098,8 @@ def appstream_overlay_is_hidden(
         return False
 
     scripts_dir = _scripts_root(scripts_dir)
+    if _entry_unchanged_since_baseline(entry, scripts_dir):
+        return False
     requirements = _requirements_for_install_type(
         "", entry, appstream_overlay=True
     )
@@ -957,12 +1135,12 @@ def require_compatible_script(
     functions = unsafe_functions()
     if not functions:
         return
-    if _script_is_api_compat_exempt(script_path, script_text):
-        return
 
-    incompatible = _text_uses_functions(script_text, functions) or any(
-        _text_uses_functions(hook, functions)
-        for hook in _script_hook_texts(script_text, script_dir)
+    incompatible = _text_requires_library_update(
+        script_text, script_path, functions
+    ) or any(
+        _text_requires_library_update(hook, hook_path, functions)
+        for hook_path, hook in _script_hook_entries(script_text, script_dir)
     )
     if not incompatible:
         return
