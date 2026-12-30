@@ -58,6 +58,7 @@ _BLOCKED_HOST_KEYS = frozenset({
 _LOGGER = logging.getLogger(__name__)
 
 _LOCK = threading.RLock()
+_REFRESH_LOCK = threading.Lock()
 _CATALOG = None
 _CATALOG_KEY = None
 _NATIVE_BADGE = None
@@ -421,16 +422,23 @@ def _discover_packages() -> dict:
 
 
 def load_or_refresh(force: bool = False) -> dict:
-    """Refresh the cached native package snapshot (call from a worker)."""
+    """Refresh the cached native package snapshot (call from a worker).
+
+    Discovery runs under a dedicated refresh lock, never under ``_LOCK``:
+    package-manager queries (apt-cache/pacman/dnf/eopkg) can take seconds to
+    minutes, and foreground catalog reads (search/browse) must never wait for a
+    background refresh. ``_LOCK`` only protects in-memory cache publication.
+    """
     if not supported():
         return {"success": False, "changed": False, "count": 0}
-    with _LOCK:
-        if not force and not cache_needs_refresh():
-            return {
-                "success": True,
-                "changed": False,
-                "count": len(_read_packages_snapshot()),
-            }
+    with _REFRESH_LOCK:
+        with _LOCK:
+            if not force and not cache_needs_refresh():
+                return {
+                    "success": True,
+                    "changed": False,
+                    "count": len(_read_packages_snapshot()),
+                }
         before = None
         try:
             stat = PACKAGES_PATH.stat()
@@ -535,13 +543,18 @@ def _catalog():
     with _LOCK:
         if _CATALOG is not None and _CATALOG_KEY == key:
             return _CATALOG
-        try:
-            catalog = catalog_class(os.fspath(PACKAGES_PATH), list(excluded))
-        except Exception:
-            return None
+    # Build the Rust catalog without holding _LOCK so a foreground search
+    # cannot block a background refresh's cache publication (or vice versa).
+    try:
+        catalog = catalog_class(os.fspath(PACKAGES_PATH), list(excluded))
+    except Exception:
+        return None
+    with _LOCK:
+        if _CATALOG is not None and _CATALOG_KEY == key:
+            return _CATALOG
         _CATALOG = catalog
         _CATALOG_KEY = key
-        return catalog
+        return _CATALOG
 
 
 def _native_badge() -> str:

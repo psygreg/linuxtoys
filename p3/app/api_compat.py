@@ -778,6 +778,42 @@ def _text_uses_functions(text: str, functions: frozenset[str]) -> bool:
     return bool(words & functions)
 
 
+# App-owned scripts that must never disappear from the catalog because a
+# library helper changed after the release baseline. sysup is the system
+# updater: hiding it removes a core feature (and breaks its root script card)
+# whenever any helper it references changes, even though sysup itself carries
+# forward-compatibility fallbacks for newer synced libraries. It is launched
+# both from the GUI card and by the headless updater service, so both the
+# visibility gate and the execution gate must exempt it.
+_API_COMPAT_EXEMPT_SCRIPTS = frozenset({"sysup"})
+_SCRIPT_NAME_HEADER_RE = re.compile(r"(?m)^#\s*name:\s*(\S+)\s*$")
+
+
+def _script_is_api_compat_exempt(
+    script_path: str | None = None,
+    script_text: str | None = None,
+) -> bool:
+    """Return True for app-owned scripts exempt from the library API gate."""
+    if script_path:
+        stem = os.path.splitext(os.path.basename(str(script_path)))[0]
+        if stem.casefold() in _API_COMPAT_EXEMPT_SCRIPTS:
+            return True
+    if script_text:
+        # Inspect only the leading comment header so a stray comment in the
+        # body cannot opt a script out.
+        header_lines = []
+        for line in str(script_text).splitlines():
+            if line.startswith("#"):
+                header_lines.append(line)
+                continue
+            if line.strip():
+                break
+        match = _SCRIPT_NAME_HEADER_RE.search("\n".join(header_lines))
+        if match and match.group(1).casefold() in _API_COMPAT_EXEMPT_SCRIPTS:
+            return True
+    return False
+
+
 def _script_hook_texts(
     script_text: str,
     script_dir: str,
@@ -816,6 +852,8 @@ def script_is_hidden(script_path: str, script_dir: str | None = None) -> bool:
     functions = unsafe_functions()
     if not functions:
         return False
+    if _script_is_api_compat_exempt(script_path=script_path):
+        return False
 
     try:
         from .compat import get_script_file_data
@@ -827,6 +865,8 @@ def script_is_hidden(script_path: str, script_dir: str | None = None) -> bool:
         except (OSError, UnicodeError):
             return False
 
+    if _script_is_api_compat_exempt(script_path=script_path, script_text=text):
+        return False
     if _text_uses_functions(text, functions):
         return True
 
@@ -907,10 +947,17 @@ def appstream_overlay_is_hidden(
     return False
 
 
-def require_compatible_script(script_text: str, script_dir: str) -> None:
+def require_compatible_script(
+    script_text: str,
+    script_dir: str,
+    *,
+    script_path: str | None = None,
+) -> None:
     """Raise before execution when a script needs newer library functions."""
     functions = unsafe_functions()
     if not functions:
+        return
+    if _script_is_api_compat_exempt(script_path, script_text):
         return
 
     incompatible = _text_uses_functions(script_text, functions) or any(

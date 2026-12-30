@@ -171,7 +171,9 @@ def library_flags(script_text, script_dir):
     return flags, referenced
 
 
-def script_preamble(script_text, script_dir, *, internal=False, api_gate=True):
+def script_preamble(
+    script_text, script_dir, *, internal=False, api_gate=True, script_path=None
+):
     """Set invocation-local flags and always load the core before script code."""
     if __package__:
         from . import api_compat
@@ -186,7 +188,9 @@ def script_preamble(script_text, script_dir, *, internal=False, api_gate=True):
         require_script(script_text)
         if api_gate:
             api_compat.require_compatible_script(
-                script_text, os.path.abspath(script_dir)
+                script_text,
+                os.path.abspath(script_dir),
+                script_path=script_path,
             )
     for hook_path in _list_hook_paths(script_text, script_dir):
         require_script_path(hook_path)
@@ -387,6 +391,7 @@ def script_command(script_path, script_dir):
         text,
         script_dir,
         api_gate=_is_catalog_script(script_path),
+        script_path=script_path,
     )
     return [bash_executable(), "-c", preamble + 'source "$0" "$@"\n', script_path]
 
