@@ -12,10 +12,21 @@ _lang_
 sudo_rq
 
 prep_tmp
-wget https://raw.githubusercontent.com/psygreg/linuxtoys/master/resources/sysup/linuxtoys-update.service
-wget https://raw.githubusercontent.com/psygreg/linuxtoys/master/resources/sysup/linuxtoys-update.timer
-wget https://raw.githubusercontent.com/psygreg/linuxtoys/master/resources/sysup/linuxtoys-flatpak-update.service
-wget https://raw.githubusercontent.com/psygreg/linuxtoys/master/resources/sysup/linuxtoys-flatpak-update.timer
+
+download_unit() {
+    local unit="$1"
+    local url="https://raw.githubusercontent.com/psygreg/linuxtoys/master/resources/sysup/$unit"
+    rm -f "$unit"
+    wget --tries=5 --waitretry=2 --timeout=30 --retry-connrefused -O "$unit" "$url" \
+        || fatal "Failed to download $unit"
+    [ -s "$unit" ] && grep -q '^\[Unit\]' "$unit" \
+        || fatal "Downloaded $unit is empty or invalid"
+}
+
+download_unit linuxtoys-update.service
+download_unit linuxtoys-update.timer
+download_unit linuxtoys-flatpak-update.service
+download_unit linuxtoys-flatpak-update.timer
 
 prep_create /etc/systemd/system/linuxtoys-update.service
 prep_create /etc/systemd/system/linuxtoys-update.timer

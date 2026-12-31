@@ -13,9 +13,11 @@ replaces our own older copy; cooperating installers serialize with flock.
 
 import contextlib
 import fcntl
+import grp
 import hashlib
 import os
 from pathlib import Path
+import pwd
 import secrets
 import stat
 import sys
@@ -55,11 +57,35 @@ def bundled_skill_path():
     return str(Path(__file__).resolve().with_name("mcp_skill") / "SKILL.md")
 
 
+def _group_is_user_private(gid):
+    """True when ``gid`` is the caller's primary group with no other members.
+
+    User-private-group distributions (Ubuntu/Debian with USERGROUPS_ENAB and
+    default umask 002) create directories such as ``~/.claude`` as 0775. Group
+    write on that private group admits no other user, so it is not an unsafe
+    permission; world write or a shared group remains refused.
+    """
+    try:
+        user = pwd.getpwuid(os.geteuid())
+        group = grp.getgrgid(gid)
+    except KeyError:
+        return False
+    if gid != user.pw_gid:
+        return False
+    return all(member == user.pw_name for member in group.gr_mem)
+
+
+def _is_unsafe_mode(info):
+    if info.st_mode & 0o002:
+        return True
+    return bool(info.st_mode & 0o020) and not _group_is_user_private(info.st_gid)
+
+
 def _read_regular(fd, *, owned=False):
     info = os.fstat(fd)
     if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_SKILL_BYTES:
         raise OSError("Skill must be a bounded regular file")
-    if owned and (info.st_uid != os.geteuid() or info.st_mode & 0o022):
+    if owned and (info.st_uid != os.geteuid() or _is_unsafe_mode(info)):
         raise OSError("Unsafe existing skill ownership, links or permissions")
     data = b""
     while len(data) <= MAX_SKILL_BYTES:
@@ -154,7 +180,7 @@ def _fetch_upstream_skill():
 
 def _private_directory(fd):
     info = os.fstat(fd)
-    if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+    if info.st_uid != os.geteuid() or _is_unsafe_mode(info):
         raise OSError("Skill directories must be user-owned and not writable by others")
 
 
