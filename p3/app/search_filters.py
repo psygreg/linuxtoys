@@ -40,7 +40,7 @@ SCOPE_NONE = "none"
 SCOPE_OTHER = "other"
 
 _SOURCE_LOCK = threading.RLock()
-_SOURCE_CACHE = {"catalog": None, "descriptors": []}
+_SOURCE_CACHE = {"token": None, "descriptors": []}
 
 
 def empty_filters() -> dict[str, str]:
@@ -232,15 +232,16 @@ def _runtime_catalog():
 def _appstream_source_descriptors() -> list[dict]:
     """Return distinct source descriptors from the current runtime catalog."""
     catalog = _runtime_catalog()
+    token = appstream_parser.runtime_catalog_token()
     with _SOURCE_LOCK:
         if (
-            _SOURCE_CACHE["catalog"] is catalog
+            _SOURCE_CACHE["token"] == token
             and _SOURCE_CACHE["descriptors"]
         ):
             return list(_SOURCE_CACHE["descriptors"])
     descriptors = list(catalog.available_sources())
     with _SOURCE_LOCK:
-        _SOURCE_CACHE["catalog"] = catalog
+        _SOURCE_CACHE["token"] = token
         _SOURCE_CACHE["descriptors"] = descriptors
     return list(descriptors)
 

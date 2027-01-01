@@ -1663,6 +1663,134 @@ fn xml_local_name(bytes: &[u8]) -> String {
     s.rsplit(':').next().unwrap_or(&s).to_string()
 }
 
+enum XmlStreamItem {
+    Root(std::collections::HashMap<String, String>),
+    Child(XmlNode),
+}
+
+fn xml_node_from_start<R: std::io::BufRead>(
+    reader: &quick_xml::Reader<R>,
+    event: &quick_xml::events::BytesStart<'_>,
+) -> XmlNode {
+    let mut node = XmlNode { name: xml_local_name(event.name().as_ref()), ..Default::default() };
+    for attr in event.attributes().with_checks(false).flatten() {
+        let key = xml_local_name(attr.key.as_ref());
+        if let Ok(value) = attr.decode_and_unescape_value(reader.decoder()) {
+            node.attrs.insert(key, value.into_owned());
+        }
+    }
+    node
+}
+
+/// Stream the children of an AppStream XML document one component at a time.
+///
+/// The Flatpak and native catalogs are tens of megabytes of multi-language
+/// descriptions; building one DOM for the whole document kept hundreds of
+/// megabytes resident while the refresh generation simultaneously held the
+/// normalized entries. Nothing outside the current component is retained.
+fn parse_xml_stream<R, F>(reader: R, mut visit: F) -> Result<(), String>
+where
+    R: std::io::BufRead,
+    F: FnMut(XmlStreamItem),
+{
+    use quick_xml::events::Event;
+    let mut reader = quick_xml::Reader::from_reader(reader);
+    reader.config_mut().trim_text(false);
+    let mut stack: Vec<XmlNode> = Vec::new();
+    let mut saw_root = false;
+    let mut root_is_component = false;
+    let mut buffer: Vec<u8> = Vec::new();
+    loop {
+        buffer.clear();
+        match reader.read_event_into(&mut buffer) {
+            Ok(Event::Start(e)) => {
+                let node = xml_node_from_start(&reader, &e);
+                if !saw_root {
+                    saw_root = true;
+                    root_is_component = node.name == "component";
+                    visit(XmlStreamItem::Root(node.attrs.clone()));
+                    if root_is_component {
+                        stack.push(node);
+                    }
+                } else {
+                    stack.push(node);
+                }
+            }
+            Ok(Event::Empty(e)) => {
+                let node = xml_node_from_start(&reader, &e);
+                if !saw_root {
+                    saw_root = true;
+                    root_is_component = node.name == "component";
+                    visit(XmlStreamItem::Root(node.attrs.clone()));
+                    if root_is_component {
+                        visit(XmlStreamItem::Child(node));
+                    }
+                } else if let Some(parent) = stack.last_mut() {
+                    parent.parts.push(XmlPart::Child(node));
+                } else if node.name == "component" {
+                    visit(XmlStreamItem::Child(node));
+                }
+            }
+            Ok(Event::Text(e)) => {
+                if let Some(node) = stack.last_mut() {
+                    if let Ok(text) = e.xml_content() {
+                        node.parts.push(XmlPart::Text(text.into_owned()));
+                    }
+                }
+            }
+            Ok(Event::CData(e)) => {
+                if let Some(node) = stack.last_mut() {
+                    if let Ok(text) = e.decode() {
+                        node.parts.push(XmlPart::Text(text.into_owned()));
+                    }
+                }
+            }
+            Ok(Event::GeneralRef(e)) => {
+                let resolved = match e.resolve_char_ref() {
+                    Ok(Some(ch)) => ch.to_string(),
+                    _ => match e.decode().ok().as_deref() {
+                        Some("amp") => "&".to_string(),
+                        Some("lt") => "<".to_string(),
+                        Some("gt") => ">".to_string(),
+                        Some("quot") => "\"".to_string(),
+                        Some("apos") => "'".to_string(),
+                        Some(other) => format!("&{};", other),
+                        None => String::new(),
+                    },
+                };
+                if let Some(node) = stack.last_mut() {
+                    if !resolved.is_empty() {
+                        node.parts.push(XmlPart::Text(resolved));
+                    }
+                }
+            }
+            Ok(Event::End(_)) => {
+                if let Some(node) = stack.pop() {
+                    if let Some(parent) = stack.last_mut() {
+                        parent.parts.push(XmlPart::Child(node));
+                    } else if root_is_component || node.name == "component" {
+                        visit(XmlStreamItem::Child(node));
+                    }
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(e) => return Err(e.to_string()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn open_xml_reader(path: &str) -> Result<std::io::BufReader<Box<dyn std::io::Read>>, String> {
+    let file = fs::File::open(path).map_err(|error| error.to_string())?;
+    let reader: Box<dyn std::io::Read> = if path.to_ascii_lowercase().ends_with(".gz") {
+        Box::new(flate2::read::GzDecoder::new(file))
+    } else {
+        Box::new(file)
+    };
+    Ok(std::io::BufReader::new(reader))
+}
+
 fn parse_xml_tree(data: &[u8]) -> Result<XmlNode, String> {
     use quick_xml::events::Event;
     let mut reader = quick_xml::Reader::from_reader(data);
@@ -2425,19 +2553,6 @@ fn native_xml_component_payload(
     Some(payload)
 }
 
-fn read_native_xml_bytes(path: &str) -> Result<Vec<u8>, String> {
-    use std::io::Read;
-    if path.to_ascii_lowercase().ends_with(".gz") {
-        let file = fs::File::open(path).map_err(|error| error.to_string())?;
-        let mut decoder = flate2::read::GzDecoder::new(file);
-        let mut bytes = Vec::new();
-        decoder.read_to_end(&mut bytes).map_err(|error| error.to_string())?;
-        Ok(bytes)
-    } else {
-        fs::read(path).map_err(|error| error.to_string())
-    }
-}
-
 /// Formula metadata is independent of desktop AppStream identities.
 /// No name-based merging: a CLI formula can share a name with a desktop app.
 fn normalize_homebrew_formula(value: &Value, arch: &str) -> Option<serde_json::Map<String, Value>> {
@@ -2594,6 +2709,7 @@ fn load_homebrew_formulae(path: &str, arch: &str) -> Result<Vec<serde_json::Map<
 
 #[pyclass]
 pub(crate) struct AppStreamGeneration {
+    previous_path: Option<String>,
     previous: Vec<serde_json::Map<String, Value>>,
     entries: Vec<serde_json::Map<String, Value>>,
     extensions: Vec<serde_json::Map<String, Value>>,
@@ -2602,15 +2718,26 @@ pub(crate) struct AppStreamGeneration {
 }
 
 impl AppStreamGeneration {
-    fn previous_by_id(&self) -> std::collections::HashMap<&str, &serde_json::Map<String, Value>> {
-        let mut out = std::collections::HashMap::with_capacity(self.previous.len());
-        for map in &self.previous {
-            let id = map.get("id").and_then(Value::as_str).unwrap_or("");
-            if !id.is_empty() {
-                out.insert(id, map);
+    /// Stream entries from the previous published catalog without keeping the
+    /// whole JSON document materialized. The previous generation is only read
+    /// for reconciliation, ratings fallback and source retention.
+    fn visit_previous<F>(&self, mut visit: F)
+    where
+        F: FnMut(serde_json::Map<String, Value>),
+    {
+        if let Some(path) = self.previous_path.as_deref() {
+            if let Ok(file) = fs::File::open(path) {
+                let _ = parse_json_array_stream(std::io::BufReader::new(file), |value| {
+                    if let Value::Object(map) = value {
+                        visit(map);
+                    }
+                });
+            }
+        } else {
+            for map in &self.previous {
+                visit(map.clone());
             }
         }
-        out
     }
 
     fn native_payload_allowed(&self, map: &serde_json::Map<String, Value>) -> bool {
@@ -2650,20 +2777,10 @@ impl AppStreamGeneration {
 #[pymethods]
 impl AppStreamGeneration {
     #[new]
-    fn new(py: Python<'_>, previous_path: &str) -> Self {
-        let previous_path = previous_path.to_string();
-        let previous = py.allow_threads(move || {
-            let mut previous = Vec::new();
-            let Ok(file) = fs::File::open(&previous_path) else { return previous; };
-            let parsed = parse_json_array_stream(std::io::BufReader::new(file), |value| {
-                if let Value::Object(map) = value {
-                    previous.push(map);
-                }
-            });
-            if parsed { previous } else { Vec::new() }
-        });
+    fn new(previous_path: &str) -> Self {
         Self {
-            previous,
+            previous_path: if previous_path.is_empty() { None } else { Some(previous_path.to_string()) },
+            previous: Vec::new(),
             entries: Vec::new(),
             extensions: Vec::new(),
             native_positions: std::collections::HashMap::new(),
@@ -2717,48 +2834,54 @@ impl AppStreamGeneration {
         let (maps, ids) = py.allow_threads(move || -> (Vec<serde_json::Map<String, Value>>, Vec<String>) {
             let mut maps = Vec::new();
             let mut ids = Vec::new();
-            let bytes = match read_native_xml_bytes(&path) {
-                Ok(bytes) => bytes,
+            let reader = match open_xml_reader(&path) {
+                Ok(reader) => reader,
                 Err(_) => return (maps, ids),
             };
-            let root = match parse_xml_tree(&bytes) {
-                Ok(root) => root,
-                Err(_) => return (maps, ids),
-            };
-            let root_origin = root.attrs.get("origin").map(String::as_str).unwrap_or("").trim();
-            let effective_origin = if !root_origin.is_empty() { root_origin.to_string() } else { origin };
-            let media_baseurl = root
-                .attrs
-                .get("media_baseurl")
-                .or_else(|| root.attrs.get("media-baseurl"))
-                .map(String::as_str)
-                .unwrap_or("");
+            let mut effective_origin = origin;
+            let mut media_baseurl = String::new();
             let mut seen_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
-            for component in root.children_named("component") {
-                let component_id = component
-                    .children_named("id")
-                    .next()
-                    .map(XmlNode::text_trimmed)
-                    .unwrap_or_default();
-                let component_key = component_id.trim().to_lowercase();
-                if !component_key.is_empty() && skip.contains(&component_key) {
-                    continue;
-                }
-                let Some(payload) = native_xml_component_payload(
-                    component,
-                    &effective_origin,
-                    &icons_cache_dir,
-                    media_baseurl,
-                    &lang,
-                ) else {
-                    continue;
-                };
-                if let Some(normalized) = normalize_native_payload_rs(payload) {
-                    if !component_key.is_empty() && seen_ids.insert(component_key.clone()) {
-                        ids.push(component_key);
+            let parsed = parse_xml_stream(reader, |item| match item {
+                XmlStreamItem::Root(attrs) => {
+                    let root_origin = attrs.get("origin").map(String::as_str).unwrap_or("").trim();
+                    if !root_origin.is_empty() {
+                        effective_origin = root_origin.to_string();
                     }
-                    maps.push(normalized);
+                    media_baseurl = attrs
+                        .get("media_baseurl")
+                        .or_else(|| attrs.get("media-baseurl"))
+                        .cloned()
+                        .unwrap_or_default();
                 }
+                XmlStreamItem::Child(component) => {
+                    let component_id = component
+                        .children_named("id")
+                        .next()
+                        .map(XmlNode::text_trimmed)
+                        .unwrap_or_default();
+                    let component_key = component_id.trim().to_lowercase();
+                    if !component_key.is_empty() && skip.contains(&component_key) {
+                        return;
+                    }
+                    let Some(payload) = native_xml_component_payload(
+                        &component,
+                        &effective_origin,
+                        &icons_cache_dir,
+                        &media_baseurl,
+                        &lang,
+                    ) else {
+                        return;
+                    };
+                    if let Some(normalized) = normalize_native_payload_rs(payload) {
+                        if !component_key.is_empty() && seen_ids.insert(component_key.clone()) {
+                            ids.push(component_key);
+                        }
+                        maps.push(normalized);
+                    }
+                }
+            });
+            if parsed.is_err() {
+                return (Vec::new(), Vec::new());
             }
             (maps, ids)
         });
@@ -2830,22 +2953,63 @@ impl AppStreamGeneration {
         });
     }
 
-    fn previous_source_count(&self, source: &str) -> usize {
-        self.previous.iter().filter(|entry| {
-            entry.get("source").and_then(Value::as_str) == Some(source)
-        }).count()
+    fn previous_source_count(&self, py: Python<'_>, source: &str) -> usize {
+        let source = source.to_string();
+        py.allow_threads(|| {
+            let mut count = 0usize;
+            self.visit_previous(|entry| {
+                if entry.get("source").and_then(Value::as_str) == Some(source.as_str()) {
+                    count += 1;
+                }
+            });
+            count
+        })
     }
 
     fn homebrew_popularity_matches_previous(&self, py: Python<'_>) -> bool {
         py.allow_threads(|| {
-            homebrew_counts_match(&self.entries, &self.previous)
+            let current = self.entries.iter()
+                .filter(|entry| entry.get("source").and_then(Value::as_str) == Some("homebrew"))
+                .map(|entry| (
+                    entry.get("identity").and_then(Value::as_str).unwrap_or("").to_string(),
+                    entry.get("homebrew_install_count").and_then(Value::as_u64),
+                ))
+                .collect::<std::collections::HashMap<_, _>>();
+            if current.is_empty() || current.values().any(Option::is_none) {
+                return false;
+            }
+            let mut previous = std::collections::HashMap::new();
+            self.visit_previous(|entry| {
+                if entry.get("source").and_then(Value::as_str) == Some("homebrew") {
+                    previous.insert(
+                        entry.get("identity").and_then(Value::as_str).unwrap_or("").to_string(),
+                        entry.get("homebrew_install_count").and_then(Value::as_u64),
+                    );
+                }
+            });
+            !previous.is_empty() && previous == current
         })
     }
 
     fn retain_other_sources(&mut self, py: Python<'_>, source: &str) {
+        let source = source.to_string();
+        if let Some(path) = self.previous_path.clone() {
+            py.allow_threads(|| {
+                let Ok(file) = fs::File::open(&path) else { return; };
+                let entries = &mut self.entries;
+                let _ = parse_json_array_stream(std::io::BufReader::new(file), |value| {
+                    if let Value::Object(map) = value {
+                        if map.get("source").and_then(Value::as_str) != Some(source.as_str()) {
+                            entries.push(map);
+                        }
+                    }
+                });
+            });
+            return;
+        }
         py.allow_threads(|| {
             self.entries.extend(self.previous.iter().filter(|entry| {
-                entry.get("source").and_then(Value::as_str) != Some(source)
+                entry.get("source").and_then(Value::as_str) != Some(source.as_str())
             }).cloned());
         });
     }
@@ -2914,36 +3078,36 @@ impl AppStreamGeneration {
         let path = path.to_string();
         let source_json = source_json.to_string();
         let normalized = py.allow_threads(move || {
-            use std::io::Read;
-            let mut bytes = Vec::new();
-            if path.ends_with(".gz") {
-                let file = match fs::File::open(&path) { Ok(v) => v, Err(_) => return (Vec::new(), Vec::new()) };
-                let mut gz = flate2::read::GzDecoder::new(file);
-                if gz.read_to_end(&mut bytes).is_err() { return (Vec::new(), Vec::new()); }
-            } else {
-                bytes = match fs::read(&path) { Ok(v) => v, Err(_) => return (Vec::new(), Vec::new()) };
-            }
-
-            let root = match parse_xml_tree(&bytes) { Ok(v) => v, Err(_) => return (Vec::new(), Vec::new()) };
+            let reader = match open_xml_reader(&path) {
+                Ok(reader) => reader,
+                Err(_) => return (Vec::new(), Vec::new()),
+            };
             let mut source: serde_json::Map<String, Value> =
                 serde_json::from_str::<Value>(&source_json)
                     .ok().and_then(|v| v.as_object().cloned()).unwrap_or_default();
-            if source.get("media_baseurl").and_then(Value::as_str).unwrap_or("").is_empty() {
-                if let Some(v) = root.attrs.get("media_baseurl").or_else(|| root.attrs.get("media-baseurl")) {
-                    source.insert("media_baseurl".into(), Value::String(v.clone()));
-                }
-            }
             let eol: std::collections::HashSet<String> = eol_ids.into_iter().collect();
             let mut apps = Vec::new();
             let mut extensions = Vec::new();
-            for component in root.children_named("component") {
-                if component.attrs.get("type").map(String::as_str) == Some("addon") {
-                    if let Some(extension) = normalize_flatpak_extension_rs(component, &source) {
-                        extensions.push(extension);
+            let parsed = parse_xml_stream(reader, |item| match item {
+                XmlStreamItem::Root(attrs) => {
+                    if source.get("media_baseurl").and_then(Value::as_str).unwrap_or("").is_empty() {
+                        if let Some(v) = attrs.get("media_baseurl").or_else(|| attrs.get("media-baseurl")) {
+                            source.insert("media_baseurl".into(), Value::String(v.clone()));
+                        }
                     }
-                } else if let Some(app) = normalize_flatpak_component_rs(component, &source, &eol, now) {
-                    apps.push(app);
                 }
+                XmlStreamItem::Child(component) => {
+                    if component.attrs.get("type").map(String::as_str) == Some("addon") {
+                        if let Some(extension) = normalize_flatpak_extension_rs(&component, &source) {
+                            extensions.push(extension);
+                        }
+                    } else if let Some(app) = normalize_flatpak_component_rs(&component, &source, &eol, now) {
+                        apps.push(app);
+                    }
+                }
+            });
+            if parsed.is_err() {
+                return (Vec::new(), Vec::new());
             }
             (apps, extensions)
         });
@@ -2956,16 +3120,23 @@ impl AppStreamGeneration {
 
     fn write_partial(&self, py: Python<'_>, path: &str, schema: u64) -> PyResult<()> {
         let path = path.to_string();
-        let entries = self.entries.clone();
-        py.allow_threads(move || -> PyResult<()> {
-            let processed = entries.iter().filter_map(|map| {
+        py.allow_threads(|| -> PyResult<()> {
+            let processed = self.entries.iter().filter_map(|map| {
                 map.get("identity").and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string)
             }).collect::<Vec<_>>();
-            let mut payload = serde_json::Map::new();
-            payload.insert("schema".into(), Value::Number(schema.into()));
-            payload.insert("entries".into(), Value::Array(entries.into_iter().map(Value::Object).collect()));
-            payload.insert("processed".into(), Value::Array(processed.into_iter().map(Value::String).collect()));
-            atomic_write_json_value(&path, &Value::Object(payload))
+            #[derive(serde::Serialize)]
+            struct PartialRef<'a> {
+                schema: u64,
+                entries: &'a [serde_json::Map<String, Value>],
+                processed: Vec<String>,
+            }
+            let payload = PartialRef { schema, entries: &self.entries, processed };
+            atomic_write_json_with(&path, |file| {
+                let mut writer = std::io::BufWriter::with_capacity(1024 * 1024, file);
+                serde_json::to_writer(&mut writer, &payload)?;
+                writer.flush()?;
+                Ok(())
+            })
         })
     }
 
@@ -2981,11 +3152,23 @@ impl AppStreamGeneration {
             serde_json::from_str(summaries_json).unwrap_or_default();
         let snap_summaries: std::collections::HashMap<String, Value> =
             serde_json::from_str(snap_summaries_json).unwrap_or_default();
-        let previous = self.previous_by_id().into_iter().filter_map(|(id, map)| {
-            let count = map.get("review_count").and_then(Value::as_i64)?;
-            let rating = map.get("review_rating").and_then(Value::as_f64)?;
-            Some((id.to_string(), (rating, count)))
-        }).collect::<std::collections::HashMap<_, _>>();
+        // Ratings only fall back to the previous generation when the review
+        // fetch failed. Stream that catalog into a small id -> pair map instead
+        // of materializing every previous entry.
+        let mut previous_ratings: std::collections::HashMap<String, (f64, i64)> =
+            std::collections::HashMap::new();
+        if !fetch_available {
+            py.allow_threads(|| {
+                self.visit_previous(|map| {
+                    let Some(count) = map.get("review_count").and_then(Value::as_i64) else { return; };
+                    let Some(rating) = map.get("review_rating").and_then(Value::as_f64) else { return; };
+                    let id = map.get("id").and_then(Value::as_str).unwrap_or("");
+                    if !id.is_empty() {
+                        previous_ratings.insert(id.to_string(), (rating, count));
+                    }
+                });
+            });
+        }
 
         py.allow_threads(|| {
             for map in &mut self.entries {
@@ -2998,7 +3181,7 @@ impl AppStreamGeneration {
                         summary.get("review_rating")?.as_f64()?,
                         summary.get("review_count")?.as_i64()?,
                     )))
-                } else { previous.get(&id).copied() };
+                } else { previous_ratings.get(&id).copied() };
 
                 // Canonical exposes raw_rating as a normalized binary-vote score.
                 // Convert the [0, 1] value to LT/ODRS' [0, 100] scale before
@@ -3059,53 +3242,100 @@ impl AppStreamGeneration {
         reuse_previous: bool,
     ) -> PyResult<(bool, usize)> {
         let output_path = output_path.to_string();
-        py.allow_threads(|| -> PyResult<(bool, usize)> {
-            let mut previous_by_identity =
-                std::collections::HashMap::<&str, &serde_json::Map<String, Value>>::new();
+        let previous_path = self.previous_path.clone();
+        let entries = std::mem::take(&mut self.entries);
+        let legacy_previous = if previous_path.is_none() {
+            std::mem::take(&mut self.previous)
+        } else {
+            Vec::new()
+        };
+        let result = py.allow_threads(move || -> PyResult<(Vec<serde_json::Map<String, Value>>, bool, usize)> {
+            let mut entries = entries;
+            let reconciled;
             if reuse_previous {
-                previous_by_identity.reserve(self.previous.len());
-                for map in &self.previous {
-                    let identity = map.get("identity").and_then(Value::as_str).unwrap_or("");
-                    if !identity.is_empty() {
-                        previous_by_identity.insert(identity, map);
+                let mut has_appimage = false;
+                let mut pending: std::collections::HashMap<String, Vec<serde_json::Map<String, Value>>> =
+                    std::collections::HashMap::new();
+                let mut passthrough: Vec<serde_json::Map<String, Value>> = Vec::new();
+                for map in entries.drain(..) {
+                    if map.get("source").and_then(Value::as_str) == Some("appimage") {
+                        has_appimage = true;
+                    }
+                    let identity = map.get("identity").and_then(Value::as_str).unwrap_or("").to_string();
+                    let metadata_hash = map.get("_metadata_hash").and_then(Value::as_str).unwrap_or("");
+                    if !identity.is_empty() && !metadata_hash.is_empty() {
+                        pending.entry(identity).or_default().push(map);
+                    } else {
+                        passthrough.push(map);
                     }
                 }
-            }
 
-            let mut reconciled = Vec::with_capacity(self.entries.len());
-            for map in self.entries.drain(..) {
-                let identity = map.get("identity").and_then(Value::as_str).unwrap_or("");
-                let metadata_hash = map.get("_metadata_hash").and_then(Value::as_str).unwrap_or("");
-                let source = map.get("source").and_then(Value::as_str).unwrap_or("");
+                let mut rebuilt: Vec<serde_json::Map<String, Value>> = Vec::new();
+                let mut consume_previous = |map: serde_json::Map<String, Value>| {
+                    let identity = map.get("identity").and_then(Value::as_str).unwrap_or("").to_string();
+                    let old_source = map.get("source").and_then(Value::as_str).unwrap_or("").to_string();
+                    let old_hash = map.get("_metadata_hash").and_then(Value::as_str).unwrap_or("").to_string();
+                    let mut reused_old = Some(map);
+                    if !identity.is_empty() && !old_hash.is_empty() {
+                        if let Some(list) = pending.get_mut(&identity) {
+                            let mut matches = Vec::new();
+                            let mut index = 0;
+                            while index < list.len() {
+                                let same_source = list[index].get("source").and_then(Value::as_str).unwrap_or("") == old_source;
+                                let same_hash = list[index].get("_metadata_hash").and_then(Value::as_str).unwrap_or("") == old_hash;
+                                if same_source && same_hash {
+                                    matches.push(list.remove(index));
+                                } else {
+                                    index += 1;
+                                }
+                            }
+                            if !matches.is_empty() {
+                                let match_count = matches.len();
+                                for (match_index, current) in matches.into_iter().enumerate() {
+                                    let mut old = if match_index + 1 == match_count {
+                                        reused_old.take().unwrap()
+                                    } else {
+                                        reused_old.as_ref().unwrap().clone()
+                                    };
+                                    update_reused_metadata(&mut old, &current);
+                                    rebuilt.push(old);
+                                }
+                                return;
+                            }
+                        }
+                    }
+                    if !has_appimage && old_source == "appimage" {
+                        if let Some(old) = reused_old.take() {
+                            rebuilt.push(old);
+                        }
+                    }
+                };
 
-                let reused = if reuse_previous && !identity.is_empty() && !metadata_hash.is_empty() {
-                    previous_by_identity.get(identity).filter(|old| {
-                        old.get("source").and_then(Value::as_str).unwrap_or("") == source
-                            && old.get("_metadata_hash").and_then(Value::as_str).unwrap_or("") == metadata_hash
-                    }).map(|old| (*old).clone())
-                } else { None };
-
-                if let Some(mut old) = reused {
-                    update_reused_metadata(&mut old, &map);
-                    reconciled.push(old);
+                if let Some(path) = previous_path.as_deref() {
+                    if let Ok(file) = fs::File::open(path) {
+                        let _ = parse_json_array_stream(std::io::BufReader::new(file), |value| {
+                            if let Value::Object(map) = value {
+                                consume_previous(map);
+                            }
+                        });
+                    }
                 } else {
-                    reconciled.push(map);
+                    for map in legacy_previous {
+                        consume_previous(map);
+                    }
                 }
+                drop(consume_previous);
+                for (_identity, mut maps) in pending {
+                    rebuilt.append(&mut maps);
+                }
+                rebuilt.extend(passthrough);
+                reconciled = rebuilt;
+            } else {
+                reconciled = entries;
             }
 
-            // A transient feed failure must not publish an empty AppImage source.
-            // The feed loader rejects empty snapshots, so absence here indicates
-            // an unavailable source rather than an intentional catalog deletion.
-            if reuse_previous
-                && !reconciled.iter().any(|entry| entry.get("source").and_then(Value::as_str) == Some("appimage"))
-            {
-                reconciled.extend(self.previous.iter().filter(|entry| {
-                    entry.get("source").and_then(Value::as_str) == Some("appimage")
-                }).cloned());
-            }
-
-            // Precompute sort keys once per entry. Comparing lowercased names
-            // inside sort_by allocated two strings on every comparison.
+            // Precompute sort keys once per entry; sort in place to avoid a
+            // second map-bearing vector while the catalog is being reconciled.
             let mut keyed: Vec<(String, String, serde_json::Map<String, Value>)> = reconciled
                 .into_iter()
                 .map(|map| {
@@ -3118,14 +3348,15 @@ impl AppStreamGeneration {
             let reconciled: Vec<serde_json::Map<String, Value>> =
                 keyed.into_iter().map(|(_, _, map)| map).collect();
 
-            let changed = self.previous != reconciled;
             let count = reconciled.len();
-            atomic_write_json_array(&output_path, &reconciled)?;
-            self.entries = reconciled;
-            self.native_positions.clear();
-            self.native_package_universe = None;
-            Ok((changed, count))
-        })
+            let changed = write_catalog_if_changed(&output_path, &reconciled)?;
+            Ok((reconciled, changed, count))
+        });
+        let (reconciled, changed, count) = result?;
+        self.entries = reconciled;
+        self.native_positions.clear();
+        self.native_package_universe = None;
+        Ok((changed, count))
     }
 }
 
@@ -3143,6 +3374,7 @@ fn validate_homebrew_snapshot_rs(path: &str, max_bytes: u64) -> bool {
     parsed && valid
 }
 
+#[cfg(test)]
 fn homebrew_counts_match(current_entries: &[serde_json::Map<String, Value>], previous_entries: &[serde_json::Map<String, Value>]) -> bool {
         let counts = |entries: &[serde_json::Map<String, Value>]| {
             entries.iter().filter(|entry| entry.get("source").and_then(Value::as_str) == Some("homebrew"))
@@ -3176,23 +3408,80 @@ fn atomic_write_json_value(path: &str, value: &Value) -> PyResult<()> {
     })
 }
 
-fn atomic_write_json_array(
+fn catalog_file_equals(old_path: &std::path::Path, new_path: &std::path::Path) -> bool {
+    use std::io::Read;
+    let (Ok(old_meta), Ok(new_meta)) = (fs::metadata(old_path), fs::metadata(new_path)) else {
+        return false;
+    };
+    if old_meta.len() != new_meta.len() {
+        return false;
+    }
+    let (Ok(old_file), Ok(new_file)) = (fs::File::open(old_path), fs::File::open(new_path)) else {
+        return false;
+    };
+    let mut old_reader = std::io::BufReader::new(old_file);
+    let mut new_reader = std::io::BufReader::new(new_file);
+    let mut old_buf = vec![0u8; 64 * 1024];
+    let mut new_buf = vec![0u8; 64 * 1024];
+    loop {
+        let old_read = match old_reader.read(&mut old_buf) { Ok(n) => n, Err(_) => return false };
+        let new_read = match new_reader.read(&mut new_buf) { Ok(n) => n, Err(_) => return false };
+        if old_read != new_read || old_buf[..old_read] != new_buf[..new_read] {
+            return false;
+        }
+        if old_read == 0 {
+            return true;
+        }
+    }
+}
+
+fn write_catalog_if_changed(
     path: &str,
     entries: &[serde_json::Map<String, Value>],
-) -> PyResult<()> {
-    atomic_write_json_with(path, |file| {
-        let mut writer = std::io::BufWriter::with_capacity(1024 * 1024, file);
-        writer.write_all(b"[")?;
-        for (index, entry) in entries.iter().enumerate() {
-            if index > 0 {
-                writer.write_all(b",")?;
+) -> PyResult<bool> {
+    let path = std::path::Path::new(path);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| pyo3::exceptions::PyOSError::new_err(e.to_string()))?;
+    }
+    let tmp = path.with_file_name(format!(
+        "{}.tmp",
+        path.file_name().and_then(|v| v.to_str()).unwrap_or("catalog.json")
+    ));
+    let result = (|| -> Result<bool, Box<dyn std::error::Error>> {
+        let mut file = fs::File::create(&tmp)?;
+        {
+            let mut writer = std::io::BufWriter::with_capacity(1024 * 1024, &mut file);
+            writer.write_all(b"[")?;
+            for (index, entry) in entries.iter().enumerate() {
+                if index > 0 {
+                    writer.write_all(b",")?;
+                }
+                serde_json::to_writer(&mut writer, entry)?;
             }
-            serde_json::to_writer(&mut writer, entry)?;
+            writer.write_all(b"]")?;
+            writer.flush()?;
         }
-        writer.write_all(b"]")?;
-        writer.flush()?;
-        Ok(())
-    })
+        file.flush()?;
+        file.sync_all()?;
+        drop(file);
+        // Leave the published file untouched when nothing changed: rewriting
+        // identical JSON bumps its mtime, which invalidates the derived runtime
+        // catalog key and forces a full rebuild on the next UI access.
+        if catalog_file_equals(path, &tmp) {
+            let _ = fs::remove_file(&tmp);
+            return Ok(false);
+        }
+        fs::rename(&tmp, path)?;
+        Ok(true)
+    })();
+    match result {
+        Ok(changed) => Ok(changed),
+        Err(error) => {
+            let _ = fs::remove_file(&tmp);
+            Err(pyo3::exceptions::PyValueError::new_err(error.to_string()))
+        }
+    }
 }
 
 fn atomic_write_json_with<F>(path: &str, write: F) -> PyResult<()>
@@ -3748,12 +4037,19 @@ pub(crate) struct AppStreamCatalog {
     by_homebrew_package: std::collections::HashMap<String, Vec<usize>>,
     by_nix_package: std::collections::HashMap<String, Vec<usize>>,
     cache_key: String,
+    fresh_build: bool,
 }
 
 impl AppStreamCatalog {
     fn from_values(entries: Vec<Value>, cache_key: String) -> Self {
         let entries = entries.into_iter().filter_map(RuntimeAppStreamEntry::from_value).collect();
         Self::from_entries(entries, cache_key)
+    }
+
+    fn from_entries_fresh(entries: Vec<RuntimeAppStreamEntry>, cache_key: String) -> Self {
+        let mut catalog = Self::from_entries(entries, cache_key);
+        catalog.fresh_build = true;
+        catalog
     }
 
     fn from_entries(mut entries: Vec<RuntimeAppStreamEntry>, cache_key: String) -> Self {
@@ -3802,7 +4098,7 @@ impl AppStreamCatalog {
             indices.sort_by(|&a, &b| entries[b].homebrew_install_count.cmp(&entries[a].homebrew_install_count)
                 .then_with(|| entries[a].name.to_lowercase().cmp(&entries[b].name.to_lowercase())));
         }
-        Self { entries, by_category, by_id, by_name, by_removable_name, by_native_package, by_flatpak_package, by_snap_package, by_homebrew_package, by_nix_package, cache_key }
+        Self { entries, by_category, by_id, by_name, by_removable_name, by_native_package, by_flatpak_package, by_snap_package, by_homebrew_package, by_nix_package, cache_key, fresh_build: false }
     }
 
     fn materialize_entry(&self, py: Python<'_>, index: usize) -> PyResult<Option<Py<PyAny>>> {
@@ -3825,6 +4121,8 @@ impl AppStreamCatalog {
     fn __len__(&self) -> usize { self.entries.len() }
 
     fn cache_is_current(&self, expected_key: &str) -> bool { self.cache_key == expected_key }
+
+    fn is_fresh_build(&self) -> bool { self.fresh_build }
 
     fn all_entries(&self, py: Python<'_>) -> PyResult<Vec<Py<PyAny>>> {
         let indices: Vec<usize> = (0..self.entries.len()).collect();
@@ -4580,12 +4878,65 @@ fn load_binary_catalog_cache(cache_path: &str) -> Option<CachedAppStreamCatalog>
     (payload.schema == RUNTIME_CACHE_SCHEMA).then_some(payload)
 }
 
-fn write_binary_catalog_cache(cache_path: &str, cache_key: &str, entries: &[RuntimeAppStreamEntry]) {
-    if cache_path.is_empty() { return; }
-    let payload = CachedAppStreamCatalog { schema: RUNTIME_CACHE_SCHEMA, key: cache_key.to_string(), entries: entries.to_vec() };
-    let Ok(bytes) = rmp_serde::to_vec(&payload) else { return; };
+fn read_binary_catalog_cache_key(cache_path: &str) -> Option<(u32, String)> {
+    if cache_path.is_empty() { return None; }
+    use std::io::Read;
+    let mut file = fs::File::open(cache_path).ok()?;
+    fn read_u8(file: &mut fs::File) -> Option<u8> {
+        let mut b = [0u8; 1];
+        file.read_exact(&mut b).ok()?;
+        Some(b[0])
+    }
+    fn read_be(file: &mut fs::File, bytes: usize) -> Option<u64> {
+        let mut value = 0u64;
+        for _ in 0..bytes {
+            value = (value << 8) | read_u8(file)? as u64;
+        }
+        Some(value)
+    }
+    let array_marker = read_u8(&mut file)?;
+    let array_len = match array_marker {
+        0x90..=0x9f => (array_marker & 0x0f) as u32,
+        0xdc => read_be(&mut file, 2)? as u32,
+        0xdd => read_be(&mut file, 4)? as u32,
+        _ => return None,
+    };
+    if array_len < 2 { return None; }
+    let schema_marker = read_u8(&mut file)?;
+    let schema = match schema_marker {
+        0x00..=0x7f => schema_marker as u32,
+        0xcc => read_be(&mut file, 1)? as u32,
+        0xcd => read_be(&mut file, 2)? as u32,
+        0xce => read_be(&mut file, 4)? as u32,
+        0xcf => u32::try_from(read_be(&mut file, 8)?).ok()?,
+        _ => return None,
+    };
+    let key_marker = read_u8(&mut file)?;
+    let key_len = match key_marker {
+        0xa0..=0xbf => (key_marker & 0x1f) as usize,
+        0xd9 => read_be(&mut file, 1)? as usize,
+        0xda => read_be(&mut file, 2)? as usize,
+        0xdb => read_be(&mut file, 4)? as usize,
+        _ => return None,
+    };
+    let mut key_bytes = vec![0u8; key_len];
+    file.read_exact(&mut key_bytes).ok()?;
+    let key = String::from_utf8(key_bytes).ok()?;
+    Some((schema, key))
+}
+
+fn write_binary_catalog_cache(cache_path: &str, cache_key: &str, entries: &[RuntimeAppStreamEntry]) -> bool {
+    if cache_path.is_empty() { return false; }
+    #[derive(Serialize)]
+    struct CachedRef<'a> {
+        schema: u32,
+        key: &'a str,
+        entries: &'a [RuntimeAppStreamEntry],
+    }
+    let payload = CachedRef { schema: RUNTIME_CACHE_SCHEMA, key: cache_key, entries };
+    let Ok(bytes) = rmp_serde::to_vec(&payload) else { return false; };
     let path = std::path::Path::new(cache_path);
-    if let Some(parent) = path.parent() { if fs::create_dir_all(parent).is_err() { return; } }
+    if let Some(parent) = path.parent() { if fs::create_dir_all(parent).is_err() { return false; } }
     let tmp = path.with_extension(format!("{}.tmp", path.extension().and_then(|value| value.to_str()).unwrap_or("bin")));
     let write_result = (|| -> std::io::Result<()> {
         let mut file = fs::File::create(&tmp)?;
@@ -4594,8 +4945,11 @@ fn write_binary_catalog_cache(cache_path: &str, cache_key: &str, entries: &[Runt
         fs::rename(&tmp, path)?;
         Ok(())
     })();
-    if write_result.is_err() { let _ = fs::remove_file(tmp); }
+    if write_result.is_err() { let _ = fs::remove_file(tmp); return false; }
+    true
 }
+
+
 
 #[pyfunction]
 pub(crate) fn validate_homebrew_payload(py: Python<'_>, data: Vec<u8>) -> bool {
@@ -4615,6 +4969,25 @@ pub(crate) fn validate_homebrew_payload(py: Python<'_>, data: Vec<u8>) -> bool {
         });
         parsed && valid && count > 0
     })
+}
+
+#[pyfunction]
+pub(crate) fn load_appstream_runtime_catalog(
+    py: Python<'_>,
+    cache_path: &str,
+    expected_key: &str,
+) -> PyResult<Option<AppStreamCatalog>> {
+    let cache_path = cache_path.to_string();
+    let expected_key = expected_key.to_string();
+    let catalog = py.allow_threads(move || {
+        let payload = load_binary_catalog_cache(&cache_path)?;
+        if payload.schema == RUNTIME_CACHE_SCHEMA && payload.key == expected_key {
+            Some(AppStreamCatalog::from_entries(payload.entries, payload.key))
+        } else {
+            None
+        }
+    });
+    Ok(catalog)
 }
 
 #[pyfunction]
@@ -4660,11 +5033,13 @@ pub(crate) fn build_appstream_catalog_index(
                 return Ok(AppStreamCatalog::from_entries(payload.entries, payload.key));
             }
         }
-    } else if let Some(mut payload) = load_binary_catalog_cache(cache_path) {
-            if !homebrew_enabled { payload.entries.retain(|entry|entry.source != "homebrew"); }
-            if !nix_enabled { payload.entries.retain(|entry|entry.source != "nix"); }
-        if payload.key == cache_key {
-            return Ok(AppStreamCatalog::from_entries(payload.entries, payload.key));
+    } else if let Some((schema, key)) = read_binary_catalog_cache_key(cache_path) {
+        if schema == RUNTIME_CACHE_SCHEMA && key == cache_key {
+            if let Some(mut payload) = load_binary_catalog_cache(cache_path) {
+                if !homebrew_enabled { payload.entries.retain(|entry|entry.source != "homebrew"); }
+                if !nix_enabled { payload.entries.retain(|entry|entry.source != "nix"); }
+                return Ok(AppStreamCatalog::from_entries(payload.entries, payload.key));
+            }
         }
     }
 
@@ -4753,7 +5128,10 @@ pub(crate) fn build_appstream_catalog_index(
             }
         }
     }
-    write_binary_catalog_cache(cache_path, cache_key, &runtime_entries);
+    let wrote_cache = write_binary_catalog_cache(cache_path, cache_key, &runtime_entries);
+    if wrote_cache {
+        return Ok(AppStreamCatalog::from_entries_fresh(runtime_entries, cache_key.to_string()));
+    }
     Ok(AppStreamCatalog::from_entries(runtime_entries, cache_key.to_string()))
     })
 }
@@ -6678,7 +7056,7 @@ mod homebrew_binary_tests {
         let previous = serde_json::json!({"identity":"homebrew:gh", "source":"homebrew", "name":"gh"}).as_object().unwrap().clone();
         let mut current = previous.clone();
         current.insert("homebrew_install_count".into(), Value::Number(100.into()));
-        let mut generation = AppStreamGeneration { previous: vec![previous], entries: vec![current.clone()], extensions: vec![], native_positions: std::collections::HashMap::new(), native_package_universe: None };
+        let mut generation = AppStreamGeneration { previous_path: None, previous: vec![previous], entries: vec![current.clone()], extensions: vec![], native_positions: std::collections::HashMap::new(), native_package_universe: None };
         assert!(!homebrew_counts_match(&generation.entries, &generation.previous));
         generation.previous = vec![current];
         assert!(homebrew_counts_match(&generation.entries, &generation.previous));
@@ -7308,6 +7686,7 @@ mod appstream_search_tests {
     fn native_xml_push_filters_package_universe_and_dedupes() {
         let map = native_xml_fixture();
         let mut generation = AppStreamGeneration {
+            previous_path: None,
             previous: Vec::new(),
             entries: Vec::new(),
             extensions: Vec::new(),
@@ -7331,5 +7710,57 @@ mod appstream_search_tests {
         assert_eq!(xml_localized_text_rs(&root, "name", "pt-PT"), "Portugal");
         assert_eq!(xml_localized_text_rs(&root, "name", "de-DE"), "Default");
         assert_eq!(xml_localized_text_rs(&root, "name", ""), "Default");
+    }
+
+    #[test]
+    fn xml_stream_matches_tree_for_components() {
+        let xml = r#"<?xml version="1.0"?>
+<components media_baseurl="https://example.com/">
+  <component type="desktop"><id>demo.desktop</id><name>Demo &amp; Co</name></component>
+  <component type="addon"><id>demo.plugin</id><extends>demo.desktop</extends></component>
+</components>"#;
+        let mut root_attrs = None;
+        let mut streamed = Vec::new();
+        parse_xml_stream(xml.as_bytes(), |item| match item {
+            XmlStreamItem::Root(attrs) => root_attrs = Some(attrs),
+            XmlStreamItem::Child(node) => streamed.push(node),
+        })
+        .expect("streamed xml");
+        let root = parse_xml_tree(xml.as_bytes()).expect("tree xml");
+        let expected: Vec<String> = root
+            .children_named("component")
+            .map(|node| node.children_named("id").next().map(XmlNode::text_trimmed).unwrap_or_default())
+            .collect();
+        let actual: Vec<String> = streamed
+            .iter()
+            .map(|node| node.children_named("id").next().map(XmlNode::text_trimmed).unwrap_or_default())
+            .collect();
+        assert_eq!(actual, expected);
+        assert_eq!(
+            root_attrs.and_then(|attrs| attrs.get("media_baseurl").cloned()),
+            Some("https://example.com/".to_string())
+        );
+    }
+
+    #[test]
+    fn binary_cache_key_prefix_reads_without_full_decode() {
+        let payload = CachedAppStreamCatalog {
+            schema: RUNTIME_CACHE_SCHEMA,
+            key: "catalog-key".to_string(),
+            entries: Vec::new(),
+        };
+        let bytes = rmp_serde::to_vec(&payload).expect("serialize");
+        let path = std::env::temp_dir().join(format!(
+            "linuxtoys-cache-key-{}-{}.bin",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        fs::write(&path, &bytes).expect("write");
+        let parsed = read_binary_catalog_cache_key(path.to_str().unwrap_or(""));
+        let _ = fs::remove_file(&path);
+        assert_eq!(parsed, Some((RUNTIME_CACHE_SCHEMA, "catalog-key".to_string())));
     }
 }

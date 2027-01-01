@@ -29,6 +29,7 @@ fn _catalog_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(repo::build_repo_catalog, m)?)?;
     m.add_function(wrap_pyfunction!(appstream::load_appstream_catalog, m)?)?;
     m.add_function(wrap_pyfunction!(appstream::build_appstream_catalog_index, m)?)?;
+    m.add_function(wrap_pyfunction!(appstream::load_appstream_runtime_catalog, m)?)?;
     m.add_function(wrap_pyfunction!(appstream::source_metadata_fingerprint, m)?)?;
     m.add_function(wrap_pyfunction!(appstream::validate_homebrew_payload, m)?)?;
     m.add_class::<appstream::AppStreamGeneration>()?;

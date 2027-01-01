@@ -17,6 +17,7 @@ _CACHE_LOCK = threading.RLock()
 _RUNTIME_CACHE = {}  # cache-key -> Rust AppStreamCatalog
 _RUNTIME_INFLIGHT = {}  # cache-key -> threading.Event for the resolving owner
 _RUNTIME_CACHE_GENERATION = 0
+_RUNTIME_CATALOG_TOKEN = 0
 _DERIVED_REFRESHING = set()
 _NIX_RUNTIME_CACHE = {}  # (path, scopes, stat) -> Rust NixCatalog
 
@@ -871,11 +872,18 @@ def source_option_label(entry: dict, flatpak_scopes=None) -> str:
 
 
 def clear_runtime_cache():
-    global _RUNTIME_CACHE_GENERATION
+    global _RUNTIME_CACHE_GENERATION, _RUNTIME_CATALOG_TOKEN
     with _CACHE_LOCK:
         _RUNTIME_CACHE.clear()
         _NIX_RUNTIME_CACHE.clear()
         _RUNTIME_CACHE_GENERATION += 1
+        _RUNTIME_CATALOG_TOKEN += 1
+
+
+def runtime_catalog_token():
+    """Return a monotonic token that changes whenever the live catalog swaps."""
+    with _CACHE_LOCK:
+        return _RUNTIME_CATALOG_TOKEN
 
 
 def _flatten_package_names(value):
@@ -1211,29 +1219,8 @@ def _runtime_catalog(
             },
         }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
-        catalog = _catalog_rs.build_appstream_catalog_index(
-            os.fspath(appstream_cache.CATALOG_PATH), sorted(omit_keys), list(category_paths),
-            json.dumps(category_config, ensure_ascii=False, separators=(",", ":")),
-            json.dumps(APPSTREAM_SOURCE_PREFERENCE, ensure_ascii=False, separators=(",", ":")),
-            sorted(_system_flatpak_lock_ids()), sorted(_host_os_keys()),
-            sorted(get_system_compat_keys()), lang_code, sorted(curated_ids),
-            sorted(curated_packages), sorted(curated_names),
-            json.dumps(appstream_overlays, ensure_ascii=False, separators=(",", ":")),
-            _native_distro_badge(), nix_path_value, list(nix_scopes),
-            json.dumps(nix_bonuses, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
-            json.dumps(nix_identities, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
-            json.dumps(nix_categories, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
-            nixos,
-            os.fspath(RUNTIME_CACHE_PATH), rust_cache_key,
-            force_rebuild,
-        )
-
-        # Interactive search cannot consume the stale-while-revalidate generation:
-        # after a language change that would expose old localized names/descriptions
-        # until some unrelated later refresh. Rebuild synchronously on this worker
-        # only when the persisted generation does not match the requested key.
-        if require_current and not catalog.cache_is_current(rust_cache_key):
-            catalog = _catalog_rs.build_appstream_catalog_index(
+        def build_index(force_flag):
+            return _catalog_rs.build_appstream_catalog_index(
                 os.fspath(appstream_cache.CATALOG_PATH), sorted(omit_keys), list(category_paths),
                 json.dumps(category_config, ensure_ascii=False, separators=(",", ":")),
                 json.dumps(APPSTREAM_SOURCE_PREFERENCE, ensure_ascii=False, separators=(",", ":")),
@@ -1247,13 +1234,41 @@ def _runtime_catalog(
                 json.dumps(nix_categories, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
                 nixos,
                 os.fspath(RUNTIME_CACHE_PATH), rust_cache_key,
-                True,
+                force_flag,
             )
+
+        catalog = build_index(force_rebuild)
+
+        # Interactive search cannot consume the stale-while-revalidate generation:
+        # after a language change that would expose old localized names/descriptions
+        # until some unrelated later refresh. Rebuild synchronously on this worker
+        # only when the persisted generation does not match the requested key.
+        if require_current and not catalog.cache_is_current(rust_cache_key):
+            catalog = build_index(True)
+
+        # A freshly built catalog leaves glibc arenas fragmented around its
+        # temporary normalization maps. Drop it, return those pages, then load
+        # the compact binary generation written moments ago so the catalog kept
+        # for the session matches a warm start's footprint.
+        if callable(getattr(catalog, "is_fresh_build", None)) and catalog.is_fresh_build():
+            loader = getattr(_catalog_rs, "load_appstream_runtime_catalog", None)
+            if callable(loader):
+                catalog = None
+                appstream_cache.trim_heap()
+                reloaded = loader(os.fspath(RUNTIME_CACHE_PATH), rust_cache_key)
+                catalog = reloaded if reloaded is not None else build_index(True)
 
         with _CACHE_LOCK:
             if _RUNTIME_CACHE_GENERATION == owner_generation:
+                global _RUNTIME_CATALOG_TOKEN
                 _RUNTIME_CACHE.clear()
                 _RUNTIME_CACHE[cache_key] = catalog
+                _RUNTIME_CATALOG_TOKEN += 1
+
+        # The build transiently holds whole serde maps of catalog.json; release
+        # the freed arena pages immediately so the GUI does not keep the peak
+        # resident for the rest of the session.
+        appstream_cache.trim_heap()
 
         # A stale but complete binary generation is intentionally returned immediately.
         # Refresh it off-thread so startup/category/search callers never block on the

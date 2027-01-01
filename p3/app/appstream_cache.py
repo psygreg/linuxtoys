@@ -32,6 +32,35 @@ from . import flatpark_verified
 from .compat import get_linuxtoys_cache_dir
 
 
+_MALLOC_TRIM = None
+
+
+def trim_heap():
+    """Ask glibc to return freed arena pages to the OS.
+
+    Catalog refresh and derived-index rebuilds temporarily allocate hundreds of
+    megabytes of serde maps and strings. Releasing those allocations lowers RSS
+    only if the allocator hands the pages back; otherwise the process keeps the
+    high-water mark (2 GB+ after a refresh) for its entire lifetime.
+    """
+    global _MALLOC_TRIM
+    if _MALLOC_TRIM is None:
+        try:
+            import ctypes
+
+            library = ctypes.CDLL("libc.so.6")
+            library.malloc_trim.argtypes = [ctypes.c_size_t]
+            library.malloc_trim.restype = ctypes.c_int
+            _MALLOC_TRIM = library.malloc_trim
+        except Exception:
+            _MALLOC_TRIM = False
+    if _MALLOC_TRIM:
+        try:
+            _MALLOC_TRIM(0)
+        except Exception:
+            pass
+
+
 CACHE_SCHEMA = 31
 CACHE_MAX_AGE = 14 * 24 * 60 * 60
 CHECKPOINT_EVERY = 100
@@ -2190,6 +2219,10 @@ def _build_starter_catalog(status_callback=None):
 
     generation.publish_extensions(os.fspath(EXTENSIONS_PATH))
     changed, count = generation.publish(os.fspath(CATALOG_PATH), False)
+    try:
+        generation.release_buffers()
+    except Exception:
+        pass
     state = _default_state()
     # Complete means this published generation is usable. Starter separately
     # records that enrichment is still due, including after an interrupted run.
@@ -2228,6 +2261,7 @@ def refresh_cache(force=False, status_callback=None, *, starter=False):
         if status_callback:
             status_callback("building")
 
+        generation = None
         try:
             if starter:
                 if not CATALOG_PATH.is_file():
@@ -2402,9 +2436,16 @@ def refresh_cache(force=False, status_callback=None, *, starter=False):
             return {
                 "success": False,
                 "changed": False,
-                "count": len(load_catalog()),
+                "count": int(get_state().get("count") or 0),
                 "error": str(error),
             }
+        finally:
+            if generation is not None:
+                try:
+                    generation.release_buffers()
+                except Exception:
+                    pass
+            trim_heap()
 
 
 def _published_homebrew_matches(homebrew_path, arch):
@@ -2480,7 +2521,11 @@ def refresh_homebrew_cache(force=False):
             return {"success": False, "changed": False, "error": str(error)}
         finally:
             if generation is not None:
-                generation.release_buffers()
+                try:
+                    generation.release_buffers()
+                except Exception:
+                    pass
+            trim_heap()
 
 
 def _extensions_index():
