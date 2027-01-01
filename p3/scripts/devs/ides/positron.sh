@@ -14,7 +14,7 @@ _tag=$(curl -s "https://api.github.com/repos/posit-dev/positron/releases/latest"
 if is_debian || is_ubuntu; then
 	_link="https://cdn.posit.co/positron/releases/deb/x86_64/Positron-${_tag}-x64.deb"
     _pkg_name=$(basename ${_link})
-    if curl -fsSL "${_link}" -o "/tmp/${_pkg_name}"; then
+    if download_file "${_link}" "/tmp/${_pkg_name}"; then
         # The deb bundles VS Code extension VSIXs (e.g. ms-toolsai.jupyter)
         # that ship multi-platform .node prebuilds (win32/darwin/linux) as
         # inert data; --guest declares them while native amd64 metadata and
@@ -32,7 +32,7 @@ if is_debian || is_ubuntu; then
 elif is_fedora || is_rhel; then
 	_link="https://cdn.posit.co/positron/releases/rpm/x86_64/Positron-${_tag}-x64.rpm"
     _pkg_name=$(basename ${_link})
-    if curl -fsSL "${_link}" -o "/tmp/${_pkg_name}"; then
+    if download_file "${_link}" "/tmp/${_pkg_name}"; then
         # Same multi-platform .node prebuilds inside the bundled extension
         # VSIXs; --guest declares them as inert data (see the deb branch).
         _architecture_check files --content-kind guest "/tmp/${_pkg_name}"

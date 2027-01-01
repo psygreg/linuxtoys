@@ -46,9 +46,9 @@ _prep_edit_or_create "$HOME/.alias-list"
 _prep_edit_or_create "$HOME/.config/starship.toml"
 
 pkg_brew starship
-wget -O ~/.sloth-bash https://raw.githubusercontent.com/psygreg/sloth-bash/main/sloth-bash
-wget -O ~/.alias-list https://raw.githubusercontent.com/psygreg/sloth-bash/main/alias-list
-wget -O ~/.config/starship.toml https://raw.githubusercontent.com/psygreg/sloth-bash/main/starship.toml
+download_file https://raw.githubusercontent.com/psygreg/sloth-bash/main/sloth-bash "$HOME/.sloth-bash" || fatal "Failed to download sloth-bash files."
+download_file https://raw.githubusercontent.com/psygreg/sloth-bash/main/alias-list "$HOME/.alias-list" || fatal "Failed to download sloth-bash files."
+download_file https://raw.githubusercontent.com/psygreg/sloth-bash/main/starship.toml "$HOME/.config/starship.toml" || fatal "Failed to download sloth-bash files."
 
 if [[ -f ~/.bashrc ]]; then
     if ! grep -q "source ~/.sloth-bash" ~/.bashrc; then

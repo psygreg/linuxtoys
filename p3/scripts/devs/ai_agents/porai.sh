@@ -21,7 +21,7 @@ if [ -z "$LATEST_BUNDLE_URL" ]; then
 fi
 
 prep_tmp
-wget "$LATEST_BUNDLE_URL" -O "por-ai-$LATEST_VERSION.flatpak" || fatal "Failed to download POR.ai flatpak bundle."
+download_file "$LATEST_BUNDLE_URL" "por-ai-$LATEST_VERSION.flatpak" || fatal "Failed to download POR.ai flatpak bundle."
 
 # Ensure required GNOME runtime is available before installing the bundle
 pkg_flat org.gnome.Platform//50

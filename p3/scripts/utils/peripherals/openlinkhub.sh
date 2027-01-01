@@ -24,7 +24,7 @@ if is_ostree || is_steamos; then
         jq -r '.assets[] | select(.name | test("(amd64|x86_64).*\\.tar\\.gz$"))
             | .browser_download_url' | head -n 1)
     [ -n "$olh_asset_url" ] || fatal "Could not find the latest OpenLinkHub release archive."
-    curl -fsSL --retry 3 --connect-timeout 15 -o "$OLH_ARCHIVE" "$olh_asset_url" \
+    download_file "$olh_asset_url" "$OLH_ARCHIVE" \
         || fatal "Failed to download the OpenLinkHub release archive."
     tar -xzf "$OLH_ARCHIVE" -C "$HOME/" \
         || fatal "Failed to extract the OpenLinkHub release archive."
@@ -52,7 +52,7 @@ if is_ostree || is_steamos; then
 else
     # Download first so a failed transfer is reported instead of being masked
     # by an empty `curl | bash` pipeline.
-    curl -fsSL --retry 3 --connect-timeout 15 -o "$OLH_INSTALLER" "$OLH_INSTALLER_URL" \
+    download_file "$OLH_INSTALLER_URL" "$OLH_INSTALLER" \
         || fatal "Failed to download the OpenLinkHub installer."
     bash "$OLH_INSTALLER" || fatal "OpenLinkHub installation failed."
     rm -f "$OLH_INSTALLER"

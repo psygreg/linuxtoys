@@ -8,9 +8,9 @@
 source "$SCRIPT_DIR/libs/linuxtoys.lib"
 _lang_
 prep_tmp_noram
-wget -O OCCT https://www.ocbase.com/download-bin/edition:Personal/os:Linux
-wget https://raw.githubusercontent.com/psygreg/linuxtoys/master/resources/occt/occt.desktop
-wget https://raw.githubusercontent.com/psygreg/linuxtoys/master/resources/occt/occt.png
+download_file https://www.ocbase.com/download-bin/edition:Personal/os:Linux OCCT || fatal "Failed to download OCCT."
+download_file https://raw.githubusercontent.com/psygreg/linuxtoys/master/resources/occt/occt.desktop || fatal "Failed to download OCCT desktop file."
+download_file https://raw.githubusercontent.com/psygreg/linuxtoys/master/resources/occt/occt.png || fatal "Failed to download OCCT icon."
 mkdir -p "$HOME/.local/bin/linuxtoys"
 prep_dir "$HOME/.local/bin/linuxtoys/occt"
 copy_ OCCT "$HOME/.local/bin/linuxtoys/occt/"

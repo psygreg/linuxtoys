@@ -165,7 +165,7 @@ install_nobox() {
 
     rm -rf aac-plugin-release "$ARCHIVE"
 
-    wget -O "$ARCHIVE" "$RELEASE_URL" \
+    download_file "$RELEASE_URL" "$ARCHIVE" \
         || fatal "Failed to download AAC plugin release."
 
     mkdir -p aac-plugin-release \

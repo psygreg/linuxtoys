@@ -31,8 +31,8 @@ else
     kubectl_version=$(curl -fsSL https://dl.k8s.io/release/stable.txt) || fatal "Cannot query kubectl version"
     [[ "$kubectl_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fatal "Invalid kubectl version"
     kubectl_url="https://dl.k8s.io/release/${kubectl_version}/bin/linux/${kind_arch}/kubectl"
-    curl -fsSL "$kind_url" -o "$kind_stage/kind" || fatal "Kind download failed"
-    curl -fsSL "$kubectl_url" -o "$kind_stage/kubectl" || fatal "kubectl download failed"
+    download_file "$kind_url" "$kind_stage/kind" || fatal "Kind download failed"
+    download_file "$kubectl_url" "$kind_stage/kubectl" || fatal "kubectl download failed"
     _architecture_check files "$kind_stage/kind" "$kind_stage/kubectl"
     sudo_rq
     prep_create /usr/local/bin/kind /usr/local/bin/kubectl

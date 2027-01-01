@@ -18,7 +18,7 @@ _selected_ver_text=$(listselect --title ".NET SDK" "10" "9" "8") || {
 mapfile -t _selected_ver <<< "$_selected_ver_text"
 
 if is_debian; then
-    wget https://packages.microsoft.com/config/debian/13/packages-microsoft-prod.deb -O packages-microsoft-prod.deb
+    download_file https://packages.microsoft.com/config/debian/13/packages-microsoft-prod.deb packages-microsoft-prod.deb || fatal "Failed to download packages-microsoft-prod.deb."
     sudo dpkg -i packages-microsoft-prod.deb
     rm packages-microsoft-prod.deb
     sudo apt update

@@ -22,7 +22,7 @@ if [ "$XDG_SESSION_TYPE" != "wayland" ]; then
         sudo apt update
         pkg_install touchegg
     elif is_debian; then
-        wget https://github.com/JoseExposito/touchegg/archive/refs/tags/touchegg_${tag}_amd64.deb
+        download_file https://github.com/JoseExposito/touchegg/archive/refs/tags/touchegg_${tag}_amd64.deb || fatal "Failed to download Touchégg package."
         pkg_fromfile touchegg_${tag}_amd64.deb
     else
         pkg_install touchegg

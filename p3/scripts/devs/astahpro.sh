@@ -18,7 +18,7 @@ if is_debian;then
     _deb="$(curl -s -o /dev/null -w "%{redirect_url}\n" "${DEB_LINK}")"
     _deb_name=$(basename ${_deb})
 
-    if curl -fsSL "${_deb}" -o "/tmp/${_deb_name}"; then
+    if download_file "${_deb}" "/tmp/${_deb_name}"; then
 		sudo apt update || true
 		if pkg_fromfile "/tmp/${_deb_name}"; then
 			zeninf "Astah Pro installed successfully!"
@@ -32,7 +32,7 @@ elif is_fedora || is_rhel; then
     _rpm="$(curl -s -o /dev/null -w "%{redirect_url}\n" "${RPM_LINK}")"
     _rpm_name=$(basename ${_rpm})
 
-    if curl -fsSL "${_rpm}" -o "/tmp/${_rpm_name}"; then
+    if download_file "${_rpm}" "/tmp/${_rpm_name}"; then
 		if command -v dnf >/dev/null 2>&1; then
 			if pkg_fromfile "/tmp/${_rpm_name}"; then
 				zeninf "Astah Pro installed successfully!"

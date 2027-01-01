@@ -14,7 +14,8 @@ if is_ubuntu || is_debian; then
     sudo apt install ca-certificates curl apt-transport-https # uninstalling those can cause problems, so better left unregistered
     sudo install -m 0755 -d /etc/apt/keyrings
     prep_create /etc/apt/keyrings/keys.anydesk.com.asc
-    sudo curl -fsSL https://keys.anydesk.com/repos/DEB-GPG-KEY -o /etc/apt/keyrings/keys.anydesk.com.asc
+    download_file https://keys.anydesk.com/repos/DEB-GPG-KEY keys.anydesk.com.asc || fatal "Failed to download the AnyDesk GPG key."
+    sudo install -Dm644 keys.anydesk.com.asc /etc/apt/keyrings/keys.anydesk.com.asc
     sudo chmod a+r /etc/apt/keyrings/keys.anydesk.com.asc
 
     prep_create /etc/apt/sources.list.d/anydesk-stable.list

@@ -25,7 +25,7 @@ fi
 if ! is_arch && ! is_cachy; then
     wayvr_tag=$(curl -s "https://api.github.com/repos/wayvr-org/wayvr/releases/latest" | grep -oP '"tag_name": "\K(.*)(?=")')
     prep_dir "$HOME/AppImages"
-    wget -O "$HOME/AppImages/wayvr.appimage" https://github.com/wayvr-org/wayvr/releases/download/$wayvr_tag/WayVR-$wayvr_tag-x86_64.AppImage
+    download_file https://github.com/wayvr-org/wayvr/releases/download/$wayvr_tag/WayVR-$wayvr_tag-x86_64.AppImage "$HOME/AppImages/wayvr.appimage" || fatal "Failed to download WayVR AppImage."
 
     # Append PATH configuration to shell config files
     if [[ -f "$HOME/.bashrc" ]]; then

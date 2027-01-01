@@ -18,7 +18,8 @@ docker_in () { # install docker
         pkg_remove docker.io docker-compose docker-compose-v2 docker-doc podman-docker
         sudo apt install -y ca-certificates
         sudo install -m 0755 -d /etc/apt/keyrings
-        sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+        download_file https://download.docker.com/linux/ubuntu/gpg docker.asc || fatal "Failed to download the Docker GPG key."
+        sudo install -m 0644 docker.asc /etc/apt/keyrings/docker.asc
         sudo chmod a+r /etc/apt/keyrings/docker.asc
         { [ -n "$UBUNTU_CODENAME" ] && UBUCODENAME="$UBUNTU_CODENAME"; }
         { ([ "$VERSION_CODENAME" = "noble" ] || [ "$VERSION_CODENAME" = "resolute" ]) && UBUCODENAME="$VERSION_CODENAME"; }
@@ -33,7 +34,8 @@ docker_in () { # install docker
             DEB_CODENAME="$VERSION_CODENAME"
         sudo apt install -y ca-certificates # should not be declared as its removal may break the OS
         sudo install -m 0755 -d /etc/apt/keyrings
-        sudo curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+        download_file https://download.docker.com/linux/debian/gpg docker.asc || fatal "Failed to download the Docker GPG key."
+        sudo install -m 0644 docker.asc /etc/apt/keyrings/docker.asc
         sudo chmod a+r /etc/apt/keyrings/docker.asc
         sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
 Types: deb
@@ -47,7 +49,7 @@ EOF
     elif is_fedora || is_ostree || is_rhel; then
         if is_ostree; then
             pkg_remove docker docker-client docker-client-latest docker-common docker-latest docker-latest-logrotate docker-logrotate docker-selinux docker-engine-selinux docker-engine
-            curl -O https://download.docker.com/linux/fedora/docker-ce.repo
+            download_file https://download.docker.com/linux/fedora/docker-ce.repo docker-ce.repo || fatal "Failed to download the Docker repository file."
             sudo install -o 0 -g 0 -m644 docker-ce.repo /etc/yum.repos.d/docker-ce.repo
             pkg_install podman-compose # podman-compose is needed for rootless mode with ostree. the reasons for this are unknown, but without this it won't work at all.
         else

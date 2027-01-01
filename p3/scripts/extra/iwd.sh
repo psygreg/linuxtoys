@@ -62,7 +62,7 @@ iwd_in () {
             pkg_install --ostreecheck iwd
             # enforce iwd backend for networkmanager
             prep_create /etc/NetworkManager/conf.d/iwd.conf
-            wget https://raw.githubusercontent.com/psygreg/linuxtoys/refs/heads/master/resources/iwd.conf
+            download_file https://raw.githubusercontent.com/psygreg/linuxtoys/refs/heads/master/resources/iwd.conf || fatal "Failed to download iwd.conf."
             sudo cp -f iwd.conf /etc/NetworkManager/conf.d/
             sysd_disable wpa_supplicant
             sysd_enable iwd
@@ -80,7 +80,7 @@ iwd_in () {
                 sysd_start iwd
             else
                 prep_create /etc/NetworkManager/conf.d/iwd.conf
-                wget https://raw.githubusercontent.com/psygreg/linuxtoys/refs/heads/master/resources/iwd.conf
+                download_file https://raw.githubusercontent.com/psygreg/linuxtoys/refs/heads/master/resources/iwd.conf || fatal "Failed to download iwd.conf."
                 sudo cp -f iwd.conf /etc/NetworkManager/conf.d/
                 # restart networkmanager with wpasupplicant disabled
                 sysd_disable wpa_supplicant

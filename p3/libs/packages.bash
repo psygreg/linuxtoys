@@ -3501,8 +3501,7 @@ _pkg_debian_stable_fuse2 () {
 
     if command -v xz >/dev/null 2>&1; then
         _index=$(mktemp) || return 1
-        if curl -fL --retry 3 --connect-timeout 15 --output "$_index" -- \
-            "$_mirror/dists/stable/main/binary-${_deb_arch}/Packages.xz" 2>/dev/null; then
+        if download_file "$_mirror/dists/stable/main/binary-${_deb_arch}/Packages.xz" "$_index" 2>/dev/null; then
             _deb_rel=$(xz -dc "$_index" 2>/dev/null | awk -v RS= \
                 '$1 == "Package:" && $2 == "libfuse2t64" {
                      for (i = 3; i <= NF; i++) if ($i == "Filename:") { print $(i + 1); exit }
@@ -3528,7 +3527,7 @@ _pkg_debian_stable_fuse2 () {
     fi
 
     _tmpdir=$(mktemp -d) || return 1
-    if ! curl -fL --retry 3 --connect-timeout 15 --output "$_tmpdir/$_deb_file" -- "$_deb_url" 2>/dev/null; then
+    if ! download_file "$_deb_url" "$_tmpdir/$_deb_file" 2>/dev/null; then
         rm -rf "$_tmpdir"
         return 1
     fi
@@ -3560,8 +3559,7 @@ _pkg_debian_stable_fuse2_version () {
     _deb_arch=$(dpkg --print-architecture 2>/dev/null) || return 1
     command -v xz >/dev/null 2>&1 || return 1
     _index=$(mktemp) || return 1
-    if curl -fL --retry 3 --connect-timeout 15 --output "$_index" -- \
-        "$_mirror/dists/stable/main/binary-${_deb_arch}/Packages.xz" 2>/dev/null; then
+    if download_file "$_mirror/dists/stable/main/binary-${_deb_arch}/Packages.xz" "$_index" 2>/dev/null; then
         _version=$(xz -dc "$_index" 2>/dev/null | awk -v RS= \
             '$1 == "Package:" && $2 == "libfuse2t64" {
                  for (i = 3; i <= NF; i++) if ($i == "Version:") { print $(i + 1); exit }
@@ -4792,7 +4790,7 @@ _brew_uninstall_manager () {
     brew_bin="$prefix/bin/brew"
     [[ -x "$brew_bin" ]] || { _brew_source_changed; return 0; }
     uninstall_file=$(mktemp) || return 1
-    if ! curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/uninstall.sh -o "$uninstall_file"; then
+    if ! download_file https://raw.githubusercontent.com/Homebrew/install/HEAD/uninstall.sh "$uninstall_file"; then
         rm -f "$uninstall_file"
         return 1
     fi

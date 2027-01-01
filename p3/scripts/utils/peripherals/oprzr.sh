@@ -21,11 +21,11 @@ elif is_ostree; then
         sudo bash -c 'grep "plugdev" /lib/group >> /etc/group'
     fi
     # Add ublue-os/akmods COPR repository for openrazer-kmod (needed for rpm-ostree systems)
-    wget "https://copr.fedorainfracloud.org/coprs/ublue-os/akmods/repo/fedora-$(rpm -E %fedora)/ublue-os-akmods-fedora-$(rpm -E %fedora).repo"
+    download_file "https://copr.fedorainfracloud.org/coprs/ublue-os/akmods/repo/fedora-$(rpm -E %fedora)/ublue-os-akmods-fedora-$(rpm -E %fedora).repo" || fatal "Failed to download the akmods repository file."
     sudo install -o 0 -g 0 "ublue-os-akmods-fedora-$(rpm -E %fedora).repo" "/etc/yum.repos.d/ublue-os-akmods-fedora-$(rpm -E %fedora).repo"
     rm "ublue-os-akmods-fedora-$(rpm -E %fedora).repo"
     # Add OpenRazer repository
-    wget https://openrazer.github.io/hardware:razer.repo
+    download_file https://openrazer.github.io/hardware:razer.repo || fatal "Failed to download the OpenRazer repository file."
     sudo install -o 0 -g 0 -m644 hardware:razer.repo /etc/yum.repos.d/hardware:razer.repo
     rm "hardware:razer.repo"
     # Refresh metadata

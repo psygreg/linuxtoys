@@ -51,9 +51,9 @@ fi
 # patch for extensions
 if [ -n "$flatcodium" ]; then
     prep_create "$HOME/.var/app/com.vscodium.codium/config/VSCodium/product.json"
-    wget https://raw.githubusercontent.com/psygreg/linuxtoys/master/resources/product.json -O "$HOME/.var/app/com.vscodium.codium/config/VSCodium/product.json"
+    download_file https://raw.githubusercontent.com/psygreg/linuxtoys/master/resources/product.json "$HOME/.var/app/com.vscodium.codium/config/VSCodium/product.json" || fatal "Failed to download VSCodium product.json."
 else
     prep_create "$HOME/.config/VSCodium/product.json"
-    wget https://raw.githubusercontent.com/psygreg/linuxtoys/master/resources/product.json -O "$HOME/.config/VSCodium/product.json"
+    download_file https://raw.githubusercontent.com/psygreg/linuxtoys/master/resources/product.json "$HOME/.config/VSCodium/product.json" || fatal "Failed to download VSCodium product.json."
 fi
 zeninf "$msg018"

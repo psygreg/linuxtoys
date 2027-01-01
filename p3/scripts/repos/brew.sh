@@ -9,7 +9,7 @@
 if ! brew_bin=$(_brew_executable); then
     brew_installer=$(mktemp) || exit 1
     trap 'rm -f "$brew_installer"' EXIT
-    curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh -o "$brew_installer" \
+    download_file https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh "$brew_installer" \
         || die "Failed to download the Homebrew installer"
     # Homebrew's installer probes /usr/bin/sudo directly for its prefix setup,
     # so a polkit broker cannot satisfy those probes. Prefer polkit anyway:

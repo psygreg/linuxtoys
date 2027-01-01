@@ -37,11 +37,11 @@ fi
 
 prep_tmp_noram
 for ASSET in "${ASSETS[@]}"; do
-    wget "https://github.com/RanAwaySuccessfully/marmalade/releases/download/${TAG}/${ASSET}" || die "Failed to fetch file $ASSET"
+    download_file "https://github.com/RanAwaySuccessfully/marmalade/releases/download/${TAG}/${ASSET}" || die "Failed to fetch file $ASSET"
 done
-wget https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task || \
+download_file https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task || \
     die "Failed to fetch face_landmarker"
-wget https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task || \
+download_file https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task || \
     die "Failed to fetch pose_landmarker"
 prep_dir "$DEST"
 prep_dir "$DEST/tasks"

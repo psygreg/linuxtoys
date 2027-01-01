@@ -13,7 +13,7 @@ if [ ! -f ${HOME}/.booster ]; then
     GITHUB_BASE="https://raw.githubusercontent.com/psygreg/shader-booster/main"
     # patch for Nvidia GPUs
     patch_nv () {
-        if wget -q -O "patch-nvidia" "${GITHUB_BASE}/patch-nvidia"; then
+        if download_file "${GITHUB_BASE}/patch-nvidia" "patch-nvidia"; then
             echo -e "\n$(cat patch-nvidia)" | sudo tee -a "${DEST_FILE}" > /dev/null
             return 0
         else
@@ -22,7 +22,7 @@ if [ ! -f ${HOME}/.booster ]; then
     }
     # patch for Mesa-driven GPUs
     patch_mesa () {
-        if wget -q -O "patch-mesa" "${GITHUB_BASE}/patch-mesa"; then
+        if download_file "${GITHUB_BASE}/patch-mesa" "patch-mesa"; then
             echo -e "\n$(cat patch-mesa)" | sudo tee -a "${DEST_FILE}" > /dev/null
             return 0
         else

@@ -29,7 +29,7 @@ K6_URL=$(python3 "$SCRIPT_DIR/app/architecture_cli.py" release --kind tar --patt
 
 [ -n "$K6_URL" ] || fatal "Could not find a Linux k6 binary for architecture: $k6_arch"
 
-curl -fsSL "$K6_URL" -o "$K6_ARCHIVE" || fatal "Failed to download k6."
+download_file "$K6_URL" "$K6_ARCHIVE" || fatal "Failed to download k6."
 _architecture_check files "$K6_ARCHIVE"
 tar -xzf "$K6_ARCHIVE" -C "$K6_TMP_DIR" || fatal "Failed to extract k6 archive."
 

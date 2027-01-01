@@ -35,7 +35,7 @@ get_winboat_appimage () {
     get_release
     prep_tmp_noram
     local appimage="winboat-$ver-x86_64.AppImage"
-    wget "https://github.com/winboat-org/winboat/releases/download/$tag/$appimage" \
+    download_file "https://github.com/winboat-org/winboat/releases/download/$tag/$appimage" \
         || { fatal "It was not possible to download the Winboat AppImage."; exit 1; }
     pkg_appimage "./$appimage"
 }
@@ -64,7 +64,8 @@ get_winboat () { # gets latest release (native package paths)
                 exit 0
             fi
         fi
-        wget "https://github.com/winboat-org/winboat/releases/download/$tag/winboat-$ver-amd64.deb"
+        download_file "https://github.com/winboat-org/winboat/releases/download/$tag/winboat-$ver-amd64.deb" \
+            || fatal "It was not possible to download the Winboat package."
         # The package embeds Windows guest assets (guest_server) and
         # multi-platform .node prebuilds as inert data; --guest declares them.
         pkg_fromfile --guest "./winboat-$ver-amd64.deb"
@@ -76,7 +77,8 @@ get_winboat () { # gets latest release (native package paths)
                 exit 0
             fi
         fi
-        wget "https://github.com/winboat-org/winboat/releases/download/$tag/winboat-$ver-x86_64.rpm"
+        download_file "https://github.com/winboat-org/winboat/releases/download/$tag/winboat-$ver-x86_64.rpm" \
+            || fatal "It was not possible to download the Winboat package."
         if is_ostree; then
             if rpm -qi "winboat" &> /dev/null; then
                 pkg_remove winboat

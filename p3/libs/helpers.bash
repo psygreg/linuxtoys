@@ -1,15 +1,51 @@
 # library of helpers and repository checkers
 #
+# Download a file from a URL, trying wget first and curl as a fallback.
+# Usage: download_file <url> [output]
+# Defaults to the last component of the URL path when output is omitted.
+# Removes any partial or previous output before each attempt so a crashed
+# fetcher cannot leave a stale file that looks like success. Succeeds only
+# when one of the fetchers leaves a non-empty file behind.
+download_file () {
+    local url="$1"
+    local output="${2:-}"
+    local _name
+
+    [ -n "$url" ] || return 1
+    if [ -z "$output" ]; then
+        _name="${url%%[?#]*}"
+        _name="${_name##*/}"
+        output="${_name:-download}"
+    fi
+
+    rm -f -- "$output"
+    if command -v wget >/dev/null 2>&1 &&
+        wget --tries=3 --waitretry=2 --timeout=30 -O "$output" "$url" &&
+        [ -s "$output" ]; then
+        return 0
+    fi
+
+    rm -f -- "$output"
+    if command -v curl >/dev/null 2>&1 &&
+        curl -fL --retry 3 --connect-timeout 15 --output "$output" -- "$url" &&
+        [ -s "$output" ]; then
+        return 0
+    fi
+
+    rm -f -- "$output"
+    return 1
+}
+
 # Helper function to fetch from multiple sources with fallback
 fetch_from_mirror () {
     local filename="$1"
     local github_url="$2"
     local gitea_url="$3"
 
-    if wget "$github_url" -O "$filename"; then
+    if download_file "$github_url" "$filename"; then
         return 0
     fi
-    if wget "$gitea_url" -O "$filename"; then
+    if download_file "$gitea_url" "$filename"; then
         return 0
     fi
     return 1
@@ -89,7 +125,7 @@ getresolve () {
         --compressed \
         "$_siteurl")
 
-    curl -L -o "${_archive_name}.zip" "$_srcurl" || die "Failed to download DaVinci Resolve"
+    download_file "$_srcurl" "${_archive_name}.zip" || die "Failed to download DaVinci Resolve"
 }
 
 # --- DaVinci Resolve installation probes ---

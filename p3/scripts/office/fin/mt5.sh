@@ -18,7 +18,7 @@ fi
 if distrobox create --name metatrader5 --image docker.io/library/ubuntu:24.04; then
     distrobox_created metatrader5
     prep_tmp_noram
-    wget https://download.terminal.free/cdn/web/metaquotes.software.corp/mt5/mt5linux.sh
+    download_file https://download.terminal.free/cdn/web/metaquotes.software.corp/mt5/mt5linux.sh || fatal "Failed to download MT5 installer."
     chmod +x mt5linux.sh
     distrobox enter metatrader5 -- sudo apt update
     distrobox enter metatrader5 -- sudo apt upgrade

@@ -25,7 +25,7 @@ PKG_URL="$(
 [ -n "$PKG_URL" ] || exit 1
 toolbox_archive=$(mktemp --suffix=.tar.gz) || exit 1
 trap 'rm -f "$toolbox_archive"' EXIT
-curl -fsSL "${PKG_URL}" -o "$toolbox_archive" || exit 1
+download_file "${PKG_URL}" "$toolbox_archive" || exit 1
 _architecture_check files "$toolbox_archive"
 prep_dir "${PKG_DIR}"
 tar -xzf "$toolbox_archive" -C "${PKG_DIR}" || exit 1

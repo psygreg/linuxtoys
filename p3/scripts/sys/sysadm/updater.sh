@@ -16,9 +16,7 @@ prep_tmp
 download_unit() {
     local unit="$1"
     local url="https://raw.githubusercontent.com/psygreg/linuxtoys/master/resources/sysup/$unit"
-    rm -f "$unit"
-    wget --tries=5 --waitretry=2 --timeout=30 --retry-connrefused -O "$unit" "$url" \
-        || fatal "Failed to download $unit"
+    download_file "$url" "$unit" || fatal "Failed to download $unit"
     [ -s "$unit" ] && grep -q '^\[Unit\]' "$unit" \
         || fatal "Downloaded $unit is empty or invalid"
 }

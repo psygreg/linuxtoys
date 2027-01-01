@@ -12,7 +12,8 @@ _lang_
 sudo_rq
 prep_tmp
 if is_debian || is_ubuntu; then
-    sudo curl -fsSLo /usr/share/keyrings/vscode-keyring.asc https://packages.microsoft.com/keys/microsoft.asc
+    download_file https://packages.microsoft.com/keys/microsoft.asc vscode-keyring.asc || fatal "Failed to download the Visual Studio Code GPG key."
+    sudo install -Dm644 vscode-keyring.asc /usr/share/keyrings/vscode-keyring.asc
     echo "deb [signed-by=/usr/share/keyrings/vscode-keyring.asc arch=amd64] https://packages.microsoft.com/repos/vscode stable main" | sudo tee /etc/apt/sources.list.d/vscode.list
     sudo apt update
 elif is_fedora || is_ostree || is_rhel; then

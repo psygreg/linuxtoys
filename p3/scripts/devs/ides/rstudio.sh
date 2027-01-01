@@ -23,7 +23,7 @@ _selected=$(python3 "$SCRIPT_DIR/app/architecture_cli.py" release --kind "$_pack
 
 if is_debian || is_ubuntu; then
     _pkg_name=$(basename ${_selected})
-    if curl -fsSL "${_selected}" -o "/tmp/${_pkg_name}"; then
+    if download_file "${_selected}" "/tmp/${_pkg_name}"; then
         _architecture_check files "/tmp/${_pkg_name}"
         pkg_install r-base r-base-dev
         if pkg_fromfile "/tmp/${_pkg_name}"; then
@@ -36,7 +36,7 @@ if is_debian || is_ubuntu; then
     fi
 elif is_fedora || is_rhel; then
     _pkg_name=$(basename ${_selected})
-    if curl -fsSL "${_selected}" -o "/tmp/${_pkg_name}"; then
+    if download_file "${_selected}" "/tmp/${_pkg_name}"; then
         _architecture_check files "/tmp/${_pkg_name}"
         pkg_install R-core R-core-devel
         if pkg_fromfile "/tmp/${_pkg_name}"; then

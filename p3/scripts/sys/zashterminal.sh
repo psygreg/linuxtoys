@@ -41,7 +41,7 @@ sudo_rq_local
 if is_arch || is_cachy; then
     pkg_install zashterminal
 else
-    if ! curl -fsSL "$install_url" -o "$tmp_installer"; then
+    if ! download_file "$install_url" "$tmp_installer"; then
         fatal "Failed to download Zashterminal installer."
     fi
     chmod +x "$tmp_installer"

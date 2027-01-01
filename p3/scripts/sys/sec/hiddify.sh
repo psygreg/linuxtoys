@@ -25,7 +25,7 @@ if [ -z "$latest_url" ]; then
     fatal "Could not detect the latest Hiddify AppImage archive URL. Please try again later."
 fi
 
-if ! curl -fL "$latest_url" -o "$archive_file"; then
+if ! download_file "$latest_url" "$archive_file"; then
     fatal "Failed to download Hiddify AppImage archive."
 fi
 

@@ -17,7 +17,7 @@ if [ ! -d "$HOME/.local/share/fonts/mscorefonts" ]; then
     $_sfpath/impact32.exe $_sfpath/times32.exe $_sfpath/trebuc32.exe $_sfpath/verdan32.exe $_sfpath/webdin32.exe)
     prep_tmp
     for i in "${fonts[@]}"; do
-        wget $i
+        download_file "$i" || fatal "Failed to download $i"
         cabextract $(basename $i) -d fonts
     done
     # install corefonts for user - flatpak and atomic compatible

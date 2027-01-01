@@ -31,7 +31,7 @@ elif question "Preload" "$msg208" 360 300; then
     if is_fedora || is_rhel || is_ostree; then
         if is_ostree; then
             prep_tmp
-            wget https://copr.fedorainfracloud.org/coprs/elxreno/preload/repo/fedora-$(rpm -E %fedora)/elxreno-preload-fedora-$(rpm -E %fedora).repo
+            download_file "https://copr.fedorainfracloud.org/coprs/elxreno/preload/repo/fedora-$(rpm -E %fedora)/elxreno-preload-fedora-$(rpm -E %fedora).repo" || fatal "Failed to download the preload repository file."
             sudo install -o 0 -g 0 elxreno-preload-fedora-$(rpm -E %fedora).repo /etc/yum.repos.d/elxreno-preload-fedora-$(rpm -E %fedora).repo
             rpm-ostree refresh-md
         else

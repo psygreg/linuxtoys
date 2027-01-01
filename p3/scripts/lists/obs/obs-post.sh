@@ -5,7 +5,7 @@ obs_pipe () {
     prep_tmp_noram
     mkdir obspipe
     cd obspipe
-    wget https://github.com/dimtpap/obs-pipewire-audio-capture/releases/download/${ver}/linux-pipewire-audio-${ver}-flatpak-30.tar.gz || { echo "Download failed"; cd ..; rm -rf obspipe; return 1; }
+    download_file "https://github.com/dimtpap/obs-pipewire-audio-capture/releases/download/${ver}/linux-pipewire-audio-${ver}-flatpak-30.tar.gz" || { echo "Download failed"; cd ..; rm -rf obspipe; return 1; }
     _architecture_check files "linux-pipewire-audio-${ver}-flatpak-30.tar.gz"
     tar xvzf linux-pipewire-audio-${ver}-flatpak-30.tar.gz
     prep_dir "$HOME/.var/app/com.obsproject.Studio/config/obs-studio/plugins/linux-pipewire-audio"

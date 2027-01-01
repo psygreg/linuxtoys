@@ -48,7 +48,7 @@ _install_arch () {
             pkg_install nvidia-470xx-dkms nvidia-470xx-utils nvidia-470xx-settings
             prep_tmp
             prep_create /etc/modprobe.d/10-nvidia.conf
-            wget https://raw.githubusercontent.com/psygreg/linuxtoys/master/resources/10-nvidia.conf
+            download_file https://raw.githubusercontent.com/psygreg/linuxtoys/master/resources/10-nvidia.conf || fatal "Failed to download NVIDIA modprobe configuration."
             copy_ 10-nvidia.conf /etc/modprobe.d/
             ;;
     esac
@@ -131,7 +131,7 @@ _install_debian () {
             ;;
     esac
 
-    wget "https://developer.download.nvidia.com/compute/cuda/repos/debian$debian_ver/x86_64/cuda-keyring_1.1-1_all.deb"
+    download_file "https://developer.download.nvidia.com/compute/cuda/repos/debian$debian_ver/x86_64/cuda-keyring_1.1-1_all.deb" || fatal "Failed to download CUDA keyring package."
     pkg_fromfile "./cuda-keyring_1.1-1_all.deb"
     sudo apt update
     if [ "$_branch" = "latest" ]; then

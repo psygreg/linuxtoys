@@ -22,7 +22,7 @@ LATEST_TAG=$(curl -fsSL -H "Accept: application/vnd.github+json" -H "X-GitHub-Ap
 INSTALLER_URL="https://github.com/${REPO}/releases/download/${LATEST_TAG}/Medicat_Installer.sh"
 echo "Latest MediCat Installer release: $LATEST_TAG"
 echo "Downloading: $INSTALLER_URL"
-if ! wget -O medicat.sh "$INSTALLER_URL"; then
+if ! download_file "$INSTALLER_URL" medicat.sh; then
     fatal "Failed to download MediCat Installer release $LATEST_TAG."
 fi
 

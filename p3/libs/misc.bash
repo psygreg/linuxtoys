@@ -242,16 +242,8 @@ _desktop_shortcut_fetch_icon() {
     mkdir -p -- "$icon_dir" || return 1
     destination="$icon_dir/$icon_name"
     temporary="$destination.part.$$"
-    if command -v curl >/dev/null 2>&1; then
-        curl -fsSL --proto '=https,http' --proto-redir '=https,http' \
-            --connect-timeout 10 --max-time 60 --output "$temporary" -- "$url" \
-            || { rm -f -- "$temporary"; return 1; }
-    elif command -v wget >/dev/null 2>&1; then
-        wget -q --timeout=60 --output-document="$temporary" "$url" \
-            || { rm -f -- "$temporary"; return 1; }
-    else
-        return 1
-    fi
+    download_file "$url" "$temporary" \
+        || { rm -f -- "$temporary"; return 1; }
     if [ ! -s "$temporary" ]; then
         rm -f -- "$temporary"
         return 1

@@ -10,14 +10,30 @@
 # --- Start of the script code ---
 source "$SCRIPT_DIR/libs/helpers.lib"
 _lang_
+
+BUNDLE_FILE="ffmpeg_encoder_plugin.dvcp.bundle.zip"
+BUNDLE_URL="https://github.com/EdvinNilsson/ffmpeg_encoder_plugin/releases/latest/download/$BUNDLE_FILE"
+
+# Download and extract the plugin bundle.
+# download_file falls back to curl when wget fails or crashes; some distro wget
+# builds (PikaOS/Debian sid 1.25.0) abort in their exit cleanup with glibc heap
+# corruption ("double free or corruption (out)") after the archive is already
+# fully written, which made the install fail even though the download succeeded.
+# Remove any stale archive first and force the output name so a retry never
+# unpacks an earlier partial file.
+download_bundle () {
+    rm -rf ffmpeg_encoder_plugin.dvcp.bundle "$BUNDLE_FILE"
+    download_file "$BUNDLE_URL" "$BUNDLE_FILE" \
+        || fatal "Failed to download plugin bundle."
+    [ -s "$BUNDLE_FILE" ] || fatal "Failed to download plugin bundle."
+    unzip -o "$BUNDLE_FILE" || fatal "Failed to extract plugin bundle."
+    [ -d ffmpeg_encoder_plugin.dvcp.bundle ] || fatal "Plugin bundle was not found after extraction."
+}
+
 install_nobox () {
     resolve_local_installed || fatal "$noresolve"
     prep_tmp_noram
-    wget https://github.com/EdvinNilsson/ffmpeg_encoder_plugin/releases/latest/download/ffmpeg_encoder_plugin.dvcp.bundle.zip || fatal "Failed to download plugin bundle."
-
-    rm -rf ffmpeg_encoder_plugin.dvcp.bundle
-    unzip ffmpeg_encoder_plugin.dvcp.bundle.zip || fatal "Failed to extract plugin bundle."
-    [ -d ffmpeg_encoder_plugin.dvcp.bundle ] || fatal "Plugin bundle was not found after extraction."
+    download_bundle
 
     prep_dir /opt/resolve/IOPlugins/
     prep_dir_edit /opt/resolve/IOPlugins/ffmpeg_encoder_plugin.dvcp.bundle
@@ -40,10 +56,7 @@ install_nobox () {
 install_dvbox() {
     resolve_dvbox_installed davincibox || fatal "DaVinci Resolve is not currently installed in DaVinciBox."
     prep_tmp_noram
-    wget https://github.com/EdvinNilsson/ffmpeg_encoder_plugin/releases/latest/download/ffmpeg_encoder_plugin.dvcp.bundle.zip || fatal "Failed to download plugin bundle."
-    rm -rf ffmpeg_encoder_plugin.dvcp.bundle
-    unzip ffmpeg_encoder_plugin.dvcp.bundle.zip || fatal "Failed to extract plugin bundle."
-    [ -d ffmpeg_encoder_plugin.dvcp.bundle ] || fatal "Plugin bundle was not found after extraction."
+    download_bundle
     distrobox_prep_dir davincibox /opt/resolve/IOPlugins/
     distrobox_prep_dir_edit davincibox /opt/resolve/IOPlugins/ffmpeg_encoder_plugin.dvcp.bundle
     distrobox enter davincibox -- rm -rf -- /opt/resolve/IOPlugins/ffmpeg_encoder_plugin.dvcp.bundle 2>/dev/null \

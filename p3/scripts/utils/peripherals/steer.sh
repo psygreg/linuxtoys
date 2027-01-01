@@ -18,8 +18,12 @@ else
     UDEV_RULES_DIR="/etc/udev/rules.d/"
     prep_create "$UDEV_RULES_DIR/99-fanatec-wheel-perms.rules" "$UDEV_RULES_DIR/99-logitech-wheel-perms.rules" "$UDEV_RULES_DIR/99-thrustmaster-wheel-perms.rules"
 fi
-sudo wget https://github.com/berarma/oversteer/raw/refs/heads/master/data/udev/99-fanatec-wheel-perms.rules -O "$UDEV_RULES_DIR/99-fanatec-wheel-perms.rules"
-sudo wget https://github.com/berarma/oversteer/raw/refs/heads/master/data/udev/99-logitech-wheel-perms.rules -O "$UDEV_RULES_DIR/99-logitech-wheel-perms.rules"
-sudo wget https://github.com/berarma/oversteer/raw/refs/heads/master/data/udev/99-thrustmaster-wheel-perms.rules -O "$UDEV_RULES_DIR/99-thrustmaster-wheel-perms.rules"
+prep_tmp
+for rules in 99-fanatec-wheel-perms.rules 99-logitech-wheel-perms.rules 99-thrustmaster-wheel-perms.rules; do
+    download_file "https://github.com/berarma/oversteer/raw/refs/heads/master/data/udev/$rules" "$rules" \
+        || fatal "Failed to download $rules"
+    sudo install -o root -g root -m 644 "$rules" "$UDEV_RULES_DIR/$rules" \
+        || fatal "Failed to install $rules"
+done
 zeninf "$msg146"
 xdg-open https://github.com/berarma/oversteer?tab=readme-ov-file#supported-devices

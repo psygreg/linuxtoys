@@ -24,7 +24,7 @@ if question "PhotoGIMP" "$msg253"; then
     flatpak ps --columns=application 2>/dev/null | grep -q "org.gimp.GIMP" && { warn "$msg306" && exit 100; }
     prep_dir_edit "$HOME/.config/GIMP" "$HOME/.local/share/applications"
     prep_tmp_noram
-    wget https://github.com/Diolinux/PhotoGIMP/releases/latest/download/PhotoGIMP-linux.zip || die "Unable to clone remote for PhotoGIMP"
+    download_file https://github.com/Diolinux/PhotoGIMP/releases/latest/download/PhotoGIMP-linux.zip || die "Unable to clone remote for PhotoGIMP"
     unzip PhotoGIMP-linux.zip
     # rename fixes a bug applying it due to version mismatch
     mv "$(find PhotoGIMP-linux/.config/GIMP -mindepth 1 -maxdepth 1 -type d -print -quit)" \

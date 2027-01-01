@@ -25,9 +25,9 @@ lazydocker_in () {
     fi
     
     tempfile=$(mktemp)
-    curl -fsSL \
+    download_file \
         https://raw.githubusercontent.com/jesseduffield/lazydocker/master/scripts/install_update_linux.sh \
-        -o "$tempfile" \
+        "$tempfile" \
         || die "Failed to download installer"
     bash "$tempfile" \
         || die "Failed to install LazyDocker"

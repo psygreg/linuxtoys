@@ -35,20 +35,20 @@ resolve_asset () { # echoes the download URL for the requested asset pattern
 
 if is_ubuntu || is_debian; then
 	url=$(resolve_asset 'windscribe_[0-9][^"]*_amd64\.deb$')
-	curl -fL "$url" -o windscribe.deb || fatal "Failed to download Windscribe."
+	download_file "$url" windscribe.deb || fatal "Failed to download Windscribe."
 	pkg_fromfile windscribe.deb
 	sudo apt-get install -f -y
 elif is_fedora || is_ostree || is_rhel; then
 	url=$(resolve_asset 'windscribe_[0-9][^"]*_amd64_fedora\.rpm$')
-	curl -fL "$url" -o windscribe.rpm || fatal "Failed to download Windscribe."
+	download_file "$url" windscribe.rpm || fatal "Failed to download Windscribe."
 	pkg_fromfile windscribe.rpm
 elif is_arch || is_cachy; then
 	url=$(resolve_asset 'windscribe_[0-9][^"]*_amd64\.pkg\.tar\.zst$')
-	curl -fL "$url" -o windscribe.pkg.tar.zst || fatal "Failed to download Windscribe."
+	download_file "$url" windscribe.pkg.tar.zst || fatal "Failed to download Windscribe."
 	pkg_fromfile windscribe.pkg.tar.zst
 elif is_suse; then
 	url=$(resolve_asset 'windscribe_[0-9][^"]*_amd64_opensuse\.rpm$')
-	curl -fL "$url" -o windscribe.rpm || fatal "Failed to download Windscribe."
+	download_file "$url" windscribe.rpm || fatal "Failed to download Windscribe."
 	pkg_fromfile windscribe.rpm
 else
     fatal "$msg077"

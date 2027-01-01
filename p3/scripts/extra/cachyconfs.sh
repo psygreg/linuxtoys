@@ -38,10 +38,10 @@ if [ ! -f /usr/lib/sysctl.d/70-linuxtoys-settings.conf ]; then
         echo "${_cfgsource}/share/X11/xorg.conf.d/20-touchpad.conf"
         } > "other.txt"
     prep_dir modprobe.d udev/rules.d tmpfiles.d
-    while read -r url; do wget -P modprobe.d "$url"; done < modprobe.txt
-    while read -r url; do wget -P udev/rules.d "$url"; done < udev.txt
-    while read -r url; do wget -P tmpfiles.d "$url"; done < tmpfiles.txt
-    while read -r url; do wget "$url"; done < other.txt
+    while read -r url; do download_file "$url" "modprobe.d/${url##*/}" || fatal "Failed to download configuration file: $url"; done < modprobe.txt
+    while read -r url; do download_file "$url" "udev/rules.d/${url##*/}" || fatal "Failed to download configuration file: $url"; done < udev.txt
+    while read -r url; do download_file "$url" "tmpfiles.d/${url##*/}" || fatal "Failed to download configuration file: $url"; done < tmpfiles.txt
+    while read -r url; do download_file "$url" || fatal "Failed to download configuration file: $url"; done < other.txt
     for file in modprobe.d/* udev/rules.d/* tmpfiles.d/*; do
         prep_create "/usr/lib/$file"
         copy_ -f "$file" "/usr/lib/$file"

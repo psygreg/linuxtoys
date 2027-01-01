@@ -46,7 +46,7 @@ download_file() {
     local url="$1"
     local dest="$OUTDIR/$(basename "$url")"
     echo "Downloading: $url"
-    if curl -fsSL -o "$dest" "$url"; then
+    if download_file "$url" "$dest"; then
         echo "  -> saved to $dest"
     else
         die "  Failed to download $url"

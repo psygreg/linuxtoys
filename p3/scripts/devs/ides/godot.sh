@@ -26,7 +26,7 @@ GODOT_URL=$(get_latest_godot_url) || die "Could not find the latest Godot Engine
 GODOT_ZIP="Godot_latest_linux.x86_64.zip"
 # first install
 if [ ! -d "$HOME/.local/godot" ]; then
-    wget "$GODOT_URL" -O "$GODOT_ZIP" || die "Failed to download Godot Engine."
+    download_file "$GODOT_URL" "$GODOT_ZIP" || die "Failed to download Godot Engine."
     _architecture_check files "$GODOT_ZIP"
     prep_dir "$HOME/.local/godot"
     unzip "$GODOT_ZIP"
@@ -34,13 +34,13 @@ if [ ! -d "$HOME/.local/godot" ]; then
     move_ "$GODOT_BIN" Godot
     mkdir -p "$HOME/.local/godot"
     copy_ Godot -f "$HOME/.local/godot"
-    wget https://raw.githubusercontent.com/psygreg/linuxtoys/refs/heads/master/resources/godot/godot.png
+    download_file https://raw.githubusercontent.com/psygreg/linuxtoys/refs/heads/master/resources/godot/godot.png || die "Failed to download Godot Engine desktop files."
     copy_ godot.png -f "$HOME/.local/godot"
-    wget https://raw.githubusercontent.com/psygreg/linuxtoys/refs/heads/master/resources/godot/godot.desktop
+    download_file https://raw.githubusercontent.com/psygreg/linuxtoys/refs/heads/master/resources/godot/godot.desktop || die "Failed to download Godot Engine desktop files."
     copy_ godot.desktop -f "$HOME/.local/share/applications/"
     sed -i "s|\$HOME|$HOME|g" "$HOME/.local/share/applications/godot.desktop"
 else # update
-    wget "$GODOT_URL" -O "$GODOT_ZIP" || die "Failed to download Godot Engine."
+    download_file "$GODOT_URL" "$GODOT_ZIP" || die "Failed to download Godot Engine."
     _architecture_check files "$GODOT_ZIP"
     unzip "$GODOT_ZIP"
     GODOT_BIN=$(ls Godot*_linux.x86_64)
