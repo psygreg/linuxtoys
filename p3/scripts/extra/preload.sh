@@ -28,7 +28,7 @@ if [[ $total_kb =~ ^[1-9][0-9]*$ ]] && (( total_kb * 1024 <= _cram * 1000000000 
     nonfatal "$msg228"
 elif question "Preload" "$msg208" 360 300; then
     sudo_rq
-    if [ "$ID" == "fedora" ] || [ "$ID" == "rhel" ] ||  [[ "$ID_LIKE" =~ "fedora" ]]; then
+    if is_fedora || is_rhel || is_ostree; then
         if is_ostree; then
             prep_tmp
             wget https://copr.fedorainfracloud.org/coprs/elxreno/preload/repo/fedora-$(rpm -E %fedora)/elxreno-preload-fedora-$(rpm -E %fedora).repo

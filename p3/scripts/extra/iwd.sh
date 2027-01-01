@@ -54,7 +54,7 @@ iwd_in () {
         prep_tmp
         sudo_rq
         # install iwd
-        if [ "$ID" == "bazzite" ] || [ "$ID" == "bluefin" ] || [ "$ID" == "aurora" ]; then
+        if is_ublue; then
             # use their iwd installation script for ublue distros
             ujust iwd
             return 0
